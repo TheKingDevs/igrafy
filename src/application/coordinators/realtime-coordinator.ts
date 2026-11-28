@@ -144,8 +144,21 @@ export class RealtimeCoordinator {
         return this.client().directIndicateActivity(threadId, isActive, clientContext)
     }
 
-    public typing(threadId: string | number, isActive = true): Promise<Record<string, unknown>> {
-        return this.indicateActivity(threadId, isActive)
+    public typing(
+        threadId: string | number,
+        isActive = true,
+        clientContext?: string
+    ): Promise<Record<string, unknown>> {
+        return this.indicateActivity(threadId, isActive, clientContext)
+    }
+
+    /** Instagram has no literal `mark_online` command; foreground state is the equivalent. */
+    public markOnline(keepAliveTimeout = 20): Promise<Record<string, unknown>> {
+        return this.client().markOnline(keepAliveTimeout)
+    }
+
+    public markOffline(): Promise<Record<string, unknown>> {
+        return this.client().markOffline()
     }
 
     public readOnce(): Promise<unknown> {

@@ -258,10 +258,21 @@ export class IGRealtimeClient extends EventEmitter {
             Buffer.from([0x00]),
             writeThriftObject(filtered, foregroundStateDescriptors)
         ])
-        await this.transport.send(
-            writePublishPacket(MQTToTTopics.FOREGROUND_STATE, compressPayload(payload))
-        )
+        await this.publishBytes(MQTToTTopics.FOREGROUND_STATE, compressPayload(payload))
         return filtered
+    }
+
+    /** Publish the foreground presence state used by Instagram to mark a device online. */
+    public async markOnline(keepAliveTimeout = 20): Promise<Record<string, unknown>> {
+        return this.sendForegroundState({
+            inForegroundApp: true,
+            inForegroundDevice: true,
+            keepAliveTimeout
+        })
+    }
+
+    public async markOffline(): Promise<Record<string, unknown>> {
+        return this.sendForegroundState({ inForegroundApp: false, inForegroundDevice: false })
     }
 
     public async publishJson(topic: string, data: Record<string, unknown>): Promise<void> {
