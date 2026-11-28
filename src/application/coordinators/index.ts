@@ -1,4 +1,5 @@
 export * from './auth-coordinator.js'
+export * from './general-coordinator.js'
 export * from './message-coordinator.js'
 export * from './presence-coordinator.js'
 export * from './realtime-coordinator.js'

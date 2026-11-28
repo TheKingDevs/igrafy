@@ -11,10 +11,13 @@ import type {
     IGMediaUploadResult,
     IGMessagePublishResult,
     IGQuote,
-    IGRecipient
+    IGRecipient,
+    IGStickerUploadResult
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
-import { isRetryableSendError, sleep, validateSendOptions } from '../../shared/utils.js'
+import { retryOperation } from '../../core/retry.js'
+import { isRetryableSendError, validateSendOptions } from '../../utils/validation.js'
+import { compactJson } from '../../utils/json.js'
 import { IG_API_CONSTANTS } from '../../infrastructure/config/constants.js'
 import {
     computeWaveform,
@@ -24,6 +27,10 @@ import {
     type ResolvedMedia
 } from '../../infrastructure/media/media.js'
 import { RuploadClient } from '../../infrastructure/media/rupload-client.js'
+import {
+    CutoutStickerClient,
+    type CutoutStickerOptions
+} from '../../infrastructure/media/cutout-sticker-client.js'
 
 export interface MessageCoordinatorDependencies {
     readonly api: PrivateApi
@@ -31,6 +38,7 @@ export interface MessageCoordinatorDependencies {
     readonly session: SessionData
     readonly logger: Logger
     readonly uploader: RuploadClient
+    readonly stickers: CutoutStickerClient
     readonly maxAttempts?: number
     readonly retryDelayMs?: number
     readonly ackTimeoutMs?: number
@@ -81,22 +89,20 @@ export class MessageCoordinator {
         const retryDelayMs = options.retryDelayMs ?? this.deps.retryDelayMs ?? 0
         const ackTimeoutMs = options.ackTimeoutMs ?? this.deps.ackTimeoutMs
 
-        for (let attempt = 1; attempt <= attempts; attempt += 1) {
-            try {
-                const result = await this.execute(prepared, options, ackTimeoutMs)
-                if (!options.quiet) this.deps.emit('message_send', result)
-                return result
-            } catch (error) {
-                if (attempt === attempts || !isRetryableSendError(error)) throw error
+        const result = await retryOperation(() => this.execute(prepared, options, ackTimeoutMs), {
+            maxAttempts: attempts,
+            retryDelayMs,
+            isRetryable: isRetryableSendError,
+            onRetry: (error, attempt) => {
                 this.deps.logger.warn('retrying direct send', {
                     attempt,
                     endpoint: prepared.endpoint,
                     error: (error as Error).message
                 })
-                await sleep(retryDelayMs * attempt)
             }
-        }
-        throw new Error('Direct send failed')
+        })
+        if (!options.quiet) this.deps.emit('message_send', result)
+        return result
     }
 
     public sendText(
@@ -265,6 +271,47 @@ export class MessageCoordinator {
         return true
     }
 
+    public uploadSticker(
+        source: Parameters<CutoutStickerClient['upload']>[0],
+        options: CutoutStickerOptions = {}
+    ): Promise<IGStickerUploadResult> {
+        return this.deps.stickers.upload(source, options)
+    }
+
+    public async sendStickerFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions & CutoutStickerOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const sticker = await this.uploadSticker(filePath, options)
+        return this.send(to, { type: 'sticker', stickerPk: sticker.stickerPk }, options)
+    }
+
+    public async sendStickerFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions & CutoutStickerOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const sticker = await this.uploadSticker(
+            { data: media.data, mimeType: media.mimeType, filename: media.filename },
+            options
+        )
+        return this.send(to, { type: 'sticker', stickerPk: sticker.stickerPk }, options)
+    }
+
+    public sendCutoutSticker(
+        to: IGRecipient,
+        stickerPk: string | number,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(to, { type: 'sticker', stickerPk }, options)
+    }
+
+    public stickerTray(): Promise<Record<string, unknown>> {
+        return this.deps.stickers.tray()
+    }
+
     /** Pre-upload media once and reuse the returned attachment id. */
     public async upload(
         source: IGMediaInput,
@@ -338,6 +385,24 @@ export class MessageCoordinator {
             resolved.type === 'profile_share'
         ) {
             return this.prepareShare(resolved, to, options, clientContext, navChain)
+        }
+
+        if (resolved.type === 'sticker') {
+            const recipient = await this.resolveRecipient(to, false)
+            return {
+                endpoint: 'direct_v2/threads/broadcast/generic_share/',
+                data: {
+                    ...this.baseData(recipient.data, sendAttribute, navChain, clientContext),
+                    embedded_ent_type: '101',
+                    json_params: compactJson({
+                        sticker_id: `cutout_photo_${resolved.stickerPk}`,
+                        embedded_ent_type: 101
+                    })
+                },
+                signed: false,
+                clientContext,
+                threadId: recipient.threadId
+            }
         }
 
         const requireThread = resolved.type !== 'text' && resolved.type !== 'reply'
@@ -525,11 +590,10 @@ export class MessageCoordinator {
         clientContext: string,
         navChain: string
     ): Promise<PreparedSend> {
-        // Shares only accept thread targets. Resolve user ids when necessary.
-        return this.resolveRecipient(to, true).then((recipient) => {
-            if (!recipient.threadId) throw new TypeError('A thread is required to share content')
+        // Shares accept either a thread or a list of user recipients.
+        return this.resolveRecipient(to, false).then((recipient) => {
             const threadId = recipient.threadId
-            const recipientData = { thread_ids: jsonIds([threadId]) }
+            const recipientData = recipient.data
             const data = this.baseData(
                 recipientData,
                 options.sendAttribute ?? 'feed_timeline',

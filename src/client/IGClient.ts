@@ -10,11 +10,22 @@ import { PrivateApi } from '../infrastructure/http/private-api.js'
 import { ConsoleLogger } from '../infrastructure/logging/console-logger.js'
 import {
     AuthCoordinator,
+    GeneralCoordinator,
     MessageCoordinator,
     PresenceCoordinator,
     RealtimeCoordinator,
     ThreadCoordinator
 } from '../application/coordinators/index.js'
+import {
+    MarkOnlineUseCase,
+    ReactionEffectUseCase,
+    TypingEffectUseCase,
+    type MarkOnlineOptions,
+    type MarkOnlineResult,
+    type ReactionEffectOptions,
+    type TypingEffectOptions,
+    type TypingEffectResult
+} from '../application/use-cases/index.js'
 import type { IGClientEventMap } from '../domain/types/events.js'
 import type { SessionData, SessionStore } from '../domain/types/session.js'
 import type { DeviceSettings } from '../domain/types/device.js'
@@ -24,7 +35,8 @@ import type {
     IGSendMessageContent,
     IGSendMessageOptions,
     IGRecipient,
-    IGMessagePublishResult
+    IGMessagePublishResult,
+    IGStickerUploadResult
 } from '../domain/types/message.js'
 import type { IGAuthResult } from '../domain/types/auth.js'
 import { InstagramError, toError } from '../domain/errors.js'
@@ -41,6 +53,10 @@ import {
 } from '../infrastructure/config/constants.js'
 import { FileSessionStore, MemorySessionStore } from '../infrastructure/session/session-store.js'
 import { RuploadClient } from '../infrastructure/media/rupload-client.js'
+import {
+    CutoutStickerClient,
+    type CutoutStickerOptions
+} from '../infrastructure/media/cutout-sticker-client.js'
 import type { MqttTransport } from '../infrastructure/realtime/transport.js'
 
 export type IGClientState = 'logged_out' | 'logged_in' | 'connected'
@@ -67,10 +83,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private currentState: IGClientState = 'logged_out'
 
     public readonly auth: AuthCoordinator
+    public readonly general: GeneralCoordinator
     public readonly message: MessageCoordinator
     public readonly threads: ThreadCoordinator
     public readonly realtime: RealtimeCoordinator
     public readonly presence: PresenceCoordinator
+    public readonly markOnlineUseCase: MarkOnlineUseCase
+    public readonly typingEffectUseCase: TypingEffectUseCase
+    public readonly reactionEffectUseCase: ReactionEffectUseCase
 
     public constructor(options: IGClientOptions = {}, logger: Logger = new ConsoleLogger('warn')) {
         super()
@@ -132,6 +152,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
         this.api = new PrivateApi(context)
         const uploader = new RuploadClient(context)
+        const stickers = new CutoutStickerClient(context, this.api)
 
         this.auth = new AuthCoordinator({
             api: this.api,
@@ -142,12 +163,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             clearPersistence: () => store.clear()
         })
         this.threads = new ThreadCoordinator({ api: this.api, session, logger })
+        this.general = new GeneralCoordinator({ api: this.api, context, session })
         this.message = new MessageCoordinator({
             api: this.api,
             context,
             session,
             logger,
             uploader,
+            stickers,
             maxAttempts: options.maxAttempts,
             retryDelayMs: options.retryDelayMs,
             ackTimeoutMs: options.ackTimeoutMs,
@@ -160,6 +183,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             createTransport: (kind) => this.createTransport(kind)
         })
         this.presence = new PresenceCoordinator(this.threads, this.realtime)
+        this.markOnlineUseCase = new MarkOnlineUseCase(this.realtime, this.presence)
+        this.typingEffectUseCase = new TypingEffectUseCase(this.realtime)
+        this.reactionEffectUseCase = new ReactionEffectUseCase(this.realtime)
         context.onSessionChanged = () => {
             void this.persistSession()
         }
@@ -342,6 +368,10 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         })
     }
 
+    public expose(): Promise<Record<string, unknown>> {
+        return this.general.expose()
+    }
+
     public request(
         endpoint: string,
         options?: PrivateRequestOptions
@@ -439,6 +469,78 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
         return this.message.sendVideoFromURL(to, url, options)
+    }
+
+    public sendStickerFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions & CutoutStickerOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendStickerFromFile(to, filePath, options)
+    }
+
+    public sendStickerFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions & CutoutStickerOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendStickerFromURL(to, url, options)
+    }
+
+    public sendCutoutSticker(
+        to: IGRecipient,
+        stickerPk: string | number,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendCutoutSticker(to, stickerPk, options)
+    }
+
+    public uploadSticker(
+        source: Parameters<CutoutStickerClient['upload']>[0],
+        options: CutoutStickerOptions = {}
+    ): Promise<IGStickerUploadResult> {
+        return this.message.uploadSticker(source, options)
+    }
+
+    public stickerTray(): Promise<Record<string, unknown>> {
+        return this.message.stickerTray()
+    }
+
+    public markOnline(options: MarkOnlineOptions = {}): Promise<MarkOnlineResult> {
+        return this.markOnlineUseCase.run(options)
+    }
+
+    public typingEffect(
+        threadId: string | number,
+        options: TypingEffectOptions = {}
+    ): Promise<TypingEffectResult> {
+        return this.typingEffectUseCase.run(threadId, options)
+    }
+
+    public stopTypingEffect(
+        threadId: string | number,
+        clientContext?: string
+    ): Promise<Record<string, unknown>> {
+        return this.typingEffectUseCase.stop(threadId, clientContext)
+    }
+
+    public reactionEffect(
+        threadId: string | number,
+        itemId: string,
+        emoji = '❤',
+        options: ReactionEffectOptions = {}
+    ): Promise<Record<string, unknown>> {
+        return this.reactionEffectUseCase.run(threadId, itemId, emoji, options)
+    }
+
+    /** Alias kept for callers using the `recognigEffect` name; maps to a Direct reaction. */
+    public recognigEffect(
+        threadId: string | number,
+        itemId: string,
+        emoji = '❤',
+        options: ReactionEffectOptions = {}
+    ): Promise<Record<string, unknown>> {
+        return this.reactionEffect(threadId, itemId, emoji, options)
     }
 
     public upload(

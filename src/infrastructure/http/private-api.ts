@@ -112,6 +112,24 @@ export class PrivateApi {
         return headers
     }
 
+    /** Full private headers (device, cookies, authorization) for direct uploads. */
+    public headers(url: string): Record<string, string> {
+        const ctx = this.context
+        const headers: Record<string, string> = {
+            ...this.baseHeaders(),
+            Host: new URL(url).host
+        }
+        const cookieHeader = Object.entries(ctx.cookies)
+            .filter(([, value]) => Boolean(value))
+            .map(([name, value]) => `${name}=${value}`)
+            .join('; ')
+        if (cookieHeader) headers.Cookie = cookieHeader
+        if (ctx.authorization && !headers.Authorization && !headers.authorization) {
+            headers.Authorization = ctx.authorization
+        }
+        return headers
+    }
+
     private parseCookies(response: Response): void {
         const headers = response.headers as Headers & { getSetCookie?: () => string[] }
         let values = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : []
@@ -173,18 +191,8 @@ export class PrivateApi {
         const domain = options.domain ?? ctx.domain ?? IG_API_CONSTANTS.apiDomain
         const url = options.url ?? `https://${domain}/api${PrivateApi.endpointPath(endpoint)}`
         const headers: Record<string, string> = {
-            ...this.baseHeaders(),
-            Host: new URL(url).host,
+            ...this.headers(url),
             ...(options.headers ?? {})
-        }
-
-        const cookieHeader = Object.entries(ctx.cookies)
-            .filter(([, value]) => Boolean(value))
-            .map(([name, value]) => `${name}=${value}`)
-            .join('; ')
-        if (cookieHeader) headers.Cookie = cookieHeader
-        if (ctx.authorization && !headers.Authorization && !headers.authorization) {
-            headers.Authorization = ctx.authorization
         }
 
         const params = options.params

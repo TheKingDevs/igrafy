@@ -105,6 +105,11 @@ export interface IGSendMediaShareMessage {
     readonly mediaType?: 'photo' | 'video'
 }
 
+export interface IGSendStickerMessage {
+    readonly type: 'sticker'
+    readonly stickerPk: string | number
+}
+
 export type IGSendMessageContent =
     | string
     | IGSendTextMessage
@@ -113,6 +118,7 @@ export type IGSendMessageContent =
     | IGSendReactionMessage
     | IGSendRevokeMessage
     | IGSendMediaShareMessage
+    | IGSendStickerMessage
 
 export interface IGMessagePublishResult {
     readonly id: string
@@ -121,6 +127,12 @@ export interface IGMessagePublishResult {
     readonly status: string
     readonly clientContext: string
     readonly message?: unknown
+}
+
+export interface IGStickerUploadResult {
+    readonly uploadId: string
+    readonly stickerPk: string
+    readonly media: Record<string, unknown>
 }
 
 export interface IGMediaUploadResult {

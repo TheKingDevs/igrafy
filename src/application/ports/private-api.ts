@@ -14,6 +14,8 @@ export interface PrivateRequestOptions {
 }
 
 export interface PrivateApiPort {
+    /** Full private headers, used by direct uploads that bypass the signed-body pipeline. */
+    headers(url: string): Record<string, string>
     request(endpoint: string, options?: PrivateRequestOptions): Promise<Record<string, unknown>>
     request(
         endpoint: string,
