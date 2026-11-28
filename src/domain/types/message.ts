@@ -1,0 +1,139 @@
+import type { Readable } from 'node:stream'
+
+/** zapo-js style media union: bytes, stream, or a string. Strings are paths. */
+export type IGMediaInput = Uint8Array | ArrayBuffer | Readable | string
+
+export type IGRecipient =
+    | string
+    | number
+    | { readonly threadId: string | number }
+    | { readonly userId: string | number }
+    | { readonly userIds: Array<string | number> }
+    | { readonly id: string; readonly threadId?: string | null; readonly clientContext?: string }
+
+export interface IGQuotableMessage {
+    readonly id: string | number
+    readonly clientContext?: string
+    readonly threadId?: string | number | null
+}
+
+export type IGQuote = string | number | IGQuotableMessage
+
+export interface IGMessageContextInfo {
+    readonly quote?: unknown
+    readonly mentions?: ReadonlyArray<string | number>
+}
+
+export interface IGSendMessageOptions extends IGMessageContextInfo {
+    /** Predefined idempotency key. Generated when absent. */
+    readonly id?: string
+    readonly clientContext?: string
+    readonly navChain?: string
+    readonly sendAttribute?:
+        | 'message_button'
+        | 'inbox_search'
+        | 'inbox'
+        | 'feed_timeline'
+        | 'direct_composer'
+        | 'message_reaction'
+    readonly caption?: string
+    readonly mimetype?: string
+    readonly fileName?: string
+    readonly waveform?: ReadonlyArray<number>
+    readonly durationMs?: number
+    readonly width?: number
+    readonly height?: number
+    readonly ackTimeoutMs?: number
+    readonly maxAttempts?: number
+    readonly retryDelayMs?: number
+    readonly quiet?: boolean
+    readonly signal?: AbortSignal
+    readonly headers?: Readonly<Record<string, string>>
+    readonly targetItemType?: string
+    readonly reactionType?: string
+    readonly reactionStatus?: 'created' | 'deleted'
+    readonly actionSource?: string
+}
+
+export interface IGHttpMediaOptions {
+    readonly headers?: Readonly<Record<string, string>>
+    readonly signal?: AbortSignal
+    readonly redirect?: RequestRedirect
+}
+
+export interface IGSendTextMessage {
+    readonly type: 'text'
+    readonly text: string
+}
+
+export interface IGSendReplyMessage {
+    readonly type: 'reply'
+    readonly text: string
+    /** Message id, IGMessage instance, or a client_context from an earlier send. */
+    readonly quote: IGQuote
+}
+
+export interface IGSendMediaMessage {
+    readonly type: 'image' | 'video' | 'audio' | 'document'
+    readonly media: IGMediaInput
+    readonly mimetype?: string
+    readonly fileName?: string
+    readonly caption?: string
+    readonly waveform?: ReadonlyArray<number>
+    readonly durationMs?: number
+    readonly width?: number
+    readonly height?: number
+}
+
+export interface IGSendReactionMessage {
+    readonly type: 'reaction'
+    readonly emoji: string
+    readonly target: IGQuote
+    readonly action?: 'created' | 'deleted'
+    readonly targetItemType?: string
+    readonly reactionType?: string
+}
+
+export interface IGSendRevokeMessage {
+    readonly type: 'revoke'
+    readonly target: string | number
+}
+
+export interface IGSendMediaShareMessage {
+    readonly type: 'media_share' | 'story_share' | 'profile_share'
+    readonly target: string | number
+    readonly mediaType?: 'photo' | 'video'
+}
+
+export type IGSendMessageContent =
+    | string
+    | IGSendTextMessage
+    | IGSendReplyMessage
+    | IGSendMediaMessage
+    | IGSendReactionMessage
+    | IGSendRevokeMessage
+    | IGSendMediaShareMessage
+
+export interface IGMessagePublishResult {
+    readonly id: string
+    readonly threadId: string | null
+    readonly attempts: number
+    readonly status: string
+    readonly clientContext: string
+    readonly message?: unknown
+}
+
+export interface IGMediaUploadResult {
+    readonly attachmentFbid: string
+    readonly uploadId: string
+    readonly entityName: string
+    readonly type: 'image' | 'video' | 'audio'
+    readonly mimeType: string
+    readonly width?: number
+    readonly height?: number
+    readonly durationMs?: number
+    readonly waveform?: readonly number[]
+}
+
+export type IGDirectMediaType = 'photo' | 'video'
+export type IGSendAttribute = 'message_button' | 'inbox_search' | 'inbox'
