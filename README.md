@@ -1,5 +1,7 @@
 # igrafy
 
+> Organização: **TheKingDevs** · Autor: **Alisson .F `<MRX>`**
+
 Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS integrado**. A API pública foi desenhada no estilo do [zapo-js](https://github.com/vinikjkkj/zapo): um cliente fino, tipado por eventos, com coordenadores em getters e um método unificado `send(to, content, options?)`.
 
 > **Aviso:** use esta biblioteca apenas com contas próprias ou com autorização explícita. Respeite os termos de uso do Instagram e a legislação aplicável.
@@ -87,6 +89,25 @@ await sendAudioFromFile(client, { threadId }, './voz.m4a')
 await sendAudioFromURL(client, { threadId }, 'https://exemplo.com/voz.mp3')
 ```
 
+### Stickers recortados (cutout)
+
+O fluxo do Python (`photo_upload_to_cutout_sticker` + `direct_send_cutout_sticker`) também está disponível:
+
+```ts
+await client.sendStickerFromFile({ threadId }, './sticker.png')
+await client.sendStickerFromURL({ threadId }, 'https://exemplo.com/sticker.png', {
+    useAiDetection: true
+})
+
+// Reutilize um sticker já configurado.
+const { stickerPk } = await client.uploadSticker('./sticker.png')
+await client.sendCutoutSticker({ threadId }, stickerPk)
+
+const tray = await client.stickerTray()
+```
+
+Por padrão, `uploadSticker` usa `manualBox: [0, 0, 1, 1]` (bypassa a detecção de assunto). Use `useAiDetection: true` para pedir a detecção automática do Instagram.
+
 `media` aceita caminho local, URL `http(s)`, `Buffer`, `Uint8Array`, `ArrayBuffer` ou um stream legível. Para áudio, `waveform`, `durationMs`, `mimetype` e `fileName` podem ser informados em `options` ou no conteúdo.
 
 Opções de envio estilo zapo:
@@ -145,6 +166,30 @@ await client.disconnect()
 
 Eventos usam `snake_case` e namespaces por coordenador, seguindo o estilo zapo-js. A interface `IGClient<TPluginEvents>` permite estender o mapa de eventos com eventos de plugins.
 
+## Presença, digitação e efeitos
+
+O Instagram não expõe um comando MQTT chamado `mark_online`; o equivalente real é publicar o estado de foreground no tópico `102`. O `igrafy` encapsula isso:
+
+```ts
+await client.markOnline({ keepAliveTimeout: 20, refreshActiveNow: true })
+await client.realtime.markOffline()
+
+// Liga "digitando..." e desliga automaticamente após 3 segundos.
+await client.typingEffect(threadId, { durationMs: 3000 })
+// Use durationMs: 0 para controlar manualmente.
+await client.typingEffect(threadId, { durationMs: 0 })
+await client.stopTypingEffect(threadId)
+```
+
+Também não existe um comando `recognigEffect` no `@aiograpi/`. O efeito visual mais próximo no Direct é a reação com emoji, então `recognigEffect()` é um alias documentado de `reactionEffect()`:
+
+```ts
+await client.reactionEffect(threadId, '18012345678901234', '🔥')
+await client.recognigEffect(threadId, '18012345678901234', '🔥')
+```
+
+Esses fluxos vivem em `src/application/use-cases` e são expostos como getters (`client.markOnlineUseCase`, `client.typingEffectUseCase`, `client.reactionEffectUseCase`) para quem quiser compor a lógica.
+
 ## Requisições de baixo nível
 
 ```ts
@@ -154,15 +199,26 @@ const bruto = await client.lowlevel.request('direct_v2/inbox/', { params: { limi
 
 Corpos POST são assinados como `signed_body=SIGNATURE.<json codificado>` por padrão. Use `{ signed: false }` quando o endpoint exigir corpo JSON puro.
 
+O helper geral `expose()` (equivalente ao `qe/expose/` do aiograpi) também está disponível:
+
+```ts
+await client.expose()
+await client.general.expose()
+```
+
 ## Arquitetura
 
 ```text
 src/
-  domain/          entidades, erros, tipos e portas de domínio
-  application/     coordenadores (auth, message, thread, presence, realtime) e portas
+  core/            primitives compartilhados (retry) usados pela application
+  domain/          entidades, erros e portas de domínio
+  types/           barrel público dos tipos de domínio
+  application/     coordenadores, portas e casos de uso (presença, digitação, reações)
   infrastructure/  adaptadores HTTP, sessão, mídia, logging, realtime e config
-  client/          raiz de composição (IGClient) e barrel público
-  shared/          utilitários sem dependência de camada
+  realtime/        fachada pública do transporte MQTToT/FBNS
+  utils/           ids, JSON, random, tempo, validação e streams
+  shared/          alias de compatibilidade para os utilitários públicos
+  client/          raiz de composição (IGClient), helpers e barrel público
 ```
 
 A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infrastructure`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
@@ -174,6 +230,7 @@ Os exemplos executáveis estão em [`examples/`](./examples):
 - `basic.ts`: login por `sessionid` e envio de texto
 - `reply-audio.ts`: resposta encadeada e áudios de arquivo/URL
 - `realtime.ts`: conexão MQTToT/FBNS e eventos de mensagem, digitação e push
+- `stickers.ts`: upload e envio de cutout stickers
 
 ## Scripts
 
