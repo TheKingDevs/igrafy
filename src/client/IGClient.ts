@@ -14,6 +14,7 @@ import {
     AccountCoordinator,
     AuthCoordinator,
     AuthExtraCoordinator,
+    AuthFlowCoordinator,
     CollectionsCoordinator,
     CommentsCoordinator,
     DirectExtraCoordinator,
@@ -21,13 +22,18 @@ import {
     GeneralCoordinator,
     HighlightsCoordinator,
     InsightsCoordinator,
+    MediaExtrasCoordinator,
     MediaUploadCoordinator,
     MessageCoordinator,
+    MiscExtrasCoordinator,
+    MusicUploadCoordinator,
     NotesCoordinator,
     NotificationsCoordinator,
     PostsCoordinator,
     PresenceCoordinator,
     RealtimeCoordinator,
+    RelationshipsCoordinator,
+    SignupFlowCoordinator,
     StoriesCoordinator,
     ThreadCoordinator,
     UsersCoordinator
@@ -111,6 +117,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public readonly auth: AuthCoordinator
     public readonly authExtra: AuthExtraCoordinator
+    public readonly authFlow: AuthFlowCoordinator
     public readonly general: GeneralCoordinator
     public readonly message: MessageCoordinator
     public readonly threads: ThreadCoordinator
@@ -127,6 +134,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public readonly notifications: NotificationsCoordinator
     public readonly insights: InsightsCoordinator
     public readonly mediaUpload: MediaUploadCoordinator
+    public readonly mediaExtras: MediaExtrasCoordinator
+    public readonly musicUpload: MusicUploadCoordinator
+    public readonly misc: MiscExtrasCoordinator
+    public readonly relationships: RelationshipsCoordinator
+    public readonly signupFlow: SignupFlowCoordinator
     public readonly realtime: RealtimeCoordinator
     public readonly presence: PresenceCoordinator
     public readonly markOnlineUseCase: MarkOnlineUseCase
@@ -206,6 +218,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             clearPersistence: () => store.clear()
         })
         this.authExtra = new AuthExtraCoordinator({ api: this.api, context, session, logger })
+        this.authFlow = new AuthFlowCoordinator({ api: this.api, context, session, logger })
         this.threads = new ThreadCoordinator({ api: this.api, session, logger })
         this.general = new GeneralCoordinator({ api: this.api, context, session })
         this.directExtra = new DirectExtraCoordinator({ api: this.api, session })
@@ -221,6 +234,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.notifications = new NotificationsCoordinator({ api: this.api, session })
         this.insights = new InsightsCoordinator({ api: this.api, session })
         this.mediaUpload = new MediaUploadCoordinator({ api: this.api, context, session })
+        this.mediaExtras = new MediaExtrasCoordinator({ api: this.api, context, session })
+        this.musicUpload = new MusicUploadCoordinator({ api: this.api, context, session })
+        this.misc = new MiscExtrasCoordinator({ api: this.api, session })
+        this.relationships = new RelationshipsCoordinator({ api: this.api, session })
+        this.signupFlow = new SignupFlowCoordinator({ api: this.api, context, session, logger })
         this.message = new MessageCoordinator({
             api: this.api,
             context,
@@ -545,6 +563,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<IGAuthResult> {
         await this.init()
         const result = await this.auth.login(username, password, verificationCode)
+        await this.runPostLoginFlow()
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
         return result
@@ -774,6 +793,40 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
     }
 
+    /** Warm the session with the same feed checks the Android app performs. */
+    private async runPostLoginFlow(): Promise<void> {
+        const { session, context } = this.env
+        try {
+            await this.api.request('feed/reels_tray/', {
+                data: {
+                    reason: 'cold_start',
+                    timezone_offset: String(context.timezoneOffset),
+                    tray_session_id: session.uuids.traySessionId,
+                    request_id: session.uuids.requestId,
+                    page_size: 50,
+                    reel_tray_impressions: {},
+                    _uuid: session.uuids.uuid
+                }
+            })
+            await this.api.request('feed/timeline/', {
+                data: {
+                    reason: 'cold_start_fetch',
+                    phone_id: session.uuids.phoneId,
+                    timezone_offset: String(context.timezoneOffset),
+                    device_id: session.uuids.uuid,
+                    request_id: session.uuids.requestId,
+                    session_id: session.uuids.clientSessionId,
+                    bloks_versioning_id: session.deviceSettings.bloksVersioningId,
+                    feed_view_info: '[]',
+                    is_pull_to_refresh: '0',
+                    _uuid: session.uuids.uuid
+                }
+            })
+        } catch (error) {
+            this.env.logger.warn('post-login feed flow failed', { error: toError(error).message })
+        }
+    }
+
     private async resolveThreadId(userIds: ReadonlyArray<string | number>): Promise<string | null> {
         const response = await this.threads.threadByParticipants(userIds)
         const thread =
@@ -801,6 +854,19 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         session.igWwwClaim = stored.igWwwClaim
         session.fbnsAuth = stored.fbnsAuth
         session.realtime = stored.realtime
+        for (const key of [
+            'usdidPrivateKey',
+            'usdid',
+            'usdidKid',
+            'usdidRegistered',
+            'usdidHeader',
+            'usdidHeaderExpiresAt',
+            'caaAac',
+            'caaWaterfallId',
+            'twoStepVerificationContext'
+        ] as const) {
+            if (stored[key] !== undefined) session[key] = stored[key]
+        }
         context.cookies = session.cookies
         context.userId = session.userId
         context.authorizationData = session.authorizationData
@@ -813,6 +879,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.mid = session.mid
         context.igURur = session.igURur
         context.igWwwClaim = session.igWwwClaim
+        context.usdidHeader =
+            typeof session.usdidHeader === 'string' ? session.usdidHeader : undefined
         this.env.logger.info('session restored', { userId: session.userId ?? null })
     }
 

@@ -94,7 +94,13 @@ describe('IGClient', () => {
         assert.equal(client.lowlevel.publicApi, client.publicApi)
         assert.equal(client.lowlevel.graphql, client.graphql)
         assert.ok(client.authExtra)
+        assert.ok(client.authFlow)
         assert.ok(client.mediaUpload)
+        assert.ok(client.mediaExtras)
+        assert.ok(client.musicUpload)
+        assert.ok(client.misc)
+        assert.ok(client.relationships)
+        assert.ok(client.signupFlow)
         assert.equal(
             client.authExtra.generateTotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59),
             '287082'
