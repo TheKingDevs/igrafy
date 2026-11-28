@@ -7,7 +7,17 @@ import {
     randomBytes,
     type KeyObject
 } from 'node:crypto'
-import type { PrivateApi } from '../http/private-api.js'
+import type { PrivateRequestOptions } from '../../application/ports/private-api.js'
+
+/** Minimal HTTP surface needed to fetch and use Instagram's password key. */
+export interface PasswordApi {
+    readonly context: {
+        readonly uuids: { readonly uuid: string }
+        readonly authorization?: string
+        readonly lastHeaders?: Headers
+    }
+    request(endpoint: string, options?: PrivateRequestOptions): Promise<Record<string, unknown>>
+}
 
 export interface PasswordPublicKeys {
     readonly keyId: number
@@ -15,18 +25,20 @@ export interface PasswordPublicKeys {
 }
 
 /** Read the RSA key Instagram returns on `launcher/sync/`. */
-export const passwordPublicKeys = async (api: PrivateApi): Promise<PasswordPublicKeys> => {
+export const passwordPublicKeys = async (api: PasswordApi): Promise<PasswordPublicKeys> => {
     try {
-        await api.request(
-            'launcher/sync/',
-            { id: api.context.uuids.uuid, server_config_retrieval: '1' },
-            {
-                login: true,
-                headers: api.context.authorization
-                    ? { Authorization: api.context.authorization }
-                    : {}
+        await api.request('launcher/sync/', {
+            data: { id: api.context.uuids.uuid, server_config_retrieval: '1' },
+            login: true,
+            headers: {
+                Origin: 'https://www.instagram.com',
+                Referer: 'https://www.instagram.com/',
+                'Sec-Fetch-Site': 'same-site',
+                'Sec-Fetch-Mode': 'cors',
+                'Sec-Fetch-Dest': 'empty',
+                ...(api.context.authorization ? { Authorization: api.context.authorization } : {})
             }
-        )
+        })
     } catch {
         // Instagram often answers with a non-200 body while still sending the
         // encryption headers. aiograpi inspects the raw response too.
@@ -42,6 +54,10 @@ export const passwordPublicKeys = async (api: PrivateApi): Promise<PasswordPubli
 }
 
 const importRsaKey = (encoded: string): KeyObject => {
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8')
+    if (decoded.includes('BEGIN PUBLIC KEY') || decoded.includes('BEGIN RSA PUBLIC KEY')) {
+        return createPublicKey(decoded)
+    }
     const der = Buffer.from(encoded, 'base64')
     try {
         return createPublicKey({ key: der, format: 'der', type: 'spki' })
@@ -54,7 +70,7 @@ const importRsaKey = (encoded: string): KeyObject => {
  * Instagram password encryption v4, ported from aiograpi `password_encrypt`:
  * `#PWD_INSTAGRAM:4:<timestamp>:<base64(blob)>`.
  */
-export const encryptPassword = async (api: PrivateApi, password: string): Promise<string> => {
+export const encryptPassword = async (api: PasswordApi, password: string): Promise<string> => {
     const { keyId, publicKey } = await passwordPublicKeys(api)
     if (keyId > 255) throw new Error('Unsupported Instagram password key id')
 

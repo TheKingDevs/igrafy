@@ -6,6 +6,15 @@ import type { IGAuthResult } from '../../domain/types/auth.js'
 import { ChallengeRequired, InstagramError, TwoFactorRequired } from '../../domain/errors.js'
 import { buildAuthorizationHeader, generateJazoest, generateUuid } from '../../shared/utils.js'
 import { encryptPassword } from '../../infrastructure/auth/password.js'
+import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
+
+const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+    Origin: 'https://www.instagram.com',
+    Referer: 'https://www.instagram.com/',
+    'Sec-Fetch-Site': 'same-site',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Dest': 'empty'
+})
 
 export interface AuthCoordinatorDependencies {
     readonly api: PrivateApi
@@ -32,6 +41,63 @@ export class AuthCoordinator {
         }
         if (!username || !password) throw new InstagramError('Username and password are required')
 
+        const flow = new AuthFlowCoordinator({ api, context, session, logger: this.deps.logger })
+        let caaResult: Record<string, unknown> | undefined
+        let fallbackRequested = false
+        try {
+            caaResult = await flow.caaLogin(
+                username,
+                password,
+                verificationCode ? { verification_code: verificationCode } : {}
+            )
+        } catch (error) {
+            const data = (error as { data?: unknown }).data
+            if (!this.hasCaaFallback(data)) throw error
+            fallbackRequested = true
+        }
+
+        if (caaResult?.logged_in === true) {
+            session.token = session.cookies.csrftoken ?? context.token
+            context.token = session.token
+            if (!session.username) session.username = username
+            if (session.userId && session.cookies.sessionid) {
+                this.deps.logger.info('login successful', { userId: session.userId, flow: 'caa' })
+                await this.deps.persist()
+                return this.credentials()
+            }
+        }
+
+        if (caaResult && !verificationCode) {
+            const twoStepContext = caaResult.two_step_verification_context
+            if (typeof twoStepContext === 'string' && twoStepContext) {
+                throw new TwoFactorRequired('Two-factor authentication code required', {
+                    message: 'two_factor_required',
+                    two_step_verification_context: twoStepContext,
+                    reason: caaResult.reason ?? ''
+                })
+            }
+        }
+
+        if (fallbackRequested || (caaResult && this.hasCaaFallback(caaResult))) {
+            return this.legacyLogin(username, password, verificationCode)
+        }
+        if (caaResult) {
+            const reason = String(caaResult.reason ?? 'CAA login did not return a session')
+            throw new InstagramError(reason, {
+                message: reason,
+                caa_actions: this.caaActions(caaResult)
+            })
+        }
+        return this.legacyLogin(username, password, verificationCode)
+    }
+
+    /** Sign in through the legacy accounts endpoint when CAA explicitly redirects. */
+    private async legacyLogin(
+        username: string,
+        password: string,
+        verificationCode: string
+    ): Promise<IGAuthResult> {
+        const { api, context, session } = this.deps
         const encPassword = await encryptPassword(api, password)
         const payload: Record<string, unknown> = {
             jazoest: generateJazoest(session.uuids.phoneId),
@@ -48,7 +114,10 @@ export class AuthCoordinator {
             login_attempt_count: '0'
         }
 
-        let response = await api.request('accounts/login/', payload)
+        let response = await api.request('accounts/login/', payload, {
+            login: true,
+            headers: BROWSER_HEADERS
+        })
         if (response.two_factor_required === true) {
             const info = isRecord(response.two_factor_info) ? response.two_factor_info : {}
             if (!verificationCode) {
@@ -57,18 +126,22 @@ export class AuthCoordinator {
                     two_factor_info: info
                 })
             }
-            response = await api.request('accounts/two_factor_login/', {
-                verification_code: verificationCode,
-                phone_id: session.uuids.phoneId,
-                _csrftoken: context.token,
-                two_factor_identifier: info.two_factor_identifier ?? info.two_factor_id ?? '',
-                username,
-                trust_this_device: '0',
-                guid: session.uuids.uuid,
-                device_id: session.uuids.androidDeviceId,
-                waterfall_id: generateUuid(),
-                verification_method: '3'
-            })
+            response = await api.request(
+                'accounts/two_factor_login/',
+                {
+                    verification_code: verificationCode,
+                    phone_id: session.uuids.phoneId,
+                    _csrftoken: context.token,
+                    two_factor_identifier: info.two_factor_identifier ?? info.two_factor_id ?? '',
+                    username,
+                    trust_this_device: '0',
+                    guid: session.uuids.uuid,
+                    device_id: session.uuids.androidDeviceId,
+                    waterfall_id: generateUuid(),
+                    verification_method: '3'
+                },
+                { login: true, headers: BROWSER_HEADERS }
+            )
         }
 
         if (response.challenge) {
@@ -84,6 +157,27 @@ export class AuthCoordinator {
         this.applyLoginResponse(response, username)
         await this.deps.persist()
         return this.credentials()
+    }
+
+    /** Read CAA action markers without exposing opaque payload values. */
+    private caaActions(value: unknown): string[] {
+        const markers = new Set<string>()
+        const visit = (node: unknown): void => {
+            if (typeof node === 'string') {
+                if (node.startsWith('CAA_') && node.includes(':')) markers.add(node)
+            } else if (Array.isArray(node)) {
+                for (const item of node) visit(item)
+            } else if (isRecord(node)) {
+                for (const item of Object.values(node)) visit(item)
+            }
+        }
+        visit(value)
+        return [...markers]
+    }
+
+    /** Only an explicit server redirect may use the legacy password endpoint. */
+    private hasCaaFallback(value: unknown): boolean {
+        return this.caaActions(value).some((marker) => marker.startsWith('CAA_LOGIN_FALLBACK:'))
     }
 
     public async loginBySessionId(sessionId: string): Promise<IGAuthResult> {

@@ -43,6 +43,7 @@ export class PreLoginRequired extends ClientError {}
 
 export class PrivateError extends InstagramError {}
 export class UnknownError extends PrivateError {}
+export class NeedsUpgradeError extends UnknownError {}
 export class FeedbackRequired extends PrivateError {}
 export class ChallengeError extends PrivateError {}
 export class ChallengeRequired extends ChallengeError {}
@@ -124,6 +125,8 @@ export const errorFromResponse = (
                 return new RateLimitError(message, data, status, response)
             if (errorType === 'bad_password')
                 return new BadPassword(message, data, status, response)
+            if (errorType === 'needs_upgrade')
+                return new NeedsUpgradeError(message, data, status, response)
             if (message.includes('direct message request')) {
                 return new DirectMessageRequestsDisabled(message, data, status, response)
             }

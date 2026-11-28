@@ -35,6 +35,8 @@ export interface RequestContext {
     authorization?: string
     authorizationData?: Record<string, unknown>
     mid?: string
+    /** Signed device identity sent as `X-Meta-Usdid` once USDID is registered. */
+    usdidHeader?: string
     igURur?: string
     igWwwClaim?: string
     logger: Logger
@@ -43,6 +45,8 @@ export interface RequestContext {
     delayRange?: readonly [number, number]
     requestTimeout: number
     retries: number
+    /** Minimum spacing between login requests; mirrors the client's small delay. */
+    loginRequestIntervalMs?: number
     navChain?: string
     lastJson: Record<string, unknown>
     lastResponse?: Response
@@ -52,6 +56,8 @@ export interface RequestContext {
 
 /** Adapter for Instagram's signed private REST API. */
 export class PrivateApi {
+    private lastRequestAt = 0
+
     public constructor(public readonly context: RequestContext) {}
 
     private baseHeaders(): Record<string, string> {
@@ -99,6 +105,10 @@ export class PrivateApi {
             'IG-INTENDED-USER-ID': ctx.userId ?? '0',
             'X-IG-Nav-Chain': ctx.navChain ?? IG_API_CONSTANTS.defaultNavChain
         }
+
+        if (ctx.usdidHeader) headers['X-Meta-Usdid'] = ctx.usdidHeader
+        if (ctx.igURur) headers['IG-U-RUR'] = `"${ctx.igURur}"`
+        if (ctx.igWwwClaim) headers['X-IG-WWW-Claim'] = ctx.igWwwClaim
 
         if (ctx.userId) {
             const nextYear = Math.floor(Date.now() / 1000) + 31_536_000
@@ -221,11 +231,17 @@ export class PrivateApi {
 
         let attempt = 0
         for (;;) {
+            if (options.login) {
+                const interval = ctx.loginRequestIntervalMs ?? 200
+                const elapsed = Date.now() - this.lastRequestAt
+                if (this.lastRequestAt && elapsed < interval) await sleep(interval - elapsed)
+            }
             if (ctx.delayRange && attempt > 0) await randomDelay(ctx.delayRange)
             if (ctx.requestTimeout > 0) await sleep(ctx.requestTimeout)
 
             let response: Response
             try {
+                this.lastRequestAt = Date.now()
                 response = await ctx.fetchImpl(requestUrl, init)
             } catch (error) {
                 if (attempt++ < ctx.retries) continue

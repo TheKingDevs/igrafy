@@ -1,0 +1,1098 @@
+import {
+    createHash,
+    createPrivateKey,
+    createPublicKey,
+    generateKeyPairSync,
+    randomUUID,
+    sign
+} from 'node:crypto'
+import type { Logger } from '../ports/logger.js'
+import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
+import type { SessionData } from '../../domain/types/session.js'
+import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import {
+    encryptPassword as encryptPasswordWithApi,
+    passwordPublicKeys as readPasswordPublicKeys
+} from '../../infrastructure/auth/password.js'
+
+type JsonRecord = Record<string, unknown>
+
+/** Verification channels supported by the Bloks two-step flow. */
+export type TwoFactorMethod = 'sms' | 'totp' | 'backup'
+
+/** Dependencies required by the authentication-flow coordinator. */
+export interface AuthFlowCoordinatorDependencies {
+    readonly api: PrivateApiPort
+    readonly context: RequestContext
+    readonly session: SessionData
+    readonly logger?: Logger
+}
+
+/** RSA public key values used by the password envelope. */
+export interface PasswordPublicKeys {
+    readonly keyId: number
+    readonly publicKey: string
+}
+
+/** Opaque Bloks contexts chaining the CAA profile-code screens. */
+export interface CaaTwoFactorContexts {
+    readonly entry?: string
+    readonly codeEntry?: string
+    readonly submit?: string
+}
+
+const CAA_APP_ID = '567067343352427'
+const CAA_DOMAIN = 'b.i.instagram.com'
+const CAA_ORIGIN = 'https://www.instagram.com'
+const CAA_FETCH_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+    Origin: CAA_ORIGIN,
+    Referer: `${CAA_ORIGIN}/`,
+    'Sec-Fetch-Site': 'same-site',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Dest': 'empty'
+})
+const USDID_DOC_ID = '124930351917786857261002920888'
+const OFFLINE_EXPERIMENT_GROUP = 'caa_iteration_v3_perf_ig_4'
+const AP_2SV_ENTRYPOINT = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+const AP_2SV_CODE_ENTRY = 'com.bloks.www.ap.two_step_verification.code_entry'
+const AP_2SV_CODE_ENTRY_ASYNC = AP_2SV_CODE_ENTRY + '_async'
+const AAC_KEY = 'CAA_ACCOUNT_ACCESS_CONTEXT:aac'
+
+const isRecord = (value: unknown): value is JsonRecord =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const compact = (value: unknown): string => JSON.stringify(value)
+
+const asRecord = (value: unknown): JsonRecord => (isRecord(value) ? value : {})
+
+const parseJson = (text: string): unknown => {
+    try {
+        return JSON.parse(text) as unknown
+    } catch {
+        return null
+    }
+}
+
+const readString = (source: JsonRecord, key: string): string => {
+    const value = source[key]
+    return typeof value === 'string' ? value : ''
+}
+
+const readSessionString = (session: SessionData, keys: readonly string[]): string => {
+    for (const key of keys) {
+        const value = readString(session as JsonRecord, key)
+        if (value) return value
+    }
+    return ''
+}
+
+const collectStrings = (value: unknown, output: string[] = []): string[] => {
+    if (typeof value === 'string') {
+        output.push(value)
+    } else if (Array.isArray(value)) {
+        for (const item of value) collectStrings(item, output)
+    } else if (isRecord(value)) {
+        for (const item of Object.values(value)) collectStrings(item, output)
+    }
+    return output
+}
+
+const findStringKey = (value: unknown, key: string): string => {
+    if (isRecord(value)) {
+        const own = readString(value, key)
+        if (own) return own
+        for (const child of Object.values(value)) {
+            const found = findStringKey(child, key)
+            if (found) return found
+        }
+    } else if (Array.isArray(value)) {
+        for (const child of value) {
+            const found = findStringKey(child, key)
+            if (found) return found
+        }
+    }
+    return ''
+}
+
+const firstJsonString = (text: string): string => {
+    const match = /"(?:\\.|[^"\\])*"/.exec(text)
+    if (!match) return ''
+    const parsed = parseJson(match[0])
+    return typeof parsed === 'string' ? parsed : ''
+}
+
+/** Read a context value chained to an exact Bloks app id, literal or embedded. */
+const extractContextData = (result: JsonRecord, appId: string): string => {
+    if (!compact(result).includes(appId)) return ''
+    const direct = findStringKey(result, 'context_data')
+    if (direct) return direct
+
+    const patterns = [
+        /"context_data"\s*:\s*("(?:\\.|[^"\\])*")/,
+        /"context_data"\s+("(?:\\.|[^"\\])*")/
+    ]
+    for (const text of collectStrings(result)) {
+        if (!text.includes(appId)) continue
+        for (const pattern of patterns) {
+            const match = pattern.exec(text)
+            if (!match) continue
+            const parsed = parseJson(match[1]!)
+            if (typeof parsed === 'string' && parsed) return parsed
+        }
+        const embedded = parseJson(text)
+        if (embedded) {
+            const found = findStringKey(embedded, 'context_data')
+            if (found) return found
+        }
+    }
+    return ''
+}
+
+/** Read the server-issued account access context from a CAA Bloks response. */
+const extractAac = (result: JsonRecord): string => {
+    const payload = asRecord(asRecord(result.layout).bloks_payload)
+    const nodes = Array.isArray(payload.data) ? payload.data : []
+    for (const node of nodes) {
+        const info = asRecord(asRecord(node).data)
+        if (info.key !== AAC_KEY) continue
+        if (typeof info.initial === 'string' && info.initial.trim()) return info.initial.trim()
+        if (typeof info.initial_lispy === 'string') {
+            const value = firstJsonString(info.initial_lispy)
+            if (value) return value
+        }
+    }
+    return ''
+}
+
+/** Decode an embedded login payload without changing the raw response. */
+const extractLoginPayload = (result: JsonRecord): JsonRecord => {
+    for (const text of collectStrings(result)) {
+        if (!text.includes('login_response')) continue
+        const parsed = parseJson(text)
+        if (!isRecord(parsed) || typeof parsed.login_response !== 'string') continue
+        const login = parseJson(parsed.login_response)
+        const headers = parseJson(typeof parsed.headers === 'string' ? parsed.headers : '')
+        const cookies: JsonRecord = {}
+        if (typeof parsed.cookies === 'string') {
+            for (const part of parsed.cookies.split(';')) {
+                const pair = part.trim().replace(/^Set-Cookie:\s*/i, '')
+                const separator = pair.indexOf('=')
+                if (separator < 1) continue
+                const name = pair.slice(0, separator).trim()
+                if (name) cookies[name] = pair.slice(separator + 1).trim()
+            }
+        }
+        return {
+            login_response: isRecord(login) ? login : {},
+            headers: isRecord(headers) ? headers : {},
+            cookies,
+            raw: parsed
+        }
+    }
+    return {}
+}
+
+const parseAuthorization = (header: string): JsonRecord => {
+    const encoded = header.slice(header.lastIndexOf(':') + 1).trim()
+    const parsed = parseJson(Buffer.from(encoded, 'base64').toString('utf8'))
+    return isRecord(parsed) ? parsed : {}
+}
+
+const withDefaultData = (session: SessionData, data: JsonRecord = {}): JsonRecord => ({
+    _uuid: session.uuids.uuid,
+    device_id: session.uuids.androidDeviceId,
+    ...data
+})
+
+const methodChallenge = (method: TwoFactorMethod): string =>
+    method === 'backup' ? 'backup_codes' : method
+
+const normalizeBackupCode = (code: string): string => code.trim().replace(/[\s-]+/g, '')
+
+const base64Url = (value: Buffer): string => value.toString('base64url')
+
+/** Static device/network signals expected by current CAA login screens. */
+const caaDeviceNetworkInfo = (): JsonRecord => ({
+    active_subscriptions_info: null,
+    default_subscription_info: {
+        network_type: null,
+        is_data_roaming: 1,
+        is_esim: null,
+        is_gsm_roaming: 0,
+        is_sim_sms_capable: null,
+        is_mobile_data_enabled: 1,
+        sim_carrier_id: 1,
+        sim_carrier_id_name: null,
+        sim_state: 5,
+        sim_operator: '310260',
+        sim_operator_name: 'T-Mobile',
+        signal_strength: null,
+        group_id_level_1: null,
+        network_operator: '310260'
+    },
+    is_airplane_mode: 0,
+    is_active_network_cellular: 0,
+    is_device_sms_capable: 1,
+    sim_count: 1,
+    is_wifi: 1
+})
+
+/** The accepted "keystore unavailable" attestation header payload. */
+const attestationParams = (nonce: string): string =>
+    compact({
+        attestation: [
+            {
+                version: 2,
+                type: 'keystore',
+                errors: [-1013],
+                challenge_nonce: nonce,
+                signed_nonce: '',
+                key_hash: ''
+            }
+        ]
+    })
+
+const entrypointParams = (
+    contextData: string,
+    session: SessionData,
+    context: RequestContext
+): JsonRecord => ({
+    client_input_params: {
+        auth_secure_device_id: '',
+        accounts_list: [],
+        has_whatsapp_installed: 0,
+        family_device_id: session.uuids.phoneId,
+        machine_id: context.mid ?? ''
+    },
+    server_params: {
+        use_open_instead_of_push: 0,
+        context_data: contextData,
+        INTERNAL__latency_qpl_marker_id: 36707139,
+        INTERNAL__latency_qpl_instance_id: Date.now(),
+        device_id: session.uuids.uuid,
+        use_close_instead_of_back: 0
+    }
+})
+
+/** High-value authentication and account-security flows sharing one session. */
+export class AuthFlowCoordinator {
+    private lastCaaResult: JsonRecord = {}
+
+    public constructor(private readonly deps: AuthFlowCoordinatorDependencies) {}
+
+    /** Open the two-step verification entrypoint for the current context. */
+    public twoFactorEntryPoint(deviceId?: string): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        const device = deviceId || session.uuids.androidDeviceId
+        return this.bloksRequest('bloks/apps/com.bloks.www.two_step_verification.entrypoint/', {
+            client_input_params: {
+                device_id: device,
+                is_whatsapp_installed: 0,
+                machine_id: context.mid ?? ''
+            },
+            server_params: {
+                should_fallback_to_sms: 0,
+                family_device_id: session.uuids.phoneId,
+                device_id: device,
+                two_step_verification_context: this.twoFactorContext(),
+                flow_source: 'two_factor_login'
+            }
+        })
+    }
+
+    /** Open the screen that lists the available second factors. */
+    public twoFactorMethodPicker(): Promise<JsonRecord> {
+        const { session } = this.deps
+        return this.bloksRequest('bloks/apps/com.bloks.www.two_step_verification.method_picker/', {
+            client_input_params: { is_whatsapp_installed: 0 },
+            server_params: {
+                should_fallback_to_sms: 0,
+                device_id: session.uuids.androidDeviceId,
+                two_step_verification_context: this.twoFactorContext(),
+                flow_source: 'two_factor_login'
+            }
+        })
+    }
+
+    /** Select sms, totp or backup codes in the picker. */
+    public selectTwoFactorMethod(method: TwoFactorMethod): Promise<JsonRecord> {
+        const { session } = this.deps
+        return this.bloksRequest(
+            'bloks/async_action/com.bloks.www.two_step_verification.method_picker.navigation.async/',
+            {
+                client_input_params: {
+                    selected_method: methodChallenge(method),
+                    cloud_trust_token: null,
+                    network_bssid: null
+                },
+                server_params: {
+                    should_fallback_to_sms: 0,
+                    device_id: session.uuids.androidDeviceId,
+                    spectra_reg_login_data: null,
+                    two_step_verification_context: this.twoFactorContext(),
+                    flow_source: 'two_factor_login'
+                }
+            }
+        )
+    }
+
+    /** Submit a TOTP verification code. */
+    public enterTotpCode(code: string): Promise<JsonRecord> {
+        return this.verifyTwoFactorCode(code, 'totp')
+    }
+
+    /** Submit a backup code, ignoring spaces and dashes. */
+    public enterBackupCode(code: string): Promise<JsonRecord> {
+        return this.verifyTwoFactorCode(code, 'backup')
+    }
+
+    /** Submit a second factor to the Bloks verification action. */
+    public async verifyTwoFactorCode(code: string, method?: TwoFactorMethod): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        const inferred: TwoFactorMethod = /^\d{8}$/.test(normalizeBackupCode(code))
+            ? 'backup'
+            : 'totp'
+        const selected = method ?? inferred
+        const value = selected === 'backup' ? normalizeBackupCode(code) : code
+        const response = await this.bloksRequest(
+            'bloks/async_action/com.bloks.www.two_step_verification.verify_code.async/',
+            {
+                client_input_params: {
+                    auth_secure_device_id: '',
+                    block_store_machine_id: '',
+                    code: value,
+                    should_trust_device: 1,
+                    family_device_id: session.uuids.phoneId,
+                    device_id: session.uuids.androidDeviceId,
+                    cloud_trust_token: null,
+                    network_bssid: null,
+                    machine_id: context.mid ?? ''
+                },
+                server_params: {
+                    should_fallback_to_sms: 0,
+                    device_id: session.uuids.androidDeviceId,
+                    spectra_reg_login_data: null,
+                    challenge: methodChallenge(selected),
+                    two_step_verification_context: this.twoFactorContext(),
+                    flow_source: 'two_factor_login'
+                }
+            }
+        )
+        this.applyLoginResponse(response)
+        return response
+    }
+
+    /** Open the CAA login homepage and retain its account access context. */
+    public caaProcessClientData(data: JsonRecord = {}): Promise<JsonRecord> {
+        const { session } = this.deps
+        const waterfallId =
+            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
+        this.setSessionValue('caaWaterfallId', waterfallId)
+        return this.bloksRequest(
+            'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/',
+            {
+                is_from_logged_out: false,
+                logged_out_user: '',
+                qpl_join_id: null,
+                family_device_id: session.uuids.phoneId,
+                device_id: session.uuids.androidDeviceId,
+                offline_experiment_group: OFFLINE_EXPERIMENT_GROUP,
+                waterfall_id: waterfallId,
+                logout_source: '',
+                show_internal_settings: false,
+                last_auto_login_time: 0,
+                disable_auto_login: false,
+                qe_device_id: session.uuids.uuid,
+                use_auto_login_interstitial: true,
+                disable_recursive_auto_login_interstitial: true,
+                auto_login_interstitial_experiment_group_name: '',
+                is_from_logged_in_switcher: false,
+                switcher_logged_in_uid: '',
+                account_list: [],
+                blocked_uid: [],
+                INTERNAL_INFRA_THEME: 'THREE_NEUTRAL_GRAY',
+                layered_homepage_experiment_group: 'Deploy: Not in Experiment',
+                launched_url: '',
+                sim_phone_numbers: [],
+                is_from_registration_reminder: false,
+                ...data
+            }
+        )
+    }
+
+    /** Run the OAuth token preflight that follows the CAA homepage. */
+    public async caaOAuthTokenFetch(
+        token: string,
+        username = this.deps.session.username ?? ''
+    ): Promise<JsonRecord> {
+        const { session } = this.deps
+        if (token) this.setSessionValue('caaAac', token)
+        const waterfallId =
+            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
+        this.setSessionValue('caaWaterfallId', waterfallId)
+        return this.bloksRequest(
+            'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/',
+            {
+                client_input_params: {
+                    username_input: username,
+                    si_device_param_network_info: caaDeviceNetworkInfo(),
+                    aac: token || this.aac(),
+                    lois_settings: { lois_token: '' },
+                    cloud_trust_token: null,
+                    zero_balance_state: '',
+                    network_bssid: null
+                },
+                server_params: {
+                    is_from_logged_out: 0,
+                    layered_homepage_experiment_group: 'Deploy: Not in Experiment',
+                    device_id: session.uuids.androidDeviceId,
+                    login_surface: 'login_home',
+                    waterfall_id: waterfallId,
+                    INTERNAL__latency_qpl_instance_id: Date.now(),
+                    is_platform_login: 0,
+                    login_entry_point: 'logged_out',
+                    INTERNAL__latency_qpl_marker_id: 36707139,
+                    family_device_id: session.uuids.phoneId,
+                    offline_experiment_group: OFFLINE_EXPERIMENT_GROUP,
+                    access_flow_version: 'pre_mt_behavior',
+                    is_from_logged_in_switcher: 0,
+                    qe_device_id: session.uuids.uuid
+                }
+            }
+        )
+    }
+
+    /** Run device registration, client data, attestation and OAuth preflight. */
+    public async caaLoginPrepare(email: string): Promise<boolean> {
+        if (!this.registered() && !(await this.usdidRegister())) {
+            this.deps.logger?.warn('CAA preflight: device registration failed')
+            return false
+        }
+        await this.caaProcessClientData({ logged_out_user: email })
+        this.setSessionValue('attestationChallengeNonce', '')
+        this.setSessionValue('attestationKeyNonce', '')
+        if (!this.aac()) return false
+        await this.requestAttestation()
+        if (!this.attestationNonce()) return false
+        await this.caaOAuthTokenFetch(this.aac(), email)
+        return true
+    }
+
+    /** Send the CAA credentials request for a contact point. */
+    public async caaLoginSendRequest(
+        email: string,
+        options: { readonly password?: string; readonly clientData?: JsonRecord } = {}
+    ): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        const aac = this.aac()
+        if (!aac) throw new Error('CAA login requires a prepared account access context')
+
+        const password = options.password ?? ''
+        const encrypted = password.startsWith('#PWD_')
+            ? password
+            : password
+              ? await this.passwordEncrypt(password)
+              : ''
+        const waterfallId =
+            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
+        this.setSessionValue('caaWaterfallId', waterfallId)
+        const inputId = randomUUID().replace(/-/g, '').slice(0, 4) + 'ig'
+        const clientOverrides = asRecord(options.clientData?.client_input_params)
+        const serverOverrides = asRecord(options.clientData?.server_params)
+        const nonce = this.attestationNonce()
+
+        const response = await this.bloksRequest(
+            'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/',
+            {
+                client_input_params: {
+                    blocked_uids: [],
+                    aac,
+                    sim_phones: [],
+                    aymh_accounts: [],
+                    network_bssid: null,
+                    secure_family_device_id: '',
+                    has_granted_read_contacts_permissions: 0,
+                    auth_secure_device_id: '',
+                    has_whatsapp_installed: 0,
+                    si_device_param_network_info: caaDeviceNetworkInfo(),
+                    password: encrypted,
+                    sso_token_map_json_string: '',
+                    block_store_machine_id: '',
+                    ig_vetted_device_nonces: null,
+                    cloud_trust_token: null,
+                    event_flow: 'login_manual',
+                    password_contains_non_ascii: String(
+                        !/^[\x00-\x7F]*$/.test(password)
+                    ).toLowerCase(),
+                    client_known_key_hash: '',
+                    sso_accounts_auth_data: [],
+                    encrypted_msisdn: '',
+                    has_granted_read_phone_permissions: 0,
+                    app_manager_id: '',
+                    should_show_nested_nta_from_aymh: 0,
+                    device_id: session.uuids.androidDeviceId,
+                    zero_balance_state: '',
+                    login_attempt_count: 1,
+                    machine_id: context.mid ?? '',
+                    flash_call_permission_status: {
+                        READ_PHONE_STATE: 'DENIED',
+                        READ_CALL_LOG: 'DENIED',
+                        ANSWER_PHONE_CALLS: 'DENIED'
+                    },
+                    accounts_list: [],
+                    gms_incoming_call_retriever_eligibility: 'eligible',
+                    family_device_id: session.uuids.phoneId,
+                    fb_ig_device_id: [],
+                    device_emails: [],
+                    try_num: 1,
+                    lois_settings: { lois_token: '' },
+                    event_step: 'home_page',
+                    headers_infra_flow_id: '',
+                    openid_tokens: {},
+                    contact_point: email,
+                    ...clientOverrides
+                },
+                server_params: {
+                    should_trigger_override_login_2fa_action: 0,
+                    is_from_logged_out: 0,
+                    should_trigger_override_login_success_action: 0,
+                    login_credential_type: 'none',
+                    server_login_source: 'login',
+                    waterfall_id: waterfallId,
+                    two_step_login_type: 'one_step_login',
+                    login_source: 'Login',
+                    is_platform_login: 0,
+                    login_entry_point: 'logged_out',
+                    INTERNAL__latency_qpl_marker_id: 36707139,
+                    is_from_aymh: 0,
+                    offline_experiment_group: OFFLINE_EXPERIMENT_GROUP,
+                    is_from_landing_page: 0,
+                    left_nav_button_action: 'NONE',
+                    password_text_input_id: `${inputId}:82`,
+                    is_from_empty_password: 0,
+                    is_from_msplit_fallback: 0,
+                    ar_event_source: 'login_home_page',
+                    qe_device_id: session.uuids.uuid,
+                    username_text_input_id: `${inputId}:81`,
+                    layered_homepage_experiment_group: 'Deploy: Not in Experiment',
+                    device_id: session.uuids.androidDeviceId,
+                    login_surface: 'login_home',
+                    INTERNAL__latency_qpl_instance_id: Date.now(),
+                    reg_flow_source: 'login_home_native_integration_point',
+                    is_caa_perf_enabled: 1,
+                    credential_type: 'password',
+                    is_from_password_entry_page: 0,
+                    caller: 'gslr',
+                    family_device_id: session.uuids.phoneId,
+                    is_from_assistive_id: 0,
+                    access_flow_version: 'pre_mt_behavior',
+                    is_from_logged_in_switcher: 0,
+                    ...serverOverrides
+                }
+            },
+            {
+                headers: nonce ? { 'X-IG-Attest-Params': attestationParams(nonce) } : {}
+            }
+        )
+        this.lastCaaResult = response
+        return response
+    }
+
+    /** Run the complete CAA login and report whether a session was obtained. */
+    public async caaLogin(
+        username: string,
+        password: string,
+        clientData: JsonRecord = {}
+    ): Promise<JsonRecord> {
+        const prepared = await this.caaLoginPrepare(username)
+        if (!prepared) {
+            return {
+                logged_in: false,
+                two_step_verification_context: '',
+                result: {},
+                two_step: {},
+                reason: 'CAA preflight did not return account access and attestation data'
+            }
+        }
+        const result = await this.caaLoginSendRequest(username, { password, clientData })
+        const loggedIn = this.applyLoginResponse(result)
+        let twoStep: JsonRecord = {}
+        if (!loggedIn && this.needsTwoStep(result)) {
+            const code =
+                typeof clientData.verification_code === 'string' ? clientData.verification_code : ''
+            twoStep = code
+                ? await this.caaResolveTwoFactor(code)
+                : { logged_in: false, reason: 'verification code required' }
+        }
+        const success = loggedIn || twoStep.logged_in === true
+        return {
+            logged_in: success,
+            two_step_verification_context: loggedIn
+                ? ''
+                : this.twoFactorContext() || findStringKey(result, 'two_step_verification_context'),
+            result,
+            two_step: twoStep,
+            reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session')
+        }
+    }
+
+    /** Drive the CAA profile-code challenge through its terminal step. */
+    public async caaResolveTwoFactor(
+        code: string,
+        contexts: CaaTwoFactorContexts = {}
+    ): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        const entryContext =
+            contexts.entry || extractContextData(this.lastCaaResult, AP_2SV_ENTRYPOINT)
+        if (!entryContext) return { logged_in: false, reason: 'missing entrypoint context_data' }
+
+        const entryResult = await this.bloksRequest(
+            `bloks/async_action/${AP_2SV_ENTRYPOINT}/`,
+            entrypointParams(entryContext, session, context)
+        )
+        const codeContext = contexts.codeEntry || extractContextData(entryResult, AP_2SV_CODE_ENTRY)
+        if (!codeContext) return { logged_in: false, reason: 'missing code_entry context_data' }
+
+        const codeEntryResult = await this.bloksRequest(`bloks/apps/${AP_2SV_CODE_ENTRY}/`, {
+            client_input_params: { aac: this.aac() },
+            server_params: {
+                context_data: codeContext,
+                show_close_button: 0,
+                device_id: session.uuids.uuid,
+                INTERNAL_INFRA_screen_id: 'generic_code_entry',
+                is_dismissable: 1
+            }
+        })
+        const submitContext =
+            contexts.submit || extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
+        if (!submitContext)
+            return { logged_in: false, reason: 'missing code_entry_async context_data' }
+
+        const result = await this.bloksRequest(`bloks/async_action/${AP_2SV_CODE_ENTRY_ASYNC}/`, {
+            client_input_params: {
+                auth_secure_device_id: '',
+                aac: this.aac(),
+                code: String(code),
+                family_device_id: session.uuids.phoneId,
+                device_id: session.uuids.androidDeviceId,
+                machine_id: context.mid ?? ''
+            },
+            server_params: {
+                context_data: submitContext,
+                INTERNAL__latency_qpl_marker_id: 36707139,
+                INTERNAL__latency_qpl_instance_id: Date.now(),
+                device_id: session.uuids.uuid
+            }
+        })
+        const loggedIn = this.applyLoginResponse(result)
+        return { logged_in: loggedIn, reason: '', result }
+    }
+
+    /** Generate a new TOTP seed for the current account. */
+    public async totpGenerateSeed(): Promise<string> {
+        const response = await this.deps.api.request('accounts/generate_two_factor_totp_key/', {
+            data: withDefaultData(this.deps.session),
+            login: true
+        })
+        return typeof response.totp_seed === 'string' ? response.totp_seed : ''
+    }
+
+    /** Enable TOTP and return the issued backup codes. */
+    public async totpEnable(code: string): Promise<string[]> {
+        const response = await this.deps.api.request('accounts/enable_totp_two_factor/', {
+            data: withDefaultData(this.deps.session, { verification_code: code }),
+            login: true
+        })
+        return Array.isArray(response.backup_codes)
+            ? response.backup_codes.filter((item): item is string => typeof item === 'string')
+            : []
+    }
+
+    /** Disable TOTP for the current account. */
+    public async totpDisable(): Promise<boolean> {
+        const response = await this.deps.api.request('accounts/disable_totp_two_factor/', {
+            data: withDefaultData(this.deps.session),
+            login: true
+        })
+        return response.status === 'ok'
+    }
+
+    /** Read the password encryption key pair advertised by the API. */
+    public passwordPublicKeys(): Promise<PasswordPublicKeys> {
+        return readPasswordPublicKeys(this.passwordApi())
+    }
+
+    /** Encrypt a password with the v4 Instagram envelope. */
+    public passwordEncrypt(password: string): Promise<string> {
+        return encryptPasswordWithApi(this.passwordApi(), password)
+    }
+
+    /** Set a new password from a checkpoint token. */
+    public async resetPassword(token: string, newPassword: string): Promise<boolean> {
+        const { session } = this.deps
+        const enc = await this.passwordEncrypt(newPassword)
+        const version = this.bloksVersion()
+        const response = await this.deps.api.request(
+            'bloks/apps/com.instagram.challenge.navigation.take_challenge/',
+            {
+                data: {
+                    _uuid: session.uuids.uuid,
+                    has_follow_up_screens: '0',
+                    bk_client_context: compact({ bloks_version: version, styles_id: 'instagram' }),
+                    bloks_versioning_id: version,
+                    challenge_context: token,
+                    enc_new_password1: enc,
+                    enc_new_password2: enc
+                },
+                signed: false,
+                login: true
+            }
+        )
+        return response.status === 'ok'
+    }
+
+    /** Register a locally generated P-256 device identity. */
+    public async usdidRegister(clientDocId: string = USDID_DOC_ID): Promise<boolean> {
+        const { session } = this.deps
+        const record = session as JsonRecord
+        let privateKeyPem = typeof record.usdidPrivateKey === 'string' ? record.usdidPrivateKey : ''
+        let usdid = readString(record, 'usdid')
+        let kid = readString(record, 'usdidKid')
+        if (!privateKeyPem || !usdid || !kid) {
+            const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+            privateKeyPem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+            const spki = keys.publicKey.export({ type: 'spki', format: 'der' })
+            usdid = randomUUID()
+            kid = createHash('sha256').update(spki.toString('base64')).digest('base64url')
+            record.usdidPrivateKey = privateKeyPem
+            record.usdid = usdid
+            record.usdidKid = kid
+            record.usdidRegistered = false
+        }
+        this.refreshUsdidHeader(usdid, privateKeyPem)
+
+        const data: JsonRecord = {
+            method: 'post',
+            pretty: 'false',
+            format: 'json',
+            server_timestamps: 'true',
+            locale: 'user',
+            fb_api_req_friendly_name: 'IGUSDIDRegistrationMutation',
+            enable_canonical_naming: 'true',
+            enable_canonical_variable_overrides: 'true',
+            enable_canonical_naming_ambiguous_type_prefixing: 'true',
+            variables: compact({
+                input: {
+                    usdid_token: {
+                        sensitive_string_value: this.usdidToken(usdid, kid, privateKeyPem)
+                    },
+                    fdid: { sensitive_string_value: session.uuids.phoneId }
+                }
+            }),
+            purpose: 'fetch',
+            client_doc_id: clientDocId
+        }
+        const body = new URLSearchParams(
+            Object.entries(data).map(([key, value]) => [key, String(value)])
+        ).toString()
+        const response = await this.deps.api.request('/graphql_www', {
+            body,
+            url: `https://${CAA_DOMAIN}/graphql_www`,
+            method: 'POST',
+            signed: false,
+            login: true,
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-FB-Friendly-Name': 'IGUSDIDRegistrationMutation',
+                'X-Client-Doc-Id': clientDocId,
+                'X-Graphql-Client-Library': 'pando',
+                'X-Root-Field-Name': 'usdid_registration'
+            }
+        })
+
+        let registered = false
+        for (const [key, value] of Object.entries(asRecord(response.data))) {
+            if (key.includes('usdid_registration') && isRecord(value)) {
+                registered = value.success === true
+                break
+            }
+        }
+        record.usdidRegistered = registered
+        return registered
+    }
+
+    /** Synchronize Android device features with the account. */
+    public syncDeviceFeatures(): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        return this.deps.api.request('qe/sync/', {
+            data: {
+                id: session.uuids.uuid,
+                server_config_retrieval: '1',
+                _uuid: session.uuids.uuid,
+                _uid: session.userId ?? context.userId ?? '0',
+                _csrftoken: context.token || session.token || ''
+            },
+            login: false
+        })
+    }
+
+    /** Fetch the account-recovery contact points suggested by Instagram. */
+    public getPrefillCandidates(): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        return this.deps.api.request('accounts/get_prefill_candidates/', {
+            data: {
+                android_device_id: session.uuids.androidDeviceId,
+                client_contact_points: compact([
+                    {
+                        type: 'omnistring',
+                        value: session.username ?? '',
+                        source: 'last_login_attempt'
+                    }
+                ]),
+                phone_id: session.uuids.phoneId,
+                usages: compact(['account_recovery_omnibox']),
+                logged_in_user_ids: '[]',
+                device_id: session.uuids.uuid,
+                _csrftoken: context.token || session.token || ''
+            },
+            login: false
+        })
+    }
+
+    /** Log in with a nonce issued by another signed-in Instagram app. */
+    public oneTapAppLogin(token: string): Promise<JsonRecord> {
+        const { session, context } = this.deps
+        const userId = Number(session.userId ?? context.userId ?? '0')
+        return this.deps.api.request('accounts/one_tap_app_login/', {
+            data: {
+                phone_id: session.uuids.phoneId,
+                user_id: Number.isFinite(userId) ? userId : 0,
+                adid: session.uuids.advertisingId,
+                guid: session.uuids.uuid,
+                device_id: session.uuids.uuid,
+                login_nonce: token,
+                _csrftoken: context.token || session.token || ''
+            },
+            login: false
+        })
+    }
+
+    private passwordApi() {
+        const deps = this.deps
+        return {
+            context: {
+                uuids: deps.context.uuids,
+                authorization: deps.context.authorization,
+                get lastHeaders() {
+                    return deps.context.lastHeaders
+                }
+            },
+            request: deps.api.request.bind(deps.api)
+        }
+    }
+
+    private bloksVersion(): string {
+        return (
+            this.deps.session.deviceSettings?.bloksVersioningId ||
+            this.deps.context.device?.bloksVersioningId ||
+            ''
+        )
+    }
+
+    private aac(): string {
+        return readSessionString(this.deps.session, ['caaAac', 'caa_aac'])
+    }
+
+    private twoFactorContext(): string {
+        return readSessionString(this.deps.session, [
+            'twoStepVerificationContext',
+            'two_step_verification_context'
+        ])
+    }
+
+    private attestationNonce(): string {
+        return readSessionString(this.deps.session, [
+            'attestationChallengeNonce',
+            'attestation_challenge_nonce'
+        ])
+    }
+
+    private registered(): boolean {
+        const value = (this.deps.session as JsonRecord).usdidRegistered
+        return value === true
+    }
+
+    private setSessionValue(key: string, value: unknown): void {
+        const record = this.deps.session as JsonRecord
+        record[key] = value
+    }
+
+    /** Every Bloks action uses the same compact, unsigned form payload. */
+    private bloksRequest(
+        endpoint: string,
+        params: JsonRecord,
+        options: { readonly headers?: Record<string, string> } = {}
+    ): Promise<JsonRecord> {
+        const version = this.bloksVersion()
+        const data: JsonRecord = {
+            params: compact(params),
+            _uuid: this.deps.session.uuids.uuid,
+            bk_client_context: compact({ bloks_version: version, styles_id: 'instagram' }),
+            bloks_versioning_id: version
+        }
+        const headers = {
+            ...CAA_FETCH_HEADERS,
+            ...(endpoint.startsWith('bloks/async_action/')
+                ? { 'X-FB-Friendly-Name': `IgApi: ${endpoint}/` }
+                : {}),
+            ...(options.headers ?? {})
+        }
+        return this.deps.api
+            .request(endpoint, { data, signed: false, login: true, headers, domain: CAA_DOMAIN })
+            .then((response) => {
+                this.rememberState(response)
+                return response
+            })
+    }
+
+    private async requestAttestation(keyHash = ''): Promise<JsonRecord> {
+        const { api, session } = this.deps
+        const response = await api.request('attestation/create_android_keystore/', {
+            body: new URLSearchParams({
+                app_scoped_device_id: session.uuids.uuid,
+                key_hash: keyHash
+            }).toString(),
+            signed: false,
+            login: true,
+            domain: CAA_DOMAIN,
+            headers: {
+                ...CAA_FETCH_HEADERS,
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-FB-Friendly-Name': 'IgApi: attestation/create_android_keystore/'
+            }
+        })
+        this.setSessionValue(
+            'attestationChallengeNonce',
+            typeof response.challenge_nonce === 'string' ? response.challenge_nonce : ''
+        )
+        this.setSessionValue(
+            'attestationKeyNonce',
+            typeof response.key_nonce === 'string' ? response.key_nonce : ''
+        )
+        return response
+    }
+
+    /** Retain opaque contexts issued by intermediate Bloks responses. */
+    private rememberState(response: JsonRecord): void {
+        const twoFactorContext = findStringKey(response, 'two_step_verification_context')
+        if (twoFactorContext) this.setSessionValue('twoStepVerificationContext', twoFactorContext)
+        const aac = extractAac(response)
+        if (aac) this.setSessionValue('caaAac', aac)
+        this.lastCaaResult = response
+    }
+
+    /** Mirror an embedded login response into the session and request context. */
+    private applyLoginResponse(result: JsonRecord): boolean {
+        const parsed = extractLoginPayload(result)
+        const headers = asRecord(parsed.headers)
+        const cookies = asRecord(parsed.cookies)
+        const authorization =
+            typeof headers['IG-Set-Authorization'] === 'string'
+                ? (headers['IG-Set-Authorization'] as string)
+                : typeof headers['ig-set-authorization'] === 'string'
+                  ? (headers['ig-set-authorization'] as string)
+                  : ''
+        if (authorization) {
+            const data = parseAuthorization(authorization)
+            this.deps.session.authorizationData = data
+            this.deps.session.authorization = authorization
+            this.deps.context.authorizationData = data
+            this.deps.context.authorization = authorization
+            const userId = data.ds_user_id
+            if (typeof userId === 'string' || typeof userId === 'number') {
+                this.deps.session.userId = String(userId)
+                this.deps.context.userId = String(userId)
+            }
+        }
+        for (const [name, value] of Object.entries(cookies)) {
+            if (typeof value !== 'string') continue
+            this.deps.session.cookies[name] = value
+            this.deps.context.cookies[name] = value
+        }
+        const regionHint =
+            headers['ig-set-ig-u-rur'] ?? headers['IG-Set-IG-U-RUR'] ?? headers['ig-set-IG-U-RUR']
+        if (typeof regionHint === 'string' && regionHint) {
+            this.deps.session.igURur = regionHint
+            this.deps.context.igURur = regionHint
+        }
+        const wwwClaim =
+            headers['x-ig-set-www-claim'] ??
+            headers['X-IG-Set-WWW-Claim'] ??
+            headers['ig-set-www-claim']
+        if (typeof wwwClaim === 'string' && wwwClaim) {
+            this.deps.session.igWwwClaim = wwwClaim
+            this.deps.context.igWwwClaim = wwwClaim
+        }
+        return Boolean(authorization || cookies.sessionid)
+    }
+
+    private needsTwoStep(result: JsonRecord): boolean {
+        return collectStrings(result).some((value) => value.includes(AP_2SV_ENTRYPOINT))
+    }
+
+    /** Refresh the signed device identity attached to every private request. */
+    private refreshUsdidHeader(usdid: string, privateKeyPem: string): void {
+        const record = this.deps.session as JsonRecord
+        const now = Math.floor(Date.now() / 1000)
+        const cached = readString(record, 'usdidHeader')
+        const expiresAt = Number(record.usdidHeaderExpiresAt ?? 0)
+        if (cached && expiresAt - now > 300 && this.deps.context.usdidHeader === cached) return
+
+        const signedPart = `${usdid}.${now + 3600}`
+        const signature = sign('sha256', Buffer.from(signedPart), {
+            key: privateKeyPem,
+            dsaEncoding: 'der'
+        })
+        const header = `${signedPart}.${base64Url(signature)}`
+        record.usdidHeader = header
+        record.usdidHeaderExpiresAt = now + 3600
+        this.deps.context.usdidHeader = header
+    }
+
+    /** Build the signed JWS-like USDID registration token. */
+    private usdidToken(usdid: string, kid: string, privateKeyPem: string): string {
+        const now = Math.floor(Date.now() / 1000)
+        const ttl = 3600
+        const publicDer = createPublicKey(createPrivateKey(privateKeyPem)).export({
+            type: 'spki',
+            format: 'der'
+        })
+        const payload = base64Url(
+            Buffer.from(
+                compact({
+                    sub: usdid,
+                    iat: now,
+                    aud: CAA_APP_ID,
+                    exp: now + ttl,
+                    pub: publicDer.toString('base64'),
+                    alg: 'ES256'
+                })
+            )
+        )
+        const protectedHeader = base64Url(
+            Buffer.from(compact({ typ: 'JWT', alg: 'ES256', kid, aid: CAA_APP_ID, ver: '1' }))
+        )
+        const signature = sign('sha256', Buffer.from(`${protectedHeader}.${payload}`), {
+            key: privateKeyPem,
+            dsaEncoding: 'der'
+        })
+        return base64Url(
+            Buffer.from(
+                compact({
+                    payload,
+                    signatures: [{ protected: protectedHeader, signature: base64Url(signature) }]
+                })
+            )
+        )
+    }
+}
