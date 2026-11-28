@@ -18,7 +18,7 @@ export class ConsoleLogger implements Logger {
         context?: Readonly<Record<string, unknown>>
     ): void {
         if (LEVELS[level] < LEVELS[this.level]) return
-        const prefix = `[zapigram] ${level}`
+        const prefix = `[igrafy] ${level}`
         const method = level === 'debug' ? 'debug' : level
         // eslint-disable-next-line no-console
         console[method](prefix, message, context ?? {})

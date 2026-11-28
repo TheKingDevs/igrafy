@@ -1,7 +1,7 @@
 {
-  "name": "zapigram",
+  "name": "igrafy",
   "version": "0.1.0",
-  "description": "Instagram private API client for TypeScript with integrated MQTT/FBNS realtime",
+  "description": "Modern TypeScript library for Instagram communication with integrated realtime",
   "license": "MIT",
   "engines": {
     "node": ">=20.9.0"

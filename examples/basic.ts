@@ -18,7 +18,7 @@ async function main(): Promise<void> {
     }
 
     await client.loginBySessionId(sessionId)
-    const result = await client.sendText({ threadId }, 'Mensagem enviada pelo zapigram')
+    const result = await client.sendText({ threadId }, 'Mensagem enviada pelo igrafy')
     console.log(result.id, result.threadId, result.status)
 }
 

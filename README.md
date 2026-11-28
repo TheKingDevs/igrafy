@@ -1,4 +1,4 @@
-# zapigram
+# igrafy
 
 Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS integrado**. A API pública foi desenhada no estilo do [zapo-js](https://github.com/vinikjkkj/zapo): um cliente fino, tipado por eventos, com coordenadores em getters e um método unificado `send(to, content, options?)`.
 
@@ -14,13 +14,13 @@ Não há dependências de runtime.
 ## Instalação
 
 ```bash
-npm install zapigram
+npm install igrafy
 ```
 
 ## Login e sessão
 
 ```ts
-import { IGClient } from 'zapigram'
+import { IGClient } from 'igrafy'
 
 const client = new IGClient({
     sessionPath: './sessao.json',
@@ -38,7 +38,7 @@ await client.loginBySessionId(process.env.IG_SESSION_ID!)
 Se `sessionPath` ou `sessionStore` for informado, cookies, tokens, `authorization`, estado FBNS e últimos UUIDs são persistidos automaticamente. Sem isso, a sessão vive apenas em memória.
 
 ```ts
-import { MemorySessionStore } from 'zapigram'
+import { MemorySessionStore } from 'igrafy'
 
 const store = new MemorySessionStore()
 const client = new IGClient({ sessionStore: store })
@@ -79,7 +79,7 @@ await client.upload('./voz.m4a', { type: 'audio' })
 As mesmas operações também existem como funções nomeadas, para quem prefere importar apenas o helper:
 
 ```ts
-import { send, sendReply, sendAudioFromFile, sendAudioFromURL } from 'zapigram'
+import { send, sendReply, sendAudioFromFile, sendAudioFromURL } from 'igrafy'
 
 await send(client, { threadId }, { type: 'text', text: 'Oi' })
 await sendReply(client, { threadId }, mensagem, 'Resposta')
