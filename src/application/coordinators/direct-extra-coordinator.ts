@@ -1,0 +1,257 @@
+import type { SessionData } from '../../domain/types/session.js'
+import type { PrivateApiPort } from '../ports/private-api.js'
+import { asArray, asRecord, idList, jsonIds, mutationToken } from '../../shared/utils.js'
+import {
+    boolFromStatus,
+    get,
+    post,
+    type ContentCoordinatorDependencies,
+    type JsonRecord
+} from './content-shared.js'
+
+export interface DirectExtraCoordinatorDependencies extends ContentCoordinatorDependencies {
+    readonly api: PrivateApiPort
+    readonly session: SessionData
+}
+
+export interface DirectShareRecipients {
+    readonly userIds?: ReadonlyArray<string | number | bigint>
+    readonly threadIds?: ReadonlyArray<string | number | bigint>
+}
+
+export class DirectExtraCoordinator {
+    public constructor(private readonly deps: DirectExtraCoordinatorDependencies) {}
+
+    public async approveRequest(threadId: string | number): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/approve/`,
+                { filter: 'DEFAULT', _uuid: this.deps.session.uuids.uuid },
+                { signed: false }
+            )
+        )
+    }
+
+    public async hideThread(threadId: string | number, moveToSpam = false): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/hide/`,
+                {
+                    should_move_future_requests_to_spam: moveToSpam,
+                    _uuid: this.deps.session.uuids.uuid
+                },
+                { signed: false }
+            )
+        )
+    }
+
+    public async updateTitle(threadId: string | number, title: string): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/update_title/`,
+                { title, _uuid: this.deps.session.uuids.uuid },
+                { signed: false }
+            )
+        )
+    }
+
+    public async addUsers(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number | bigint>
+    ): Promise<boolean> {
+        if (!userIds.length) throw new Error('At least one user_id is required')
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/add_user/`,
+                {
+                    user_ids: jsonIds(userIds),
+                    _uuid: this.deps.session.uuids.uuid
+                },
+                { signed: false }
+            )
+        )
+    }
+
+    public async createThread(
+        userIds: ReadonlyArray<string | number | bigint>,
+        title = ''
+    ): Promise<string> {
+        if (userIds.length < 2) throw new Error('Group threads require at least two recipients')
+        const response = await post(
+            this.deps.api,
+            'direct_v2/create_group_thread/',
+            {
+                _uuid: this.deps.session.uuids.uuid,
+                _uid: this.deps.session.userId ?? '0',
+                client_context: mutationToken(),
+                is_partnership_folder: 'false',
+                recipient_users: jsonIds(userIds),
+                thread_title: title
+            },
+            { signed: false }
+        )
+        const thread = asRecord(response.thread ?? response)
+        const threadId = thread.thread_id ?? thread.id
+        if (threadId === undefined || threadId === null) {
+            throw new Error('Direct group thread creation did not return a thread id')
+        }
+        return String(threadId)
+    }
+
+    public async markUnread(threadId: string | number): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/mark_unread/`,
+                { _uuid: this.deps.session.uuids.uuid },
+                { signed: false }
+            )
+        )
+    }
+
+    public async muteThread(threadId: string | number, revert = false): Promise<boolean> {
+        const action = revert ? 'unmute' : 'mute'
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/${action}/`,
+                { _uuid: this.deps.session.uuids.uuid },
+                { signed: false }
+            )
+        )
+    }
+
+    public async unmuteThread(threadId: string | number): Promise<boolean> {
+        return this.muteThread(threadId, true)
+    }
+
+    public async setE2eeEligibility(eligibility = 4): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                'direct_v2/set_e2ee_eligibility/',
+                {
+                    e2ee_eligibility: String(eligibility),
+                    _uuid: this.deps.session.uuids.uuid
+                },
+                { signed: false }
+            )
+        )
+    }
+
+    public async usersPresence(
+        userIds: ReadonlyArray<string | number | bigint>
+    ): Promise<JsonRecord> {
+        return post(
+            this.deps.api,
+            'direct_v2/fetch_and_subscribe_presence/',
+            {
+                _uuid: this.deps.session.uuids.uuid,
+                subscriptions_off: 'false',
+                request_data: jsonIds(userIds)
+            },
+            { signed: false }
+        )
+    }
+
+    public async activePresence(): Promise<JsonRecord> {
+        const response = await get(this.deps.api, 'direct_v2/get_presence_active_now/', {
+            recent_thread_limit: 0,
+            suggested_followers_limit: 100
+        })
+        return asRecord(response.user_presence)
+    }
+
+    public async channels(
+        userId?: string | number,
+        threadSubtypes: ReadonlyArray<number> = [29]
+    ): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, 'direct_v2/get_all_channels/', {
+            user_id: String(userId ?? this.deps.session.userId ?? ''),
+            thread_subtypes: jsonIds(threadSubtypes)
+        })
+        return asArray(response.all_channels_list).map((item) => asRecord(item))
+    }
+
+    public async searchGenAiBots(amount = 10): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, 'direct_v2/search_gen_ai_bots/', {
+            num_ai_bots: String(amount)
+        })
+        return asArray(response.user_search_results).map((item) => asRecord(item))
+    }
+
+    public async threadMedia(threadId: string | number, amount = 20): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, `direct_v2/threads/${String(threadId)}/media/`, {
+            limit: 20,
+            media_type: 'media_shares'
+        })
+        const items = asArray(response.items)
+            .map((item) => asRecord(asRecord(item).media))
+            .filter((item) => Object.keys(item).length > 0)
+        return items.slice(0, Math.max(0, amount))
+    }
+
+    public async shareProfile(
+        userId: string | number,
+        recipients: DirectShareRecipients
+    ): Promise<JsonRecord> {
+        const list = this.resolveRecipients(recipients)
+        const response = await post(
+            this.deps.api,
+            'direct_v2/threads/broadcast/profile_share/',
+            {
+                action: 'send_item',
+                _uuid: this.deps.session.uuids.uuid,
+                user_id: String(userId),
+                ...list,
+                client_context: mutationToken()
+            },
+            { signed: false }
+        )
+        return asRecord(response.payload)
+    }
+
+    public async shareStory(
+        storyId: string | number,
+        recipients: DirectShareRecipients
+    ): Promise<JsonRecord> {
+        const list = this.resolveRecipients(recipients)
+        const response = await post(
+            this.deps.api,
+            'direct_v2/threads/broadcast/story_share/',
+            {
+                action: 'send_item',
+                _uuid: this.deps.session.uuids.uuid,
+                story_id: String(storyId),
+                ...list,
+                client_context: mutationToken()
+            },
+            { signed: false }
+        )
+        return asRecord(response.payload)
+    }
+
+    public async pendingRequests(amount?: number): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, 'direct_v2/pending_inbox/', {
+            limit: amount ?? 20
+        })
+        const inbox = asRecord(response.inbox)
+        const threads = asArray(inbox.threads).map((item) => asRecord(item))
+        return amount === undefined ? threads : threads.slice(0, Math.max(0, amount))
+    }
+
+    private resolveRecipients(recipients: DirectShareRecipients): Record<string, string> {
+        const users = recipients.userIds ? idList([...recipients.userIds]) : []
+        const threads = recipients.threadIds ? idList([...recipients.threadIds]) : []
+        if ((!users.length && !threads.length) || (users.length && threads.length)) {
+            throw new Error('Specify userIds or threadIds, but not both')
+        }
+        return users.length
+            ? { recipient_users: jsonIds(users) }
+            : { thread_ids: JSON.stringify(threads) }
+    }
+}
