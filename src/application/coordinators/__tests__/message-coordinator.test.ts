@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { createNoopLogger } from '../../ports/logger.js'
+import type { PrivateRequestOptions } from '../../ports/private-api.js'
+import type { MessageCoordinatorDependencies } from '../message-coordinator.js'
+import { MessageCoordinator } from '../message-coordinator.js'
+import { IGMessage } from '../../../domain/entities/message.js'
+import type { SessionData } from '../../../domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '../../../infrastructure/config/constants.js'
+
+interface Call {
+    readonly endpoint: string
+    readonly options: PrivateRequestOptions
+}
+
+const makeDependencies = () => {
+    const calls: Call[] = []
+    const events: Array<{ event: string; payload: unknown }> = []
+    const uploads: Array<{ kind: string; entityName: string; size: number }> = []
+
+    const api = {
+        request: async (endpoint: string, options: PrivateRequestOptions = {}) => {
+            calls.push({ endpoint, options })
+            return {
+                status: 'ok',
+                payload: {
+                    item_id: 'msg-1',
+                    thread_id: 123,
+                    client_context: options.data?.client_context
+                }
+            }
+        }
+    }
+    const uploader = {
+        upload: async (kind: string, data: Uint8Array, entityName: string) => {
+            uploads.push({ kind, entityName, size: data.length })
+            return 'attachment-1'
+        }
+    }
+    const session: SessionData = {
+        version: 1,
+        cookies: {},
+        userId: '42',
+        deviceSettings: IG_DEFAULT_DEVICE,
+        uuids: {
+            phoneId: 'phone-1',
+            uuid: 'uuid-1',
+            clientSessionId: 'session-1',
+            advertisingId: 'adid-1',
+            androidDeviceId: 'android-1',
+            requestId: 'request-1',
+            traySessionId: 'tray-1'
+        }
+    }
+    const deps = {
+        api,
+        context: { fetchImpl: fetch, userId: '42' },
+        session,
+        logger: createNoopLogger(),
+        uploader,
+        emit: (event: string, payload: unknown) => events.push({ event, payload }),
+        resolveThreadId: async () => null
+    } as unknown as MessageCoordinatorDependencies
+
+    return { calls, events, uploads, deps }
+}
+
+describe('MessageCoordinator', () => {
+    it('sends text through the text broadcast endpoint', async () => {
+        const { calls, deps, events } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        const result = await coordinator.sendText({ threadId: 123 }, 'Olá, mundo!', {
+            clientContext: 'ctx-1'
+        })
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/text/')
+        const data = calls[0].options.data ?? {}
+        assert.equal(data.action, 'send_item')
+        assert.equal(data.text, 'Olá, mundo!')
+        assert.equal(data.client_context, 'ctx-1')
+        assert.equal(data.thread_ids, '[123]')
+        assert.equal(data._uuid, 'uuid-1')
+        assert.equal(data.device_id, 'android-1')
+        assert.equal(result.id, 'msg-1')
+        assert.equal(result.clientContext, 'ctx-1')
+        assert.equal(events[0].event, 'message_send')
+    })
+
+    it('uses the link endpoint for text containing URLs', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.sendText({ threadId: 123 }, 'veja https://example.com/a')
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/link/')
+        assert.equal(calls[0].options.data?.link_urls, '["https://example.com/a"]')
+    })
+
+    it('replies with the swipe payload expected by Direct', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+        const quote = new IGMessage({ id: 'm-1', client_context: 'q-ctx', thread_id: 123 })
+
+        await coordinator.sendReply({ threadId: 123 }, quote, 'respondendo')
+
+        const data = calls[0].options.data ?? {}
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/text/')
+        assert.equal(data.replied_to_action_source, 'swipe')
+        assert.equal(data.replied_to_item_id, 'm-1')
+        assert.equal(data.replied_to_client_context, 'q-ctx')
+    })
+
+    it('uploads audio and sends a voice attachment', async () => {
+        const { calls, deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.send(
+            { threadId: 123 },
+            {
+                type: 'audio',
+                media: Buffer.from([1, 2, 3, 4]),
+                mimetype: 'audio/mp4',
+                fileName: 'voice.m4a'
+            },
+            { waveform: [0.1, 0.2] }
+        )
+
+        assert.equal(uploads[0].kind, 'audio')
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/voice_attachment/')
+        const data = calls[0].options.data ?? {}
+        assert.equal(data.attachment_fbid, 'attachment-1')
+        assert.equal(data.waveform_sampling_frequency_hz, '10')
+        assert.equal(data.waveform, '[0.1,0.2]')
+    })
+
+    it('sends reactions and revokes through their dedicated endpoints', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.sendReaction({ threadId: 123 }, 'm-1', '❤')
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/reaction/')
+        assert.equal(calls[0].options.data?.item_id, 'm-1')
+
+        assert.equal(await coordinator.unsend(123, 'm-1'), true)
+        assert.equal(calls[1].endpoint, 'direct_v2/threads/123/items/m-1/delete/')
+    })
+})

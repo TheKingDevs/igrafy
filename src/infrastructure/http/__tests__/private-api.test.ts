@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { createNoopLogger } from '../../../application/ports/logger.js'
+import type { RequestContext } from '../private-api.js'
+import { PrivateApi } from '../private-api.js'
+import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
+
+const makeContext = (fetchImpl: typeof fetch): RequestContext => ({
+    domain: 'i.instagram.com',
+    locale: 'en_US',
+    country: 'US',
+    countryCode: 1,
+    timezoneOffset: 0,
+    userAgent: 'Instagram test',
+    device: IG_DEFAULT_DEVICE,
+    uuids: {
+        phoneId: 'phone-1',
+        uuid: 'uuid-1',
+        clientSessionId: 'session-1',
+        advertisingId: 'adid-1',
+        androidDeviceId: 'android-1',
+        requestId: 'request-1',
+        traySessionId: 'tray-1'
+    },
+    cookies: { csrftoken: 'old-csrf' },
+    token: 'old-csrf',
+    userId: '42',
+    logger: createNoopLogger(),
+    fetchImpl,
+    requestTimeout: 0,
+    retries: 0,
+    lastJson: {}
+})
+
+describe('PrivateApi', () => {
+    it('sends signed bodies and updates cookies from responses', async () => {
+        let captured: RequestInit | undefined
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            captured = init
+            return new Response(JSON.stringify({ status: 'ok', user: { pk: 42 } }), {
+                status: 200,
+                headers: {
+                    'set-cookie': 'csrftoken=new-csrf; Path=/',
+                    'ig-set-x-mid': 'MID-1',
+                    'content-type': 'application/json'
+                }
+            })
+        }
+        const context = makeContext(fetchImpl)
+        const api = new PrivateApi(context)
+
+        const json = await api.request('accounts/login/', { username: 'teste' }, { login: true })
+
+        assert.deepEqual(json, { status: 'ok', user: { pk: 42 } })
+        const body = String(captured?.body)
+        const prefix = 'signed_body=SIGNATURE.'
+        assert.ok(body.startsWith(prefix))
+        assert.deepEqual(JSON.parse(decodeURIComponent(body.slice(prefix.length))), {
+            username: 'teste'
+        })
+        assert.equal(captured?.method, 'POST')
+        const headers = new Headers(captured?.headers)
+        assert.equal(headers.get('X-IG-App-ID'), '567067343352427')
+        assert.match(headers.get('Cookie') ?? '', /csrftoken=old-csrf/)
+        assert.equal(context.token, 'new-csrf')
+        assert.equal(context.mid, 'MID-1')
+        assert.deepEqual(context.lastJson, json)
+    })
+
+    it('supports options-only calls and transparent GET requests', async () => {
+        const urls: string[] = []
+        const fetchImpl: typeof fetch = async (input) => {
+            urls.push(String(input))
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi(makeContext(fetchImpl))
+
+        await api.request('direct_v2/inbox/', { params: { limit: 10 } })
+
+        assert.equal(urls[0], 'https://i.instagram.com/api/v1/direct_v2/inbox/?limit=10')
+    })
+
+    it('keeps request options separate from payload data', async () => {
+        let captured: RequestInit | undefined
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            captured = init
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi(makeContext(fetchImpl))
+
+        await api.request('accounts/logout/', { _uuid: 'uuid-1' }, { signed: false })
+
+        assert.equal(captured?.method, 'POST')
+        assert.equal(captured?.body, JSON.stringify({ _uuid: 'uuid-1' }))
+    })
+})
