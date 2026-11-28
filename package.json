@@ -1,0 +1,91 @@
+{
+  "name": "zapigram",
+  "version": "0.1.0",
+  "description": "Instagram private API client for TypeScript with integrated MQTT/FBNS realtime",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "packageManager": "npm@10.0.0",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "import": "./dist/esm/index.js",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "require": "./dist/client/index.js",
+      "import": "./dist/esm/client/index.js"
+    },
+    "./helpers": {
+      "types": "./dist/client/helpers.d.ts",
+      "require": "./dist/client/helpers.js",
+      "import": "./dist/esm/client/helpers.js"
+    },
+    "./message": {
+      "types": "./dist/application/coordinators/message-coordinator.d.ts",
+      "require": "./dist/application/coordinators/message-coordinator.js",
+      "import": "./dist/esm/application/coordinators/message-coordinator.js"
+    },
+    "./auth": {
+      "types": "./dist/application/coordinators/auth-coordinator.d.ts",
+      "require": "./dist/application/coordinators/auth-coordinator.js",
+      "import": "./dist/esm/application/coordinators/auth-coordinator.js"
+    },
+    "./media": {
+      "types": "./dist/infrastructure/media/media.d.ts",
+      "require": "./dist/infrastructure/media/media.js",
+      "import": "./dist/esm/infrastructure/media/media.js"
+    },
+    "./realtime": {
+      "types": "./dist/infrastructure/realtime/index.d.ts",
+      "require": "./dist/infrastructure/realtime/index.js",
+      "import": "./dist/esm/infrastructure/realtime/index.js"
+    },
+    "./util": {
+      "types": "./dist/shared/utils.d.ts",
+      "require": "./dist/shared/utils.js",
+      "import": "./dist/esm/shared/utils.js"
+    }
+  },
+  "files": [
+    "dist",
+    "scripts/check-node-version.cjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "instagram",
+    "instagram-api",
+    "instagram-private-api",
+    "instagram-realtime",
+    "direct-messages",
+    "mqtt",
+    "fbns"
+  ],
+  "scripts": {
+    "preinstall": "node scripts/check-node-version.cjs",
+    "clean": "node scripts/clean.cjs",
+    "build": "npm run clean && npm run build:cjs && npm run build:esm && npm run build:types",
+    "build:cjs": "tsc -p tsconfig.build.cjs.json",
+    "build:esm": "tsc -p tsconfig.build.esm.json && node scripts/finalize-esm-build.cjs",
+    "build:types": "tsc -p tsconfig.build.types.json",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src scripts examples",
+    "format:check": "prettier --check src scripts examples",
+    "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
+    "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
