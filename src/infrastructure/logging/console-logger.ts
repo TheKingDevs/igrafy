@@ -8,7 +8,7 @@ const LEVELS: Readonly<Record<LogLevel, number>> = Object.freeze({
     silent: 100
 })
 
-/** Zero-dependency default logger, matching zapo-js `ConsoleLogger` behaviour. */
+/** Zero-dependency default logger with leveled console output. */
 export class ConsoleLogger implements Logger {
     public constructor(private readonly level: LogLevel = 'warn') {}
 

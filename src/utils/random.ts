@@ -16,6 +16,11 @@ export const generateUuid = (): string => randomUUID()
 export const generateAndroidDeviceId = (): string =>
     `android-${createHash('sha256').update(String(Date.now())).digest('hex').slice(0, 16)}`
 
-/** DM mutation token: a random decimal string, matching aiograpi. */
-export const mutationToken = (): string =>
-    String(randomInt(6800011111111111111, 6800100000000000000))
+/** DM mutation token: a 19-digit decimal string within Instagram's accepted range. */
+export const mutationToken = (): string => {
+    const digits = (length: number): string =>
+        randomInt(0, 10 ** length)
+            .toString()
+            .padStart(length, '0')
+    return `6800${digits(6)}${digits(6)}${digits(3)}`
+}

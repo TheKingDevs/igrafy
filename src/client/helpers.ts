@@ -136,12 +136,3 @@ export const reactionEffect = (
     emoji = '❤',
     options: ReactionEffectOptions = {}
 ): Promise<Record<string, unknown>> => client.reactionEffect(threadId, itemId, emoji, options)
-
-/** Alias kept for callers using the `recognigEffect` name; maps to a Direct reaction. */
-export const recognigEffect = (
-    client: IGClient,
-    threadId: string | number,
-    itemId: string,
-    emoji = '❤',
-    options: ReactionEffectOptions = {}
-): Promise<Record<string, unknown>> => client.recognigEffect(threadId, itemId, emoji, options)

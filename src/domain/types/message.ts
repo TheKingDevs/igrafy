@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 
-/** zapo-js style media union: bytes, stream, or a string. Strings are paths. */
+/** Media union: bytes, stream, or a string. Strings are local paths or URLs. */
 export type IGMediaInput = Uint8Array | ArrayBuffer | Readable | string
 
 export type IGRecipient =

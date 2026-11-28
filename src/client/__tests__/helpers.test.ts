@@ -5,7 +5,6 @@ import {
     expose,
     markOnline,
     reactionEffect,
-    recognigEffect,
     send,
     sendAudioFromFile,
     sendAudioFromURL,
@@ -56,10 +55,6 @@ const fakeClient = (calls: Call[]): IGClient =>
         reactionEffect: async (...args: unknown[]) => (
             calls.push(['reactionEffect', args]),
             { status: 'ok' }
-        ),
-        recognigEffect: async (...args: unknown[]) => (
-            calls.push(['recognigEffect', args]),
-            { status: 'ok' }
         )
     }) as unknown as IGClient
 
@@ -89,7 +84,6 @@ describe('public message helpers', () => {
         await markOnline(client)
         await typingEffect(client, 123)
         await reactionEffect(client, 123, 'm-1')
-        await recognigEffect(client, 123, 'm-1')
 
         assert.deepEqual(
             calls.slice(5).map(([name]) => name),
@@ -100,8 +94,7 @@ describe('public message helpers', () => {
                 'expose',
                 'markOnline',
                 'typingEffect',
-                'reactionEffect',
-                'recognigEffect'
+                'reactionEffect'
             ]
         )
     })

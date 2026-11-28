@@ -1,4 +1,4 @@
-/** Validate send retry settings using the same invariants as zapo-js. */
+/** Validate send retry settings before a Direct broadcast. */
 export const validateSendOptions = (options: {
     readonly ackTimeoutMs?: number
     readonly maxAttempts?: number

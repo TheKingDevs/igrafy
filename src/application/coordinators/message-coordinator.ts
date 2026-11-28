@@ -61,7 +61,7 @@ interface PreparedSend {
     readonly threadId: string | null
 }
 
-/** Unified Direct messaging API, following zapo-js `message.send(...)` style. */
+/** Unified Direct messaging API with a single typed `send(...)` entry point. */
 export class MessageCoordinator {
     private readonly actions: IGMessageActions
 

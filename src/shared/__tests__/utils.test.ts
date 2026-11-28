@@ -34,7 +34,7 @@ describe('shared utils', () => {
         assert.equal(parseAuthorizationHeader(null), null)
     })
 
-    it('validates zapo-style send options', () => {
+    it('validates send options', () => {
         assert.doesNotThrow(() => validateSendOptions({ maxAttempts: 1, ackTimeoutMs: 100 }))
         assert.throws(() => validateSendOptions({ maxAttempts: 0 }), /maxAttempts/)
         assert.throws(() => validateSendOptions({ ackTimeoutMs: 0 }), /ackTimeoutMs/)
