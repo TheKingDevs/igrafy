@@ -30,6 +30,11 @@
       "require": "./dist/client/helpers.js",
       "import": "./dist/esm/client/helpers.js"
     },
+    "./compatibility": {
+      "types": "./dist/compatibility/index.d.ts",
+      "require": "./dist/compatibility/index.js",
+      "import": "./dist/esm/compatibility/index.js"
+    },
     "./message": {
       "types": "./dist/application/coordinators/message-coordinator.d.ts",
       "require": "./dist/application/coordinators/message-coordinator.js",
@@ -153,7 +158,8 @@
     "format": "prettier --write src scripts examples",
     "format:check": "prettier --check src scripts examples",
     "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
-    "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)"
+    "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
+    "generate:compat": "node scripts/generate-compat.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

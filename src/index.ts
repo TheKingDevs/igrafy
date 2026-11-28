@@ -1,4 +1,5 @@
 export * from './client/index.js'
+export * from './compatibility/index.js'
 export * from './application/coordinators/index.js'
 export * from './application/ports/index.js'
 export * from './application/use-cases/index.js'
