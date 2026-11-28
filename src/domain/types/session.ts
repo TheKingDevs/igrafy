@@ -30,6 +30,9 @@ export interface SessionData {
     [key: string]: unknown
 }
 
+/** Built-in session persistence kinds accepted by the client factory. */
+export type SessionStoreKind = 'memory' | 'json' | 'sqlite'
+
 /** Session persistence port (hexagonal boundary). */
 export interface SessionStore {
     load(): Promise<SessionData | null>
