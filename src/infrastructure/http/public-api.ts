@@ -1,0 +1,344 @@
+import type { RequestContext } from './private-api.js'
+import { errorFromResponse, InstagramError } from '../../domain/errors.js'
+import { asArray, asRecord, compactJson } from '../../utils/json.js'
+
+const PUBLIC_DOMAIN = 'www.instagram.com'
+const GRAPHQL_QUERY_URL = `https://${PUBLIC_DOMAIN}/graphql/query/`
+const DOC_ID_GRAPHQL_URL = `https://${PUBLIC_DOMAIN}/api/graphql`
+const TOP_SEARCH_URL = `https://${PUBLIC_DOMAIN}/web/search/topsearch/`
+const WEB_APP_ID = '936619743392459'
+const WEB_ASBD_ID = '129477'
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504])
+
+/** Query-string values accepted by the public request helpers. */
+export type PublicQueryValue = string | number | boolean | null | undefined
+
+/** Options for `PublicApi.request`. All fields are optional and readonly. */
+export interface PublicRequestOptions {
+    readonly method?: 'GET' | 'POST'
+    readonly params?: Readonly<Record<string, PublicQueryValue>>
+    /** Form fields sent as `application/x-www-form-urlencoded`. */
+    readonly data?: Readonly<Record<string, unknown>>
+    /** Alias for `data`, also accepting a ready-made `URLSearchParams`. */
+    readonly form?: Readonly<Record<string, unknown>> | URLSearchParams
+    /** JSON body sent as `application/json`. Takes precedence over `data`/`form`. */
+    readonly json?: Readonly<Record<string, unknown>>
+    readonly body?: BodyInit
+    readonly headers?: Readonly<Record<string, string>>
+    /** When false, return `{ text }` instead of the parsed JSON body. */
+    readonly returnJson?: boolean
+    readonly followRedirects?: boolean
+    readonly signal?: AbortSignal
+}
+
+/** Options for doc-id based public GraphQL calls. */
+export interface DocIdGraphQlRequestOptions {
+    readonly headers?: Readonly<Record<string, string>>
+    readonly referer?: string
+    readonly url?: string
+    readonly signal?: AbortSignal
+    /** Send `csrftoken` from the context cookies as `X-CSRFToken`. Defaults to true. */
+    readonly withCsrfToken?: boolean
+}
+
+/** Result retained after a fetch attempt, including the raw body text. */
+export interface PublicFetchResult {
+    readonly response: Response
+    readonly text: string
+    readonly json: Record<string, unknown>
+}
+
+/** Parse a response body without throwing on empty or non-JSON text. */
+export const parseJsonRecord = (text: string): Record<string, unknown> => {
+    if (!text) return {}
+    try {
+        return asRecord(JSON.parse(text) as unknown)
+    } catch {
+        return {}
+    }
+}
+
+/** Append defined query values to an absolute URL, preserving an existing query string. */
+export const appendQueryParams = (
+    url: string,
+    params?: Readonly<Record<string, PublicQueryValue>>
+): string => {
+    if (!params) return url
+    const search = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== null) search.append(key, String(value))
+    }
+    const query = search.toString()
+    if (!query) return url
+    return `${url}${url.includes('?') ? '&' : '?'}${query}`
+}
+
+/** Build a `Cookie` header from the context cookies when any are present. */
+export const cookieHeader = (cookies: Readonly<Record<string, string>>): string | undefined => {
+    const value = Object.entries(cookies)
+        .filter(([, cookie]) => Boolean(cookie))
+        .map(([name, cookie]) => `${name}=${cookie}`)
+        .join('; ')
+    return value || undefined
+}
+
+/** Extract a readable message from a GraphQL `errors` array. */
+export const graphQlErrorMessage = (json: Record<string, unknown>, fallback: string): string => {
+    const first = asRecord(asArray(json.errors)[0])
+    const summary = first.summary ?? first.message
+    if (summary === undefined || summary === null) return fallback
+    const description = first.description
+    return description ? `${String(summary)}: ${String(description)}` : String(summary)
+}
+
+/** Convert form field values to strings, skipping undefined and null values. */
+const normalizeForm = (fields: Readonly<Record<string, unknown>>): Record<string, string> => {
+    const result: Record<string, string> = {}
+    for (const [key, value] of Object.entries(fields)) {
+        if (value === undefined || value === null) continue
+        result[key] = typeof value === 'string' ? value : compactJson(value)
+    }
+    return result
+}
+
+/**
+ * Fetch with the context's retry budget. Network errors and retryable HTTP
+ * statuses are retried; the last parsed body is always stored in the context.
+ */
+export const fetchJsonRecord = async (
+    context: RequestContext,
+    url: string,
+    init: RequestInit
+): Promise<PublicFetchResult> => {
+    const attempts = Math.max(1, Math.floor(context.retries ?? 0) + 1)
+    let last: PublicFetchResult | undefined
+
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        let response: Response
+        try {
+            response = await context.fetchImpl(url, init)
+        } catch (error) {
+            if (attempt === attempts - 1) throw error
+            continue
+        }
+
+        const text = await response.text()
+        const json = parseJsonRecord(text)
+        context.lastResponse = response
+        context.lastHeaders = response.headers
+        context.lastJson = json
+        last = { response, text, json }
+
+        if (!RETRYABLE_STATUSES.has(response.status) || attempt === attempts - 1) return last
+    }
+
+    return last as PublicFetchResult
+}
+
+/** Raise the shared Instagram errors for a `status: fail` or `error_title` body. */
+export const throwOnStatusFail = (
+    json: Record<string, unknown>,
+    status: number,
+    response?: Response
+): void => {
+    if (json.status === 'fail') {
+        throw new InstagramError(String(json.message ?? 'Request failed'), json, status, response)
+    }
+    if (json.error_title) {
+        throw new InstagramError(String(json.error_title), json, status, response)
+    }
+}
+
+/** Login-free HTTP helper for Instagram's public web endpoints. */
+export class PublicApi {
+    public constructor(private readonly context: RequestContext) {}
+
+    private baseHeaders(): Record<string, string> {
+        const headers: Record<string, string> = {
+            Accept: '*/*',
+            'Accept-Language': 'en-US',
+            'User-Agent': this.context.userAgent || 'Mozilla/5.0'
+        }
+        const cookie = cookieHeader(this.context.cookies)
+        if (cookie) headers.Cookie = cookie
+        return headers
+    }
+
+    /** Issue a HEAD request; manual redirects expose the `Location` header. */
+    public async head(url: string, followRedirects = true): Promise<Record<string, unknown>> {
+        const init: RequestInit = {
+            method: 'HEAD',
+            headers: this.baseHeaders(),
+            redirect: followRedirects ? 'follow' : 'manual'
+        }
+        const { response, json } = await fetchJsonRecord(this.context, url, init)
+        const isRedirect = response.status >= 300 && response.status < 400
+        if (!response.ok && !isRedirect) {
+            throw errorFromResponse(response.status, json, response)
+        }
+
+        const headers: Record<string, string> = {}
+        response.headers.forEach((value, key) => {
+            headers[key] = value
+        })
+        return {
+            ok: response.ok,
+            status: response.status,
+            url: response.url || url,
+            headers,
+            location: response.headers.get('location'),
+            response
+        }
+    }
+
+    /** GET/POST against an absolute URL with params, JSON or form bodies and retries. */
+    public async request(
+        url: string,
+        options: PublicRequestOptions = {}
+    ): Promise<Record<string, unknown>> {
+        const method =
+            options.method ??
+            (options.body || options.json || options.form || options.data ? 'POST' : 'GET')
+        const headers: Record<string, string> = { ...this.baseHeaders() }
+        if (method !== 'GET' && options.json !== undefined) {
+            headers['Content-Type'] = 'application/json'
+        } else if (method !== 'GET' && (options.form !== undefined || options.data !== undefined)) {
+            headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+        }
+        Object.assign(headers, options.headers)
+
+        const params: Record<string, PublicQueryValue> = { ...options.params }
+        if (method === 'GET') {
+            if (options.data)
+                Object.assign(params, options.data as Record<string, PublicQueryValue>)
+            if (options.form instanceof URLSearchParams) {
+                Object.assign(params, Object.fromEntries(options.form.entries()))
+            } else if (options.form) {
+                Object.assign(params, options.form as Record<string, PublicQueryValue>)
+            }
+        }
+        const requestUrl = appendQueryParams(url, params)
+
+        let body = options.body
+        if (body === undefined && method !== 'GET') {
+            if (options.json !== undefined) {
+                body = compactJson(options.json)
+            } else if (options.form instanceof URLSearchParams) {
+                body = options.form.toString()
+            } else if (options.form ?? options.data) {
+                body = new URLSearchParams(
+                    normalizeForm(
+                        (options.form ?? options.data) as Readonly<Record<string, unknown>>
+                    )
+                ).toString()
+            }
+        }
+
+        const init: RequestInit = {
+            method,
+            headers,
+            body,
+            signal: options.signal,
+            redirect: options.followRedirects === false ? 'manual' : 'follow'
+        }
+        if (this.context.proxyAgent) {
+            ;(init as RequestInit & { dispatcher?: unknown }).dispatcher = this.context.proxyAgent
+        }
+
+        const { response, text, json } = await fetchJsonRecord(this.context, requestUrl, init)
+        if (!response.ok) throw errorFromResponse(response.status, json, response)
+        throwOnStatusFail(json, response.status, response)
+        return options.returnJson === false ? { text } : json
+    }
+
+    /** Legacy `query_hash`/`query_id` GraphQL query; returns the `data` object. */
+    public async graphqlRequest(
+        variables: Record<string, unknown>,
+        queryHash?: string,
+        queryId?: string
+    ): Promise<Record<string, unknown>> {
+        if (!queryHash && !queryId) {
+            throw new InstagramError('graphqlRequest requires a queryHash or queryId')
+        }
+        const params: Record<string, PublicQueryValue> = { variables: compactJson(variables) }
+        if (queryHash) params.query_hash = queryHash
+        if (queryId) params.query_id = queryId
+
+        const body = await this.request(GRAPHQL_QUERY_URL, {
+            params,
+            headers: {
+                'X-IG-App-ID': WEB_APP_ID,
+                'X-ASBD-ID': WEB_ASBD_ID,
+                Referer: `https://${PUBLIC_DOMAIN}/`
+            }
+        })
+        if (body.status !== 'ok') {
+            throw new InstagramError(
+                `Unexpected GraphQL status '${String(body.status)}': ${String(body.message ?? '')}`,
+                body
+            )
+        }
+        if (body.data === undefined || body.data === null) {
+            throw new InstagramError(
+                graphQlErrorMessage(
+                    body,
+                    `Missing data in GraphQL response: ${String(params.query_hash ?? params.query_id)}`
+                ),
+                body
+            )
+        }
+        return asRecord(body.data)
+    }
+
+    /** Modern doc-id GraphQL query against `www.instagram.com/api/graphql`. */
+    public async docIdGraphqlRequest(
+        docId: string,
+        variables: Record<string, unknown>,
+        options: DocIdGraphQlRequestOptions = {}
+    ): Promise<Record<string, unknown>> {
+        if (!docId) throw new InstagramError('docIdGraphqlRequest requires a docId')
+
+        const referer = options.referer ?? `https://${PUBLIC_DOMAIN}/`
+        const headers: Record<string, string> = {
+            Accept: '*/*',
+            Origin: `https://${PUBLIC_DOMAIN}`,
+            Referer: referer,
+            'X-IG-App-ID': WEB_APP_ID,
+            'X-ASBD-ID': WEB_ASBD_ID,
+            ...options.headers
+        }
+        const csrfToken = this.context.cookies.csrftoken
+        if (options.withCsrfToken !== false && csrfToken) headers['X-CSRFToken'] = csrfToken
+
+        const body = await this.request(options.url ?? DOC_ID_GRAPHQL_URL, {
+            method: 'POST',
+            data: {
+                doc_id: docId,
+                variables: compactJson(variables),
+                server_timestamps: 'true'
+            },
+            headers,
+            signal: options.signal
+        })
+        if (body.data === undefined || body.data === null) {
+            throw new InstagramError(
+                graphQlErrorMessage(body, `Missing data in doc_id GraphQL response: ${docId}`),
+                body
+            )
+        }
+        return asRecord(body.data)
+    }
+
+    /** Anonymous web search; works with an empty cookie jar. */
+    public async topSearch(query: string): Promise<Record<string, unknown>> {
+        return this.request(TOP_SEARCH_URL, {
+            params: {
+                context: 'blended',
+                query,
+                rank_token: 0.7763938004511706,
+                include_reel: 'true'
+            },
+            headers: { Referer: `https://${PUBLIC_DOMAIN}/`, 'X-IG-App-ID': WEB_APP_ID }
+        })
+    }
+}
