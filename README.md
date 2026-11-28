@@ -294,6 +294,17 @@ await client.misc.commentInfo('123456789_456', '789')
 await client.signupFlow.checkUsername('novo_usuario')
 ```
 
+Para migrar código existente sem renomear chamadas, use a fachada `ReferenceClient`: ela preserva os 548 nomes da implementação de referência em `camelCase`, documenta cada método com TSDoc e delega para o coordenador correspondente.
+
+```ts
+import { IGClient, ReferenceClient } from 'igrafy'
+
+const ref = new ReferenceClient(client)
+await ref.userInfoByUsername('usuario')
+await ref.mediaInfo('123456789_456')
+await ref.notificationLikes('off')
+```
+
 ## Autenticação complementar e upload de mídia
 
 `AuthExtraCoordinator` cobre fluxos que ficam fora do login principal: pré-login, TOTP, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado. O TOTP é puro (RFC 6238) e não depende de relógio quando o timestamp é informado:
@@ -338,19 +349,22 @@ src/
   utils/           ids, JSON, random, tempo, validação e streams
   shared/          alias de compatibilidade para os utilitários públicos
   client/          raiz de composição (IGClient), helpers e barrel público
+  compatibility/   fachada com os nomes da referência (TSDoc e delegação)
 ```
 
 A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infrastructure`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
 
 ## Exemplos
 
-Os exemplos executáveis estão em [`examples/`](./examples):
+Os exemplos executáveis estão em [`examples/`](./examples), separados por área e com os arquivos dentro de `exemplos/`:
 
-- `basic.ts`: login por `sessionid` e envio de texto
-- `reply-audio.ts`: resposta encadeada e áudios de arquivo/URL
-- `realtime.ts`: conexão MQTToT/FBNS e eventos de mensagem, digitação e push
-- `stickers.ts`: upload e envio de cutout stickers
-- `sessao-reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
+- `basico/exemplos/login-e-envio.ts`: login por `sessionid` e envio de texto
+- `direct/exemplos/resposta-de-audio.ts`: resposta encadeada e áudios de arquivo/URL
+- `realtime/exemplos/conexao-e-eventos.ts`: conexão MQTToT/FBNS e eventos de mensagem, digitação e push
+- `stickers/exemplos/sticker.ts`: upload e envio de cutout stickers
+- `sessao/exemplos/reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
+- `compatibilidade/exemplos/alias-de-referencia.ts`: nomes da referência via `ReferenceClient`
+- `autenticacao/exemplos/login-caa.ts`: etapas do login CAA com TSDoc
 
 ## Scripts
 
@@ -359,6 +373,7 @@ npm run typecheck
 npm test
 npm run format
 npm run build
+npm run generate:compat
 ```
 
 O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. A metodologia e o resultado da auditoria de paridade estão em [`docs/paridade-aiograpi.md`](./docs/paridade-aiograpi.md).

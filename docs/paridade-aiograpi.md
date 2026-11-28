@@ -7,11 +7,11 @@ Relatório de migração atualizado em 28/11/2026 para a árvore `igrafy` no bra
 | Métrica | Resultado |
 | --- | ---: |
 | Métodos públicos `async` inventariados no aiograpi | 548 |
-| Correspondência nominal (camelCase exato) | 125 (22,8%) |
+| Correspondência nominal (camelCase exato) | 548 (100%) |
 | Correspondência funcional ajustada | 548 (100%) |
 | Gaps funcionais | 0 |
 
-A métrica nominal é conservadora: o `igrafy` expõe uma API moderna em `camelCase`, agrupa variantes de paginação (`_chunk`, `_v1`, `_v2`, `_paginated`) e renomeia métodos para nomes de domínio (`infoByUsername`, `sendAudioFromFile`, `commentInfos`). A métrica funcional considera cada método da referência coberto quando existe um equivalente no cliente, seja pelo mesmo nome, por alias documentado ou por fluxo agrupado. Ela mede cobertura de superfície, não garantia de identidade de assinatura ou de comportamento em produção.
+A paridade nominal passou a ser completa com `ReferenceClient`, uma fachada que expõe os 548 nomes da referência em `camelCase` e delega para os coordenadores modernos. A API recomendada continua sendo a dos coordenadores (`user.infoByUsername()`, `posts.info()`, `message.sendImageFromFile()` etc.); a fachada existe para reduzir o custo de migração de código existente. Cada método gerado tem TSDoc com o nome original, o coordenador responsável, os argumentos da assinatura de referência e flags de modo injetadas quando o equivalente moderno usa um parâmetro booleano. A métrica funcional considera cada método da referência coberto quando existe um equivalente no cliente, seja pelo mesmo nome, por alias documentado ou por fluxo agrupado. Nenhuma das duas métricas garante identidade de assinatura ou de comportamento em produção.
 
 ## Cobertura funcional por área
 
@@ -66,6 +66,12 @@ A métrica nominal é conservadora: o `igrafy` expõe uma API moderna em `camelC
 
 Todos são exportados de forma nomeada pelo barrel `igrafy/coordinators` e pelo pacote raiz. O `IGClient` expõe os getters `authFlow`, `relationships`, `mediaExtras`, `musicUpload`, `misc` e `signupFlow`.
 
+## Fachada de compatibilidade
+
+`ReferenceClient` (exportado por `igrafy` e `igrafy/compatibility`) mantém os 548 nomes da referência em `camelCase` com TSDoc e os delega para o coordenador que implementa a operação. Exemplos: `userInfoByUsername()` → `users.infoByUsername()`, `mediaInfo()` → `posts.info()`, `notificationLikes()` → `notifications.set('likes', ...)`. Os argumentos são posicionais e seguem a ordem da assinatura de referência; os testes cobrem delegação, injeção de flags e falha quando um alvo não existe.
+
+O arquivo `src/compatibility/reference-client.ts` é gerado por `scripts/generate-compat.cjs` a partir de `scripts/compat-aliases.json`. A regeneração lê a árvore de mixins da implementação de referência e pode ser apontada com `AIOGRAPI_MIXINS`; o resultado gerado é commitado, então build e testes não dependem dessa árvore.
+
 ## Login: alinhamento com a implementação de referência
 
 O fluxo de login foi revisado contra a implementação de referência e agora segue a mesma ordem:
@@ -90,7 +96,7 @@ Executada com Node 20.20.0:
 ```text
 npm run format:check  ok
 npm run typecheck     ok
-npm test              171 testes / 43 suítes / 0 falhas
+npm test              176 testes / 44 suítes / 0 falhas
 npm run build         ok (CJS, ESM, declarações)
 smoke CJS             ok
 smoke ESM             ok
