@@ -88,4 +88,39 @@ describe('DirectExtraCoordinator', () => {
         const media = await coordinator.threadMedia(42, 5)
         assert.deepEqual(media, [{ pk: 5 }])
     })
+
+    it('sends and removes message reactions', async () => {
+        const { api, calls } = makeApi()
+        const coordinator = new DirectExtraCoordinator({
+            api: api as never,
+            session: makeSession()
+        })
+
+        assert.equal(await coordinator.likeMessage(42, 7, { clientContext: 'original' }), true)
+        assert.equal(await coordinator.unlikeMessage(42, 7), true)
+        assert.equal(calls[0]?.endpoint, 'direct_v2/threads/broadcast/reaction/')
+        const created = calls[0]?.options.data as Record<string, unknown>
+        const deleted = calls[1]?.options.data as Record<string, unknown>
+        assert.equal(created.reaction_status, 'created')
+        assert.equal(created.original_message_client_context, 'original')
+        assert.equal(deleted.reaction_status, 'deleted')
+    })
+
+    it('shares feed media to a thread', async () => {
+        const { api, calls } = makeApi({ status: 'ok', payload: { item_id: 'm-1' } })
+        const coordinator = new DirectExtraCoordinator({
+            api: api as never,
+            session: makeSession()
+        })
+
+        const message = await coordinator.shareMedia('123_456', { threadIds: [9] })
+
+        assert.deepEqual(message, { item_id: 'm-1' })
+        assert.equal(calls[0]?.endpoint, 'direct_v2/threads/broadcast/media_share/')
+        assert.deepEqual(calls[0]?.options.params, { media_type: 'photo' })
+        const data = calls[0]?.options.data as Record<string, unknown>
+        assert.equal(data.media_id, '123')
+        assert.equal(data.thread_ids, '[9]')
+        assert.equal(data.inventory_source, 'media_or_ad')
+    })
 })
