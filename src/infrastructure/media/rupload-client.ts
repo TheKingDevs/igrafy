@@ -1,0 +1,141 @@
+import type { RequestContext } from '../http/private-api.js'
+import { IG_API_CONSTANTS } from '../config/constants.js'
+
+export type IGRuploadKind = 'image' | 'video' | 'audio'
+
+export interface IGRuploadOptions {
+    readonly mimeType?: string
+    readonly signal?: AbortSignal
+}
+
+const KIND_PATH: Readonly<Record<IGRuploadKind, string>> = Object.freeze({
+    image: 'messenger_image',
+    video: 'messenger_video',
+    audio: 'messenger_audio'
+})
+
+/** Adapter for Facebook's rupload endpoints used by Direct attachments. */
+export class RuploadClient {
+    public constructor(private readonly context: RequestContext) {}
+
+    public async upload(
+        kind: IGRuploadKind,
+        data: Uint8Array,
+        entityName: string,
+        options: IGRuploadOptions = {}
+    ): Promise<string> {
+        const url = `https://rupload.facebook.com/${KIND_PATH[kind]}/${entityName}`
+        const mimeType = options.mimeType ?? defaultMimeType(kind)
+        const baseHeaders = this.headers(mimeType, kind === 'image' ? 'FILE_ATTACHMENT' : undefined)
+
+        let offset = 0
+        if (kind !== 'image') {
+            const probeHeaders = {
+                ...baseHeaders,
+                ...(kind === 'video'
+                    ? {
+                          video_type: 'FILE_ATTACHMENT',
+                          'segment-start-offset': '0',
+                          'segment-type': '3',
+                          ephemeral_media_view_mode: '2',
+                          ig_raven_metadata: '{}',
+                          x_fb_video_waterfall_id: `${Date.now()}_rupload`
+                      }
+                    : { audio_type: 'FILE_ATTACHMENT' })
+            }
+            const probe = await this.context.fetchImpl(url, {
+                method: 'GET',
+                headers: probeHeaders,
+                signal: options.signal
+            })
+            if (!probe.ok) throw await ruploadError(probe, 'probe')
+            const probeJson = await safeJson(probe)
+            offset = Math.max(0, Number(probeJson.offset ?? 0))
+        }
+
+        const payload = data.subarray(offset)
+        const headers: Record<string, string> = {
+            ...baseHeaders,
+            offset: String(offset),
+            'x-entity-name': entityName,
+            'x-entity-length': String(payload.length),
+            'x-entity-type': mimeType,
+            'content-type': 'application/octet-stream'
+        }
+        const response = await this.context.fetchImpl(url, {
+            method: 'POST',
+            headers,
+            body: payload as unknown as BodyInit,
+            signal: options.signal
+        })
+        if (!response.ok) throw await ruploadError(response, 'upload')
+
+        const json = await safeJson(response)
+        const mediaId = json.media_id ?? json.id ?? json.attachment_fbid
+        if (mediaId === undefined || mediaId === null) {
+            throw new Error(`rupload ${kind} did not return a media id`)
+        }
+        return String(mediaId)
+    }
+
+    private headers(mimeType: string, extraType?: string): Record<string, string> {
+        const ctx = this.context
+        const headers: Record<string, string> = {
+            authorization: ctx.authorization ?? '',
+            'ig-intended-user-id': ctx.userId ?? '0',
+            'ig-u-ds-user-id': ctx.userId ?? '0',
+            'accept-encoding': 'gzip',
+            'accept-language': 'en-US',
+            priority: 'u=6, i',
+            'user-agent': ctx.userAgent,
+            'x-fb-client-ip': 'True',
+            'x-fb-friendly-name': 'undefined:media-upload',
+            'x-fb-http-engine': 'Tigon/MNS/TCP',
+            'x-fb-request-analytics-tags': JSON.stringify({
+                network_tags: {
+                    product: IG_API_CONSTANTS.appId,
+                    surface: 'undefined',
+                    request_category: 'media_upload',
+                    purpose: 'none',
+                    retry_attempt: '0'
+                }
+            }),
+            'x-fb-rmd': 'state=URL_ELIGIBLE',
+            'x-fb-server-cluster': 'True',
+            'x-tigon-is-retry': 'False',
+            'x-ig-salt-ids': '51052545'
+        }
+        if (ctx.igURur) headers['ig-u-rur'] = ctx.igURur
+        if (ctx.mid) headers['x-mid'] = ctx.mid
+        if (extraType) headers[kindHeader(mimeType)] = extraType
+        return headers
+    }
+}
+
+const kindHeader = (mimeType: string): string => {
+    if (mimeType.startsWith('image/')) return 'image_type'
+    if (mimeType.startsWith('video/')) return 'video_type'
+    return 'audio_type'
+}
+
+const defaultMimeType = (kind: IGRuploadKind): string => {
+    if (kind === 'image') return 'image/jpeg'
+    if (kind === 'video') return 'video/mp4'
+    return 'audio/mp4'
+}
+
+const safeJson = async (response: Response): Promise<Record<string, unknown>> => {
+    try {
+        const value: unknown = await response.json()
+        return typeof value === 'object' && value !== null && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : {}
+    } catch {
+        return {}
+    }
+}
+
+const ruploadError = async (response: Response, phase: string): Promise<Error> => {
+    const text = await response.text().catch(() => '')
+    return new Error(`rupload ${phase} failed: ${response.status} ${text.slice(0, 512)}`)
+}

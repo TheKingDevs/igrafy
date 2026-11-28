@@ -1,0 +1,285 @@
+import type { DeviceSettings } from '../../domain/types/device.js'
+import type { SessionUuids } from '../../domain/types/session.js'
+import type { Logger } from '../../application/ports/logger.js'
+import {
+    normalizeRequestOptions,
+    type PrivateRequestOptions
+} from '../../application/ports/private-api.js'
+import { errorFromResponse, InstagramError } from '../../domain/errors.js'
+import {
+    idList,
+    parseAuthorizationHeader,
+    randomDelay,
+    signedBody,
+    sleep
+} from '../../shared/utils.js'
+import {
+    IG_ANDROID_REGION_HINT,
+    IG_ANDROID_SHBID,
+    IG_ANDROID_SHBTS,
+    IG_API_CONSTANTS
+} from '../config/constants.js'
+
+export interface RequestContext {
+    domain: string
+    locale: string
+    country: string
+    countryCode: number
+    timezoneOffset: number
+    userAgent: string
+    device: DeviceSettings
+    uuids: SessionUuids
+    cookies: Record<string, string>
+    token: string
+    userId?: string
+    authorization?: string
+    authorizationData?: Record<string, unknown>
+    mid?: string
+    igURur?: string
+    igWwwClaim?: string
+    logger: Logger
+    fetchImpl: typeof fetch
+    proxyAgent?: unknown
+    delayRange?: readonly [number, number]
+    requestTimeout: number
+    retries: number
+    navChain?: string
+    lastJson: Record<string, unknown>
+    lastResponse?: Response
+    lastHeaders?: Headers
+    onSessionChanged?: () => void
+}
+
+/** Adapter for Instagram's signed private REST API. */
+export class PrivateApi {
+    public constructor(public readonly context: RequestContext) {}
+
+    private baseHeaders(): Record<string, string> {
+        const ctx = this.context
+        const locale = ctx.locale.replace('-', '_')
+        const acceptLanguage = ['en-US']
+        const lang = locale.replace('_', '-')
+        if (lang && !acceptLanguage.includes(lang)) acceptLanguage.unshift(lang)
+
+        const headers: Record<string, string> = {
+            'X-IG-App-Locale': locale,
+            'X-IG-Device-Locale': locale,
+            'X-IG-Mapped-Locale': locale,
+            'X-Pigeon-Session-Id': ctx.uuids.traySessionId,
+            'X-Pigeon-Rawclienttime': String(Math.round(Date.now() / 1000)),
+            'X-IG-Bandwidth-Speed-KBPS': '-1.000',
+            'X-IG-Bandwidth-TotalBytes-B': '0',
+            'X-IG-Bandwidth-TotalTime-MS': '0',
+            'X-IG-App-Startup-Country': ctx.country.toUpperCase(),
+            'X-Bloks-Version-Id': ctx.device.bloksVersioningId,
+            'X-IG-WWW-Claim': '0',
+            'X-Bloks-Is-Layout-RTL': 'false',
+            'X-Bloks-Is-Panorama-Enabled': 'true',
+            'X-IG-Device-ID': ctx.uuids.uuid,
+            'X-IG-Family-Device-ID': ctx.uuids.phoneId,
+            'X-IG-Android-ID': ctx.uuids.androidDeviceId,
+            'X-IG-Timezone-Offset': String(ctx.timezoneOffset),
+            'x-fb-connection-type': 'WIFI',
+            'X-IG-Connection-Type': 'WIFI',
+            'X-IG-Capabilities': IG_API_CONSTANTS.capabilities,
+            'X-IG-App-ID': IG_API_CONSTANTS.appId,
+            Priority: 'u=3',
+            'User-Agent': ctx.userAgent,
+            'Accept-Language': acceptLanguage.join(', '),
+            'X-MID': ctx.mid ?? '',
+            'X-FB-HTTP-Engine': 'Tigon/MNS/TCP',
+            'X-Tigon-Is-Retry': 'False',
+            'X-Zero-Balance': 'INIT',
+            'X-Zero-Eh': '',
+            'X-Zero-State': 'unknown',
+            'Zero-HTTP-Network-Interface': 'wifi',
+            Connection: 'keep-alive',
+            'X-FB-Client-IP': 'True',
+            'X-FB-Server-Cluster': 'True',
+            'IG-INTENDED-USER-ID': ctx.userId ?? '0',
+            'X-IG-Nav-Chain': ctx.navChain ?? IG_API_CONSTANTS.defaultNavChain
+        }
+
+        if (ctx.userId) {
+            const nextYear = Math.floor(Date.now() / 1000) + 31_536_000
+            headers['IG-U-DS-USER-ID'] = ctx.userId
+            headers['IG-U-IG-DIRECT-REGION-HINT'] =
+                `LLA,${ctx.userId},${nextYear}:${IG_ANDROID_REGION_HINT}`
+            headers['IG-U-SHBID'] = `12695,${ctx.userId},${nextYear}:${IG_ANDROID_SHBID}`
+            headers['IG-U-SHBTS'] =
+                `${Math.floor(Date.now() / 1000)},${ctx.userId},${nextYear}:${IG_ANDROID_SHBTS}`
+        }
+        return headers
+    }
+
+    private parseCookies(response: Response): void {
+        const headers = response.headers as Headers & { getSetCookie?: () => string[] }
+        let values = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : []
+        if (!values.length) {
+            const fallback = response.headers.get('set-cookie')
+            values = fallback ? [fallback] : []
+        }
+        for (const value of values) {
+            const pair = value.split(';', 1)[0]
+            const separator = pair.indexOf('=')
+            if (separator < 1) continue
+            const name = pair.slice(0, separator).trim()
+            const cookie = pair.slice(separator + 1).trim()
+            if (!cookie || cookie === 'deleted' || /expires=Thu, 01 Jan 1970/i.test(value)) {
+                delete this.context.cookies[name]
+            } else {
+                this.context.cookies[name] = cookie
+            }
+        }
+        this.context.token = this.context.cookies.csrftoken ?? this.context.token
+    }
+
+    private static endpointPath(endpoint: string): string {
+        let path = endpoint
+        if (!path.startsWith('/')) path = `/v1/${path}`
+        if (path === '/challenge/') path = '/v1/challenge/'
+        return path
+    }
+
+    private static withParams(url: string, params?: Record<string, string>): string {
+        if (!params || !Object.keys(params).length) return url
+        const query = new URLSearchParams(params).toString()
+        return `${url}${url.includes('?') ? '&' : '?'}${query}`
+    }
+
+    /** Execute a signed/unsigned request against Instagram's private API. */
+    public request(
+        endpoint: string,
+        options?: PrivateRequestOptions
+    ): Promise<Record<string, unknown>>
+    public request(
+        endpoint: string,
+        data: Record<string, unknown>,
+        options?: Omit<PrivateRequestOptions, 'data'>
+    ): Promise<Record<string, unknown>>
+    public async request(
+        endpoint: string,
+        optionsOrData: PrivateRequestOptions | Record<string, unknown> = {},
+        extra: PrivateRequestOptions = {}
+    ): Promise<Record<string, unknown>> {
+        const options = normalizeRequestOptions(optionsOrData, extra)
+        const ctx = this.context
+        if (!options.login && !ctx.userId) {
+            throw new InstagramError(
+                'Authentication required: call `await client.login(...)` first'
+            )
+        }
+
+        const domain = options.domain ?? ctx.domain ?? IG_API_CONSTANTS.apiDomain
+        const url = options.url ?? `https://${domain}/api${PrivateApi.endpointPath(endpoint)}`
+        const headers: Record<string, string> = {
+            ...this.baseHeaders(),
+            Host: new URL(url).host,
+            ...(options.headers ?? {})
+        }
+
+        const cookieHeader = Object.entries(ctx.cookies)
+            .filter(([, value]) => Boolean(value))
+            .map(([name, value]) => `${name}=${value}`)
+            .join('; ')
+        if (cookieHeader) headers.Cookie = cookieHeader
+        if (ctx.authorization && !headers.Authorization && !headers.authorization) {
+            headers.Authorization = ctx.authorization
+        }
+
+        const params = options.params
+            ? Object.fromEntries(
+                  Object.entries(options.params)
+                      .filter(([, value]) => value !== undefined && value !== null)
+                      .map(([key, value]) => [key, String(value)])
+              )
+            : undefined
+        const requestUrl = PrivateApi.withParams(url, params)
+
+        let body: BodyInit | undefined = options.body
+        const method = options.method ?? (body || options.data ? 'POST' : 'GET')
+        if (method === 'POST' && options.data && body === undefined) {
+            headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+            const raw = JSON.stringify(options.data)
+            body = options.signed === false ? raw : signedBody(raw)
+            if (options.signed !== false && options.extraSig?.length) {
+                body += `&${options.extraSig.join('&')}`
+            }
+        }
+
+        const init: RequestInit = { method, headers, body, signal: options.signal }
+        if (ctx.proxyAgent)
+            (init as RequestInit & { dispatcher?: unknown }).dispatcher = ctx.proxyAgent
+
+        let attempt = 0
+        for (;;) {
+            if (ctx.delayRange && attempt > 0) await randomDelay(ctx.delayRange)
+            if (ctx.requestTimeout > 0) await sleep(ctx.requestTimeout)
+
+            let response: Response
+            try {
+                response = await ctx.fetchImpl(requestUrl, init)
+            } catch (error) {
+                if (attempt++ < ctx.retries) continue
+                throw error
+            }
+
+            ctx.lastResponse = response
+            ctx.lastHeaders = response.headers
+            this.parseCookies(response)
+            const text = await response.text()
+            let json: Record<string, unknown> = {}
+            if (text) {
+                try {
+                    json = JSON.parse(text) as Record<string, unknown>
+                } catch {
+                    if (!response.ok) json = { message: text.slice(0, 512) }
+                }
+            }
+            ctx.lastJson = json
+            ctx.logger.debug('private api request', {
+                method,
+                url: requestUrl,
+                status: response.status
+            })
+
+            const igMid = response.headers.get('ig-set-x-mid')
+            if (igMid) ctx.mid = igMid
+            const igURur = response.headers.get('ig-set-ig-u-rur')
+            if (igURur) ctx.igURur = igURur
+            const igWwwClaim = response.headers.get('ig-set-www-claim')
+            if (igWwwClaim) ctx.igWwwClaim = igWwwClaim
+            const authorizationHeader = response.headers.get('ig-set-authorization')
+            if (authorizationHeader) {
+                const parsed = parseAuthorizationHeader(authorizationHeader)
+                if (parsed) ctx.authorizationData = { ...ctx.authorizationData, ...parsed }
+                ctx.authorization = authorizationHeader
+            }
+            ctx.onSessionChanged?.()
+
+            if (!response.ok) {
+                if ([429, 500, 502, 503, 504].includes(response.status) && attempt++ < ctx.retries)
+                    continue
+                throw errorFromResponse(response.status, json, response)
+            }
+
+            if (json.status === 'fail') {
+                throw new InstagramError(
+                    String(json.message ?? 'Request failed'),
+                    json,
+                    response.status,
+                    response
+                )
+            }
+            if (json.error_title) {
+                throw new InstagramError(String(json.error_title), json, response.status, response)
+            }
+            return json
+        }
+    }
+
+    /** Normalize ids into the JSON-encoded arrays Instagram expects. */
+    public static jsonIds(ids: string | number | bigint | Array<string | number | bigint>): string {
+        return JSON.stringify(idList(ids))
+    }
+}
