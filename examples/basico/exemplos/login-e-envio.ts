@@ -1,4 +1,4 @@
-import { IGClient } from '../src/index.js'
+import { IGClient } from '../../../src/index.js'
 
 // Restore a session from disk and avoid opening a realtime socket in this example.
 const client = new IGClient({

@@ -1,4 +1,4 @@
-import { IGClient } from '../src/index.js'
+import { IGClient } from '../../../src/index.js'
 
 // Realtime needs a valid session. FBNS registration is opt-in.
 const client = new IGClient({
