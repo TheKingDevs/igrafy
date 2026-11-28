@@ -40,15 +40,40 @@
       "require": "./dist/application/coordinators/auth-coordinator.js",
       "import": "./dist/esm/application/coordinators/auth-coordinator.js"
     },
+    "./auth-extra": {
+      "types": "./dist/application/coordinators/auth-extra-coordinator.d.ts",
+      "require": "./dist/application/coordinators/auth-extra-coordinator.js",
+      "import": "./dist/esm/application/coordinators/auth-extra-coordinator.js"
+    },
     "./media": {
       "types": "./dist/infrastructure/media/media.d.ts",
       "require": "./dist/infrastructure/media/media.js",
       "import": "./dist/esm/infrastructure/media/media.js"
     },
+    "./media-upload": {
+      "types": "./dist/application/coordinators/media-upload-coordinator.d.ts",
+      "require": "./dist/application/coordinators/media-upload-coordinator.js",
+      "import": "./dist/esm/application/coordinators/media-upload-coordinator.js"
+    },
     "./realtime": {
       "types": "./dist/realtime/index.d.ts",
       "require": "./dist/realtime/index.js",
       "import": "./dist/esm/realtime/index.js"
+    },
+    "./session": {
+      "types": "./dist/infrastructure/session/index.d.ts",
+      "require": "./dist/infrastructure/session/index.js",
+      "import": "./dist/esm/infrastructure/session/index.js"
+    },
+    "./http": {
+      "types": "./dist/infrastructure/http/index.d.ts",
+      "require": "./dist/infrastructure/http/index.js",
+      "import": "./dist/esm/infrastructure/http/index.js"
+    },
+    "./coordinators": {
+      "types": "./dist/application/coordinators/index.d.ts",
+      "require": "./dist/application/coordinators/index.js",
+      "import": "./dist/esm/application/coordinators/index.js"
     },
     "./types": {
       "types": "./dist/types/index.d.ts",
@@ -68,6 +93,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "scripts/check-node-version.cjs",
     "README.md",
     "LICENSE"

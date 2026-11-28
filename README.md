@@ -2,7 +2,7 @@
 
 > Organização: **TheKingDevs** · Autor: **Alisson .F `<MRX>`**
 
-Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS integrado**. A API pública foi desenhada no estilo do [zapo-js](https://github.com/vinikjkkj/zapo): um cliente fino, tipado por eventos, com coordenadores em getters e um método unificado `send(to, content, options?)`.
+Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS integrado**. A API pública é um cliente fino, tipado por eventos, com coordenadores expostos como getters e um método unificado `send(to, content, options?)`.
 
 > **Aviso:** use esta biblioteca apenas com contas próprias ou com autorização explícita. Respeite os termos de uso do Instagram e a legislação aplicável.
 
@@ -10,6 +10,7 @@ Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS in
 
 - Node.js `>= 20.9` (usa `fetch`, `node:crypto`, `node:net`, `node:tls` e `node:zlib`)
 - TypeScript `>= 5` para consumir as declarações
+- Opcional: `node:sqlite` (Node `>= 22.5` com flag, `>= 22.13` sem flag) para o store SQLite
 
 Não há dependências de runtime.
 
@@ -40,10 +41,31 @@ await client.loginBySessionId(process.env.IG_SESSION_ID!)
 Se `sessionPath` ou `sessionStore` for informado, cookies, tokens, `authorization`, estado FBNS e últimos UUIDs são persistidos automaticamente. Sem isso, a sessão vive apenas em memória.
 
 ```ts
-import { MemorySessionStore } from 'igrafy'
+import { createSessionStore, MemorySessionStore } from 'igrafy'
 
+// JSON em disco.
+const jsonClient = new IGClient({ sessionStore: 'json', sessionPath: './sessao.json' })
+
+// SQLite em disco (sem dependência externa; usa node:sqlite quando disponível).
+const sqliteClient = new IGClient({ sessionStore: 'sqlite', sessionPath: './sessao.db' })
+
+// Store customizado ou em memória.
 const store = new MemorySessionStore()
 const client = new IGClient({ sessionStore: store })
+const sameStore = createSessionStore(store)
+```
+
+O store SQLite é detectado em runtime. Em versões de Node sem `node:sqlite`, ele faz fallback para JSON quando há caminho e para memória quando não há. Configurações também podem ser exportadas e restauradas sem rede:
+
+```ts
+const settings = client.exportSettings()
+await client.importSettings(JSON.stringify(settings))
+client.setDevice({ model: 'Pixel 9' })
+client.setLocale('pt_BR')
+client.setCountry('BR', 55)
+client.setTimezoneOffset(-3 * 3600)
+client.setUuids({ uuid: 'uuid-personalizado' })
+client.setProxy('http://usuario:senha@proxy:8080')
 ```
 
 ## Enviando mensagens
@@ -110,7 +132,7 @@ Por padrão, `uploadSticker` usa `manualBox: [0, 0, 1, 1]` (bypassa a detecção
 
 `media` aceita caminho local, URL `http(s)`, `Buffer`, `Uint8Array`, `ArrayBuffer` ou um stream legível. Para áudio, `waveform`, `durationMs`, `mimetype` e `fileName` podem ser informados em `options` ou no conteúdo.
 
-Opções de envio estilo zapo:
+Opções de envio:
 
 ```ts
 await client.send(to, { type: 'text', text: 'Oi' }, {
@@ -164,7 +186,26 @@ await client.disconnect()
 
 `client.connect()` conecta ao MQTToT (host `edge-mqtt.facebook.com`, keepalive `20`) e, quando `realtime.fbns` é `true`, também registra o dispositivo no FBNS (`mqtt-mini.facebook.com`). O estado de autenticação FBNS (`ck`, `cs`, `di`, `ds`, `sr`, `rc`) é salvo na sessão.
 
-Eventos usam `snake_case` e namespaces por coordenador, seguindo o estilo zapo-js. A interface `IGClient<TPluginEvents>` permite estender o mapa de eventos com eventos de plugins.
+Quedas não intencionais disparam reconexão automática com backoff exponencial e jitter. Inscrições ativas (GraphQL, Skywalker, Iris e sincronização de Direct) são restauradas depois que o transporte volta. `disconnect()`, `logout()` e eventos de queda intencional não iniciam uma nova tentativa.
+
+```ts
+const client = new IGClient({
+    realtime: {
+        autoReconnect: true,
+        maxReconnectAttempts: 5, // 0 = ilimitado
+        reconnectDelayMs: 1000,
+        reconnectBackoff: 2,
+        reconnectJitter: 0.2,
+        reconnectMaxDelayMs: 30_000
+    }
+})
+
+client.on('reconnecting', (event) => console.log('reconectando', event.attempt))
+client.on('reconnected', (event) => console.log('reconectado', event.attempt))
+client.on('disconnected', (event) => console.log('desconectado', event.reason))
+```
+
+Eventos usam `snake_case` e namespaces por coordenador. A interface `IGClient<TPluginEvents>` permite estender o mapa de eventos com eventos de plugins.
 
 ## Presença, digitação e efeitos
 
@@ -181,11 +222,10 @@ await client.typingEffect(threadId, { durationMs: 0 })
 await client.stopTypingEffect(threadId)
 ```
 
-Também não existe um comando `recognigEffect` no `@aiograpi/`. O efeito visual mais próximo no Direct é a reação com emoji, então `recognigEffect()` é um alias documentado de `reactionEffect()`:
+Não existe comando de "reconhecimento/efeito de áudio" na API privada; o fluxo de voz é o upload de mídia com waveform descrito acima. O efeito visual disponível no Direct é a reação com emoji:
 
 ```ts
 await client.reactionEffect(threadId, '18012345678901234', '🔥')
-await client.recognigEffect(threadId, '18012345678901234', '🔥')
 ```
 
 Esses fluxos vivem em `src/application/use-cases` e são expostos como getters (`client.markOnlineUseCase`, `client.typingEffectUseCase`, `client.reactionEffectUseCase`) para quem quiser compor a lógica.
@@ -197,6 +237,22 @@ const json = await client.request('users/self/info/')
 const bruto = await client.lowlevel.request('direct_v2/inbox/', { params: { limit: 5 } })
 ```
 
+Helpers REST público e GraphQL também são expostos diretamente:
+
+```ts
+await client.publicApi.head('https://www.instagram.com/')
+await client.publicApi.request('https://www.instagram.com/web/search/topsearch/', {
+    params: { query: 'alisson' }
+})
+await client.publicApi.graphqlRequest({ username: 'alisson' }, 'hash')
+await client.publicApi.docIdGraphqlRequest('doc-id', { username: 'alisson' })
+await client.publicApi.topSearch('alisson')
+
+await client.graphql.privateRequest({ fb_api_req_friendly_name: '...' })
+await client.graphql.wwwRequest('ProfileQuery', { username: 'alisson' }, 'doc-id')
+await client.graphql.queryRequest('ProfileQuery', 'user', {}, 'doc-id')
+```
+
 Corpos POST são assinados como `signed_body=SIGNATURE.<json codificado>` por padrão. Use `{ signed: false }` quando o endpoint exigir corpo JSON puro.
 
 O helper geral `expose()` (equivalente ao `qe/expose/` do aiograpi) também está disponível:
@@ -206,6 +262,58 @@ await client.expose()
 await client.general.expose()
 ```
 
+## Coordenadores de conteúdo
+
+Além de Direct e realtime, o cliente expõe coordenadores tipados para as áreas REST/GraphQL mais comuns. Eles retornam registros JSON brutos ou arrays de registros, sem criar entidades opiniáticas:
+
+```ts
+const perfil = await client.account.info()
+await client.account.setBiography('Desenvolvedor')
+await client.users.follow(123456789)
+const posts = await client.posts.userMedias(123456789, 20)
+await client.posts.like('123456789_456')
+await client.comments.add('123456789_456', 'Parabéns!')
+const colecoes = await client.collections.list()
+await client.notes.create('Olá!')
+await client.stories.like('123456789')
+const hashtag = await client.discovery.hashtagInfo('igrafy')
+await client.notifications.set('likes', 'off')
+const insights = await client.insights.account()
+```
+
+Todos os coordenadores podem ser importados de forma nomeada (`AccountCoordinator`, `UsersCoordinator`, `PostsCoordinator`, etc.). Os coordenadores de conteúdo usam `{ api, session }`; os de upload e autenticação complementar também recebem `context`.
+
+## Autenticação complementar e upload de mídia
+
+`AuthExtraCoordinator` cobre fluxos que ficam fora do login principal: pré-login, TOTP, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado. O TOTP é puro (RFC 6238) e não depende de relógio quando o timestamp é informado:
+
+```ts
+import { generateTotp } from 'igrafy'
+
+const code = generateTotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59) // '287082'
+await client.authExtra.preLoginFlow()
+await client.authExtra.sendSignupCode('+55 11 99999-9999')
+await client.authExtra.signup('+55 11 99999-9999', '123456', 'usuario', 'senha')
+await client.authExtra.challengeResolve(challengeUrl, { answer: '123456' })
+await client.authExtra.forgotPassword('usuario@exemplo.com')
+await client.authExtra.bloksAction('accounts/consent/', { consent: true })
+```
+
+`MediaUploadCoordinator` faz o upload via `rupload` e em seguida chama o `configure` correspondente. O resultado é o JSON bruto devolvido pelo Instagram:
+
+```ts
+await client.mediaUpload.photoUpload('./foto.jpg', { caption: 'Legenda' })
+await client.mediaUpload.videoUpload('./video.mp4', { caption: 'Legenda' })
+await client.mediaUpload.clipUpload('./clip.mp4', { hideFromFeed: true })
+await client.mediaUpload.igtvUpload('./igtv.mp4', { title: 'IGTV' })
+await client.mediaUpload.albumUpload(['./a.jpg', './b.jpg'], { caption: 'Álbum' })
+await client.mediaUpload.photoUploadToStory('./story.jpg')
+await client.mediaUpload.videoUploadToStory('./story.mp4')
+const caminho = await client.mediaUpload.download('https://exemplo.com/foto.jpg', './downloads')
+```
+
+As classes também estão disponíveis nos subpaths `igrafy/auth-extra` e `igrafy/media-upload`, além do barrel principal e de `igrafy/coordinators`.
+
 ## Arquitetura
 
 ```text
@@ -213,7 +321,7 @@ src/
   core/            primitives compartilhados (retry) usados pela application
   domain/          entidades, erros e portas de domínio
   types/           barrel público dos tipos de domínio
-  application/     coordenadores, portas e casos de uso (presença, digitação, reações)
+  application/     coordenadores (Direct, conteúdo, realtime), portas e casos de uso
   infrastructure/  adaptadores HTTP, sessão, mídia, logging, realtime e config
   realtime/        fachada pública do transporte MQTToT/FBNS
   utils/           ids, JSON, random, tempo, validação e streams
@@ -231,6 +339,7 @@ Os exemplos executáveis estão em [`examples/`](./examples):
 - `reply-audio.ts`: resposta encadeada e áudios de arquivo/URL
 - `realtime.ts`: conexão MQTToT/FBNS e eventos de mensagem, digitação e push
 - `stickers.ts`: upload e envio de cutout stickers
+- `sessao-reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
 
 ## Scripts
 
@@ -241,7 +350,7 @@ npm run format
 npm run build
 ```
 
-O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`.
+O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. O relatório de cobertura e os gaps restantes estão em [`docs/paridade-aiograpi.md`](./docs/paridade-aiograpi.md).
 
 ## Convenções de contribuição
 
