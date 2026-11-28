@@ -98,4 +98,4 @@ npm pack --dry-run    ok
 auditoria de termos proibidos  nenhum resultado
 ```
 
-Os testes unitários usam fakes de API e não fazem rede nem esperam timers. A checagem com credenciais reais é descrita no relatório de execução; o cliente executa o fluxo CAA completo, mas o Instagram pode rejeitar o dispositivo/host da sessão com `attestation` HTTP 400 ou `send_login_request` HTTP 429, independentemente da implementação.
+Os testes unitários usam fakes de API e não fazem rede nem esperam timers. Na checagem com credenciais reais executada em 28/11/2026, o cliente concluiu registro USDID, `process_client_data_and_redirect`, attestation HTTP 200, `oauth.token.fetch.async` e `launcher/sync/`; a etapa final `send_login_request` respondeu HTTP 429 (`text/plain` vazio, sem `Retry-After`). Como o corpo de attestation passou a ser codificado como formulário — o mesmo formato aceito pela implementação de referência — o bloqueio restante é o limite de requisições do Instagram para a conta/IP, não uma divergência de fluxo.
