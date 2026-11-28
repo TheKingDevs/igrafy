@@ -2,6 +2,8 @@
   "name": "igrafy",
   "version": "0.1.0",
   "description": "Modern TypeScript library for Instagram communication with integrated realtime",
+  "author": "Alisson .F <MRX>",
+  "organization": "TheKingDevs",
   "license": "MIT",
   "engines": {
     "node": ">=20.9.0"
@@ -44,9 +46,19 @@
       "import": "./dist/esm/infrastructure/media/media.js"
     },
     "./realtime": {
-      "types": "./dist/infrastructure/realtime/index.d.ts",
-      "require": "./dist/infrastructure/realtime/index.js",
-      "import": "./dist/esm/infrastructure/realtime/index.js"
+      "types": "./dist/realtime/index.d.ts",
+      "require": "./dist/realtime/index.js",
+      "import": "./dist/esm/realtime/index.js"
+    },
+    "./types": {
+      "types": "./dist/types/index.d.ts",
+      "require": "./dist/types/index.js",
+      "import": "./dist/esm/types/index.js"
+    },
+    "./utils": {
+      "types": "./dist/utils/index.d.ts",
+      "require": "./dist/utils/index.js",
+      "import": "./dist/esm/utils/index.js"
     },
     "./util": {
       "types": "./dist/shared/utils.d.ts",
