@@ -1,5 +1,6 @@
 export * from './fbns-client.js'
 export * from './packets.js'
+export * from './reconnect.js'
 export * from './realtime-client.js'
 export * from './thrift.js'
 export * from './transport.js'

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { IGRealtimeSession } from '../../application/ports/realtime.js'
+import type { IGRealtimeOptions } from '../../domain/types/client.js'
+import { toError } from '../../domain/errors.js'
 import { IG_FBNS_CONSTANTS } from '../config/constants.js'
 import {
     compressPayload,
@@ -16,6 +18,12 @@ import {
     type DecodedMQTToTPacket
 } from './packets.js'
 import { SocketMqttTransport, type MqttTransport } from './transport.js'
+import { ReconnectPolicy, reconnectDelay, resolveReconnectOptions } from './reconnect.js'
+
+export interface FbnsClientOptions {
+    readonly reconnect?: IGRealtimeOptions
+    readonly onReconnected?: () => Promise<void> | void
+}
 
 export interface FbnsAuthState {
     [key: string]: unknown
@@ -111,29 +119,81 @@ export class FbnsDeviceAuth {
 /** Stateful FBNS MQTT session for Instagram push notifications. */
 export class FbnsClient extends EventEmitter {
     private readonly transport: MqttTransport
+    private readonly reconnectPolicy: ReconnectPolicy
+    private readonly onReconnected?: () => Promise<void> | void
+    private readonly unsubscribeFailure: (() => void) | undefined
     public readonly auth: FbnsDeviceAuth
     private isConnected = false
+    private intentionalDisconnect = false
+    private reconnecting: Promise<void> | null = null
+    private register = true
     private packetId = 0
 
     public constructor(
         private readonly session: IGRealtimeSession,
         transport?: MqttTransport,
-        auth?: FbnsDeviceAuth
+        auth?: FbnsDeviceAuth,
+        options: FbnsClientOptions = {}
     ) {
         super()
         this.transport =
             transport ?? new SocketMqttTransport(IG_FBNS_CONSTANTS.host, 443, 30_000, session.proxy)
         this.auth = auth ?? FbnsDeviceAuth.fromSession(session)
+        this.reconnectPolicy = new ReconnectPolicy(
+            resolveReconnectOptions(options.reconnect ?? session.realtimeOptions)
+        )
+        this.onReconnected = options.onReconnected
+        this.unsubscribeFailure = this.transport.onFailure?.((error) => {
+            void this.handleTransportFailure(error)
+        })
     }
 
     public get connected(): boolean {
         return this.isConnected
     }
 
+    public get isReconnecting(): boolean {
+        return this.reconnecting !== null
+    }
+
     public async connect(register = true): Promise<void> {
+        if (this.isConnected) return
+        this.intentionalDisconnect = false
+        this.register = register
+        await this.establishConnection()
+        if (register) await this.registerDevice()
+    }
+
+    public async disconnect(): Promise<void> {
+        this.intentionalDisconnect = true
+        if (this.reconnecting) await this.reconnecting.catch(() => undefined)
+        try {
+            if (this.isConnected) {
+                await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
+            }
+            await this.transport.disconnect()
+        } finally {
+            this.isConnected = false
+            this.reconnectPolicy.reset()
+        }
+        this.emitBoth('connection', {
+            status: 'close',
+            reason: 'client_disconnected',
+            code: null,
+            isLogout: false
+        })
+    }
+
+    /** Detaches transport failure listeners when embedding a client in a short-lived worker. */
+    public dispose(): void {
+        this.unsubscribeFailure?.()
+    }
+
+    private async establishConnection(): Promise<void> {
+        if (this.transport.connected) await this.transport.disconnect().catch(() => undefined)
         await this.transport.connect()
-        await this.send(this.connectPacket())
-        const packet = decodePacket(await this.recvPacket())
+        await this.transport.send(this.connectPacket())
+        const packet = decodePacket(await this.transport.recvPacket())
         if (packet.packetType !== 'connack' || packet.returnCode !== 0) {
             this.isConnected = false
             throw new Error(`FBNS MQTT connect failed: ${packet.returnCode ?? packet.packetType}`)
@@ -142,21 +202,108 @@ export class FbnsClient extends EventEmitter {
         this.saveAuth()
         this.emitBoth('auth', this.auth.toSettings())
         this.isConnected = true
+        this.reconnectPolicy.reset()
+        this.emitBoth('connection', {
+            status: 'open',
+            reason: 'fbns_connected',
+            code: null,
+            isLogout: false
+        })
+    }
 
-        if (register) {
-            await this.subscribe(FBNSTopics.MESSAGE)
-            const token = await this.registerToken()
-            const response = await this.registerPushToken(token)
-            this.emitBoth('registered', { token, response })
+    private async registerDevice(): Promise<void> {
+        await this.subscribe(FBNSTopics.MESSAGE)
+        const token = await this.registerToken()
+        const response = await this.registerPushToken(token)
+        this.emitBoth('registered', { token, response })
+    }
+
+    private async handleTransportFailure(error: unknown): Promise<void> {
+        const failure = toError(error)
+        if (this.intentionalDisconnect || this.reconnecting) return
+        if (this.isConnected) {
+            this.isConnected = false
+            this.emitBoth('connection', {
+                status: 'close',
+                reason: 'connection_lost',
+                code: null,
+                isLogout: false,
+                error: failure.message
+            })
+        }
+        this.emitBoth('error', failure)
+        this.emitBoth('disconnected', {
+            status: 'close',
+            reason: 'connection_lost',
+            code: null,
+            isLogout: false,
+            error: failure.message
+        })
+        if (!this.reconnectPolicy.enabled) return
+        await this.reconnect(failure)
+    }
+
+    private reconnect(error: Error): Promise<void> {
+        if (this.reconnecting) return this.reconnecting
+        this.reconnecting = this.performReconnect(error).finally(() => {
+            this.reconnecting = null
+        })
+        return this.reconnecting
+    }
+
+    private async performReconnect(initialError: Error): Promise<void> {
+        let lastError = initialError
+        while (!this.intentionalDisconnect && this.reconnectPolicy.shouldRetry()) {
+            const attempt = this.reconnectPolicy.nextAttempt
+            this.emitBoth('reconnecting', {
+                status: 'reconnecting',
+                reason: 'connection_lost',
+                code: null,
+                isLogout: false,
+                attempt,
+                error: lastError.message
+            })
+            const wait = this.reconnectPolicy.delayForNext()
+            if (wait) await reconnectDelay(wait)
+            if (this.intentionalDisconnect) return
+            try {
+                await this.establishConnection()
+                await Promise.resolve(this.onReconnected?.()).catch((error: unknown) => {
+                    this.session.logger.warn('fbns resubscribe failed', {
+                        error: toError(error).message
+                    })
+                })
+                this.emitBoth('reconnected', {
+                    status: 'reconnected',
+                    reason: 'reconnect_succeeded',
+                    code: null,
+                    isLogout: false,
+                    attempt
+                })
+                return
+            } catch (error) {
+                lastError = toError(error)
+                this.reconnectPolicy.advance()
+            }
+        }
+        if (!this.intentionalDisconnect) {
+            this.emitBoth('disconnected', {
+                status: 'close',
+                reason: 'reconnect_failed',
+                code: null,
+                isLogout: false,
+                attempt: this.reconnectPolicy.attemptCount,
+                error: lastError.message
+            })
         }
     }
 
-    public async disconnect(): Promise<void> {
+    private async withFailureHandling<T>(operation: () => Promise<T>): Promise<T> {
         try {
-            if (this.isConnected) await this.send(DISCONNECT_PACKET).catch(() => undefined)
-            await this.transport.disconnect()
-        } finally {
-            this.isConnected = false
+            return await operation()
+        } catch (error) {
+            if (this.isConnected) void this.handleTransportFailure(error)
+            throw error
         }
     }
 
@@ -324,8 +471,18 @@ export class FbnsClient extends EventEmitter {
     }
 
     private emitBoth(event: string, payload: unknown): void {
-        this.emit(event, payload)
-        this.session.emit(event, payload)
+        if (event === 'error' && this.listenerCount('error') === 0) {
+            this.session.logger.error('fbns connection error', {
+                error: toError(payload).message
+            })
+        } else {
+            this.emit(event, payload)
+        }
+        try {
+            this.session.emit(event, payload)
+        } catch (error) {
+            this.session.logger.error('fbns listener failed', { error: toError(error).message })
+        }
     }
 
     private async publishBytes(topic: string, payload: Buffer): Promise<void> {
@@ -340,11 +497,11 @@ export class FbnsClient extends EventEmitter {
     }
 
     private async send(packet: Buffer): Promise<void> {
-        await this.transport.send(packet)
+        await this.withFailureHandling(() => this.transport.send(packet))
     }
 
     private async recvPacket(): Promise<Buffer> {
-        return this.transport.recvPacket()
+        return this.withFailureHandling(() => this.transport.recvPacket())
     }
 }
 

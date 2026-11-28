@@ -1,5 +1,5 @@
 import type { DeviceSettings } from './device.js'
-import type { SessionStore } from './session.js'
+import type { SessionStore, SessionStoreKind } from './session.js'
 
 export interface IGRealtimeOptions {
     /** Connect MQTT automatically in `client.connect()`. Defaults to true. */
@@ -11,13 +11,25 @@ export interface IGRealtimeOptions {
     readonly keepAliveSeconds?: number
     readonly proxy?: string
     readonly timeoutMs?: number
+    /** Reconnect automatically when the transport closes unexpectedly. Defaults to true. */
+    readonly autoReconnect?: boolean
+    /** Maximum reconnect attempts; 0 means unlimited. Defaults to 5. */
+    readonly maxReconnectAttempts?: number
+    /** Initial reconnect delay in milliseconds. Defaults to 1000. */
+    readonly reconnectDelayMs?: number
+    /** Exponential delay multiplier. Defaults to 2. */
+    readonly reconnectBackoff?: number
+    /** Random delay variation from 0 to 1. Defaults to 0.2. */
+    readonly reconnectJitter?: number
+    /** Upper bound for a single reconnect delay. Defaults to 30000. */
+    readonly reconnectMaxDelayMs?: number
 }
 
 export interface IGClientOptions {
-    /** Path to the JSON session file. Defaults to no persistence. */
+    /** Path to the JSON session file or SQLite database. Defaults to no persistence. */
     readonly sessionPath?: string
-    /** Custom session store (takes precedence over `sessionPath`). */
-    readonly sessionStore?: SessionStore
+    /** Built-in store name or a custom store. `'json'` and `'sqlite'` need `sessionPath`. */
+    readonly sessionStore?: SessionStoreKind | SessionStore
     readonly device?: Partial<DeviceSettings>
     readonly locale?: string
     readonly country?: string

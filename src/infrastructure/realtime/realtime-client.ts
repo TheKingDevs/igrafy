@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { IGRealtimeSession } from '../../application/ports/realtime.js'
+import type { IGRealtimeOptions } from '../../domain/types/client.js'
 import type { IGClientEventMap, IGDirectRealtimeEvent } from '../../domain/types/events.js'
 import { toError } from '../../domain/errors.js'
 import { generateUuid } from '../../shared/utils.js'
@@ -18,6 +19,12 @@ import {
 } from './packets.js'
 import { foregroundStateDescriptors, writeThriftObject, type ThriftValue } from './thrift.js'
 import { SocketMqttTransport, type MqttTransport } from './transport.js'
+import { ReconnectPolicy, reconnectDelay, resolveReconnectOptions } from './reconnect.js'
+
+export interface IGRealtimeClientOptions {
+    readonly reconnect?: IGRealtimeOptions
+    readonly onReconnected?: () => Promise<void> | void
+}
 
 export interface ForegroundStateInput {
     readonly inForegroundApp?: boolean
@@ -40,17 +47,30 @@ const JSON_TOPICS: ReadonlySet<string> = new Set([
 /** Stateful MQTToT session for Direct sync and lightweight Direct commands. */
 export class IGRealtimeClient extends EventEmitter {
     private readonly transport: MqttTransport
+    private readonly reconnectPolicy: ReconnectPolicy
+    private readonly onReconnected?: () => Promise<void> | void
+    private readonly unsubscribeFailure: (() => void) | undefined
     private isConnected = false
+    private intentionalDisconnect = false
+    private reconnecting: Promise<void> | null = null
     private packetId = 0
 
     public constructor(
         private readonly session: IGRealtimeSession,
-        transport?: MqttTransport
+        transport?: MqttTransport,
+        options: IGRealtimeClientOptions = {}
     ) {
         super()
         this.transport =
             transport ??
             new SocketMqttTransport(IG_REALTIME_CONSTANTS.host, 443, 30_000, session.proxy)
+        this.reconnectPolicy = new ReconnectPolicy(
+            resolveReconnectOptions(options.reconnect ?? session.realtimeOptions)
+        )
+        this.onReconnected = options.onReconnected
+        this.unsubscribeFailure = this.transport.onFailure?.((error) => {
+            void this.handleTransportFailure(error)
+        })
     }
 
     public override on<K extends keyof IGClientEventMap>(
@@ -66,7 +86,38 @@ export class IGRealtimeClient extends EventEmitter {
         return this.isConnected
     }
 
+    public get isReconnecting(): boolean {
+        return this.reconnecting !== null
+    }
+
     public async connect(): Promise<void> {
+        if (this.isConnected) return
+        this.intentionalDisconnect = false
+        await this.establishConnection('realtime_connected')
+    }
+
+    public async disconnect(): Promise<void> {
+        this.intentionalDisconnect = true
+        if (this.reconnecting) await this.reconnecting.catch(() => undefined)
+        if (this.isConnected) await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
+        this.isConnected = false
+        await this.transport.disconnect().catch(() => undefined)
+        this.reconnectPolicy.reset()
+        this.emitBoth('connection', {
+            status: 'close',
+            reason: 'client_disconnected',
+            code: null,
+            isLogout: false
+        })
+    }
+
+    /** Detaches transport failure listeners when embedding a client in a short-lived worker. */
+    public dispose(): void {
+        this.unsubscribeFailure?.()
+    }
+
+    private async establishConnection(reason: string): Promise<void> {
+        if (this.transport.connected) await this.transport.disconnect().catch(() => undefined)
         await this.transport.connect()
         await this.connectPacket()
         const response = decodePacket(await this.transport.recvPacket())
@@ -77,24 +128,102 @@ export class IGRealtimeClient extends EventEmitter {
             )
         }
         this.isConnected = true
-        this.session.emit('connection', {
+        this.reconnectPolicy.reset()
+        this.emitBoth('connection', {
             status: 'open',
-            reason: 'realtime_connected',
+            reason,
             code: null,
             isLogout: false
         })
     }
 
-    public async disconnect(): Promise<void> {
-        if (this.isConnected) await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
-        this.isConnected = false
-        await this.transport.disconnect()
-        this.session.emit('connection', {
+    private async handleTransportFailure(error: unknown): Promise<void> {
+        const failure = toError(error)
+        if (this.intentionalDisconnect || this.reconnecting) return
+        if (this.isConnected) {
+            this.isConnected = false
+            this.emitBoth('connection', {
+                status: 'close',
+                reason: 'connection_lost',
+                code: null,
+                isLogout: false,
+                error: failure.message
+            })
+        }
+        this.emitBoth('error', failure)
+        this.emitBoth('disconnected', {
             status: 'close',
-            reason: 'client_disconnected',
+            reason: 'connection_lost',
             code: null,
-            isLogout: false
+            isLogout: false,
+            error: failure.message
         })
+        if (!this.reconnectPolicy.enabled) return
+        await this.reconnect(failure)
+    }
+
+    private reconnect(error: Error): Promise<void> {
+        if (this.reconnecting) return this.reconnecting
+        this.reconnecting = this.performReconnect(error).finally(() => {
+            this.reconnecting = null
+        })
+        return this.reconnecting
+    }
+
+    private async performReconnect(initialError: Error): Promise<void> {
+        let lastError = initialError
+        while (!this.intentionalDisconnect && this.reconnectPolicy.shouldRetry()) {
+            const attempt = this.reconnectPolicy.nextAttempt
+            this.emitBoth('reconnecting', {
+                status: 'reconnecting',
+                reason: 'connection_lost',
+                code: null,
+                isLogout: false,
+                attempt,
+                error: lastError.message
+            })
+            const wait = this.reconnectPolicy.delayForNext()
+            if (wait) await reconnectDelay(wait)
+            if (this.intentionalDisconnect) return
+            try {
+                await this.establishConnection('realtime_reconnected')
+                await Promise.resolve(this.onReconnected?.()).catch((error: unknown) => {
+                    this.session.logger.warn('realtime resubscribe failed', {
+                        error: toError(error).message
+                    })
+                })
+                this.emitBoth('reconnected', {
+                    status: 'reconnected',
+                    reason: 'reconnect_succeeded',
+                    code: null,
+                    isLogout: false,
+                    attempt
+                })
+                return
+            } catch (error) {
+                lastError = toError(error)
+                this.reconnectPolicy.advance()
+            }
+        }
+        if (!this.intentionalDisconnect) {
+            this.emitBoth('disconnected', {
+                status: 'close',
+                reason: 'reconnect_failed',
+                code: null,
+                isLogout: false,
+                attempt: this.reconnectPolicy.attemptCount,
+                error: lastError.message
+            })
+        }
+    }
+
+    private async withFailureHandling<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation()
+        } catch (error) {
+            if (this.isConnected) void this.handleTransportFailure(error)
+            throw error
+        }
     }
 
     public buildConnection() {
@@ -280,35 +409,45 @@ export class IGRealtimeClient extends EventEmitter {
     }
 
     public async readOnce(): Promise<unknown> {
-        const packet = decodePacket(await this.transport.recvPacket())
-        if (packet.packetType !== 'publish' || !packet.topic) return packet
-        const parsed = this.dispatchPacket(packet.topic, packet.payload)
-        if (packet.qos === 1 && packet.packetId !== undefined) {
-            await this.transport.send(pubackPacket(packet.packetId))
-        }
-        return parsed
+        return this.withFailureHandling(async () => {
+            const packet = decodePacket(await this.transport.recvPacket())
+            if (packet.packetType !== 'publish' || !packet.topic) return packet
+            const parsed = this.dispatchPacket(packet.topic, packet.payload)
+            if (packet.qos === 1 && packet.packetId !== undefined) {
+                await this.transport.send(pubackPacket(packet.packetId))
+            }
+            return parsed
+        })
     }
 
     public async ping(maxPackets = 5): Promise<boolean> {
         if (!this.isConnected) throw new Error('Realtime client is not connected')
-        await this.transport.send(PINGREQ_PACKET)
-        for (let index = 0; index < maxPackets; index += 1) {
-            const packet = decodePacket(await this.transport.recvPacket())
-            if (packet.packetType === 'pingresp') return true
-            if (packet.packetType === 'publish' && packet.topic) {
-                this.dispatchPacket(packet.topic, packet.payload)
-                if (packet.qos === 1 && packet.packetId !== undefined) {
-                    await this.transport.send(pubackPacket(packet.packetId))
+        return this.withFailureHandling(async () => {
+            await this.transport.send(PINGREQ_PACKET)
+            for (let index = 0; index < maxPackets; index += 1) {
+                const packet = decodePacket(await this.transport.recvPacket())
+                if (packet.packetType === 'pingresp') return true
+                if (packet.packetType === 'publish' && packet.topic) {
+                    this.dispatchPacket(packet.topic, packet.payload)
+                    if (packet.qos === 1 && packet.packetId !== undefined) {
+                        await this.transport.send(pubackPacket(packet.packetId))
+                    }
+                } else {
+                    return false
                 }
-            } else {
-                return false
             }
-        }
-        return false
+            return false
+        })
     }
 
     private emitBoth(event: string, payload: unknown): void {
-        this.emit(event, payload)
+        if (event === 'error' && this.listenerCount('error') === 0) {
+            this.session.logger.error('realtime connection error', {
+                error: toError(payload).message
+            })
+        } else {
+            this.emit(event, payload)
+        }
         try {
             this.session.emit(event, payload)
         } catch (error) {
@@ -443,8 +582,10 @@ export class IGRealtimeClient extends EventEmitter {
     }
 
     private async publishBytes(topic: string, payload: Buffer): Promise<void> {
-        this.packetId += 1
-        await this.transport.send(writePublishPacket(topic, payload, 1, this.packetId))
+        await this.withFailureHandling(async () => {
+            this.packetId += 1
+            await this.transport.send(writePublishPacket(topic, payload, 1, this.packetId))
+        })
     }
 }
 

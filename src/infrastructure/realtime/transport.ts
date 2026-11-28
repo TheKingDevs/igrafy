@@ -7,6 +7,8 @@ export interface MqttTransport {
     recvPacket(): Promise<Buffer>
     disconnect(): Promise<void>
     readonly connected: boolean
+    /** Optional hook used by clients to react to unexpected socket failures. */
+    onFailure?(listener: (error: Error) => void): () => void
 }
 
 /** Minimal MQTT packet framing over TCP/TLS, equivalent to SocketMQTToTTransport. */
@@ -15,6 +17,7 @@ export class SocketMqttTransport implements MqttTransport {
     private buffer = Buffer.alloc(0)
     private waiters: Array<() => void> = []
     private failure: Error | null = null
+    private failureListeners = new Set<(error: Error) => void>()
 
     public constructor(
         private readonly host: string,
@@ -27,7 +30,13 @@ export class SocketMqttTransport implements MqttTransport {
         return Boolean(this.socket && !this.socket.destroyed)
     }
 
+    public onFailure(listener: (error: Error) => void): () => void {
+        this.failureListeners.add(listener)
+        return () => this.failureListeners.delete(listener)
+    }
+
     public async connect(): Promise<void> {
+        this.failure = null
         const rawSocket = this.proxy ? await this.connectThroughProxy() : await this.connectDirect()
         const secure = tlsConnect({
             socket: rawSocket,
@@ -106,10 +115,12 @@ export class SocketMqttTransport implements MqttTransport {
     }
 
     private fail(error: Error): void {
+        if (this.failure) return
         this.failure = error
         this.socket?.destroy()
         this.socket = null
         this.flushWaiters()
+        for (const listener of this.failureListeners) listener(error)
     }
 
     private flushWaiters(): void {
@@ -167,13 +178,29 @@ export class MemoryMqttTransport implements MqttTransport {
     public readonly sent: Buffer[] = []
     private readonly incoming: Buffer[] = []
     private listeners: Array<() => void> = []
+    private failureListeners = new Set<(error: Error) => void>()
+    private failure: Error | null = null
     private isConnected = false
 
     public get connected(): boolean {
         return this.isConnected
     }
 
+    public onFailure(listener: (error: Error) => void): () => void {
+        this.failureListeners.add(listener)
+        return () => this.failureListeners.delete(listener)
+    }
+
+    /** Simulates a dropped connection; useful for reconnect tests. */
+    public fail(error: Error): void {
+        this.failure = error
+        this.isConnected = false
+        this.flushWaiters()
+        for (const listener of this.failureListeners) listener(error)
+    }
+
     public async connect(): Promise<void> {
+        this.failure = null
         this.isConnected = true
     }
 
@@ -183,13 +210,12 @@ export class MemoryMqttTransport implements MqttTransport {
 
     public push(packet: Buffer): void {
         this.incoming.push(packet)
-        const listeners = this.listeners
-        this.listeners = []
-        for (const listener of listeners) listener()
+        this.flushWaiters()
     }
 
     public async recvPacket(): Promise<Buffer> {
         for (;;) {
+            if (this.failure) throw this.failure
             const packet = this.incoming.shift()
             if (packet) return packet
             await new Promise<void>((resolve) => this.listeners.push(resolve))
@@ -198,6 +224,10 @@ export class MemoryMqttTransport implements MqttTransport {
 
     public async disconnect(): Promise<void> {
         this.isConnected = false
+        this.flushWaiters()
+    }
+
+    private flushWaiters(): void {
         this.listeners.splice(0).forEach((listener) => listener())
     }
 }

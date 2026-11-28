@@ -4,6 +4,7 @@ import type { IGClientEventMap } from '../../domain/types/events.js'
 import {
     FbnsClient,
     FbnsDeviceAuth,
+    FBNSTopics,
     IGRealtimeClient,
     type MqttTransport
 } from '../../infrastructure/realtime/index.js'
@@ -18,6 +19,15 @@ export interface RealtimeCoordinatorDependencies {
 export class RealtimeCoordinator {
     private realtimeClient: IGRealtimeClient | null = null
     private fbnsClient: FbnsClient | null = null
+    private readonly graphQlSubscriptions = new Set<string>()
+    private readonly skywalkerSubscriptions = new Set<string>()
+    private irisState: {
+        readonly seqId: number | string
+        readonly snapshotAtMs: number | string
+        readonly snapshotAppVersion?: string
+    } | null = null
+    private directSyncEnabled = false
+    private fbnsRegister = true
 
     public constructor(private readonly deps: RealtimeCoordinatorDependencies) {}
 
@@ -33,11 +43,19 @@ export class RealtimeCoordinator {
         return Boolean(this.realtimeClient?.connected || this.fbnsClient?.connected)
     }
 
+    public get reconnecting(): boolean {
+        return Boolean(this.realtimeClient?.isReconnecting || this.fbnsClient?.isReconnecting)
+    }
+
     public client(): IGRealtimeClient {
         if (!this.realtimeClient) {
             this.realtimeClient = new IGRealtimeClient(
                 this.deps.session,
-                this.deps.createTransport?.('realtime')
+                this.deps.createTransport?.('realtime'),
+                {
+                    reconnect: this.deps.session.realtimeOptions,
+                    onReconnected: () => this.restoreRealtimeSubscriptions()
+                }
             )
         }
         return this.realtimeClient
@@ -48,7 +66,11 @@ export class RealtimeCoordinator {
             this.fbnsClient = new FbnsClient(
                 this.deps.session,
                 this.deps.createTransport?.('fbns'),
-                auth
+                auth,
+                {
+                    reconnect: this.deps.session.realtimeOptions,
+                    onReconnected: () => this.restoreFbnsSubscriptions()
+                }
             )
         }
         return this.fbnsClient
@@ -69,10 +91,12 @@ export class RealtimeCoordinator {
         if (!realtime.connected) {
             await realtime.connect()
             await realtime.directSubscribe()
+            this.directSyncEnabled = true
         }
         if (options.fbns) {
             const fbns = this.push()
-            if (!fbns.connected) await fbns.connect(options.register ?? true)
+            this.fbnsRegister = options.register ?? true
+            if (!fbns.connected) await fbns.connect(this.fbnsRegister)
         }
     }
 
@@ -98,16 +122,55 @@ export class RealtimeCoordinator {
             })
     }
 
-    public subscribe(subscriptions: string | Iterable<string>): Promise<void> {
-        return this.client().graphQlSubscribe(subscriptions)
+    public async subscribe(subscriptions: string | Iterable<string>): Promise<void> {
+        const list = typeof subscriptions === 'string' ? [subscriptions] : [...subscriptions]
+        list.forEach((item) => this.graphQlSubscriptions.add(item))
+        await this.client().graphQlSubscribe(list)
     }
 
-    public skywalkerSubscribe(subscriptions: string | Iterable<string>): Promise<void> {
-        return this.client().skywalkerSubscribe(subscriptions)
+    public async skywalkerSubscribe(subscriptions: string | Iterable<string>): Promise<void> {
+        const list = typeof subscriptions === 'string' ? [subscriptions] : [...subscriptions]
+        list.forEach((item) => this.skywalkerSubscriptions.add(item))
+        await this.client().skywalkerSubscribe(list)
     }
 
-    public irisSubscribe(seqId: number | string, snapshotAtMs: number | string): Promise<void> {
-        return this.client().irisSubscribe(seqId, snapshotAtMs)
+    public async irisSubscribe(
+        seqId: number | string,
+        snapshotAtMs: number | string,
+        snapshotAppVersion?: string
+    ): Promise<void> {
+        this.irisState = { seqId, snapshotAtMs, snapshotAppVersion }
+        await this.client().irisSubscribe(seqId, snapshotAtMs, snapshotAppVersion)
+    }
+
+    private async restoreRealtimeSubscriptions(): Promise<void> {
+        const realtime = this.realtimeClient
+        if (!realtime?.connected) return
+        if (this.directSyncEnabled) await realtime.directSubscribe()
+        if (this.graphQlSubscriptions.size) {
+            await realtime.graphQlSubscribe([...this.graphQlSubscriptions])
+        }
+        if (this.skywalkerSubscriptions.size) {
+            await realtime.skywalkerSubscribe([...this.skywalkerSubscriptions])
+        }
+        if (this.irisState) {
+            await realtime.irisSubscribe(
+                this.irisState.seqId,
+                this.irisState.snapshotAtMs,
+                this.irisState.snapshotAppVersion
+            )
+        }
+    }
+
+    private async restoreFbnsSubscriptions(): Promise<void> {
+        const fbns = this.fbnsClient
+        if (!fbns?.connected) return
+        await fbns.subscribe(FBNSTopics.MESSAGE)
+        if (this.fbnsRegister) {
+            const token = await fbns.registerToken()
+            const response = await fbns.registerPushToken(token)
+            this.deps.session.emit('registered', { token, response })
+        }
     }
 
     public sendText(

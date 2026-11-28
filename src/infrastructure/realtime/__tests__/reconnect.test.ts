@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict'
+import type { EventEmitter } from 'node:events'
+import { describe, it } from 'node:test'
+import type { IGRealtimeSession } from '../../../application/ports/realtime.js'
+import { createNoopLogger } from '../../../application/ports/logger.js'
+import { RealtimeCoordinator } from '../../../application/coordinators/realtime-coordinator.js'
+import type { IGRealtimeOptions } from '../../../domain/types/client.js'
+import type { IGConnectionEvent } from '../../../domain/types/events.js'
+import { FbnsClient } from '../fbns-client.js'
+import { ReconnectPolicy, resolveReconnectOptions } from '../reconnect.js'
+import { IGRealtimeClient } from '../realtime-client.js'
+import { MemoryMqttTransport } from '../transport.js'
+
+const CONNACK = Buffer.from([0x20, 0x02, 0x00, 0x00])
+
+const createSession = (reconnect?: IGRealtimeOptions): IGRealtimeSession => ({
+    sessionId: 'session-1',
+    userId: '42',
+    userAgent: 'Instagram test',
+    phoneId: 'phone-1',
+    appVersion: '1.0.0',
+    locale: 'pt_BR',
+    androidDeviceId: 'android-1',
+    uuid: 'uuid-1',
+    csrfToken: 'csrf-1',
+    realtimeOptions: reconnect,
+    logger: createNoopLogger(),
+    lastJson: {},
+    request: async () => ({}),
+    emit: () => undefined,
+    getFbnsAuth: () => ({}),
+    setFbnsAuth: () => undefined
+})
+
+const fastReconnect: IGRealtimeOptions = {
+    autoReconnect: true,
+    reconnectDelayMs: 0,
+    reconnectJitter: 0,
+    maxReconnectAttempts: 2
+}
+
+const waitForEvent = <T>(emitter: EventEmitter, event: string): Promise<T> =>
+    new Promise((resolve) => emitter.once(event, resolve))
+
+describe('realtime reconnection', () => {
+    it('computes capped exponential delays without jitter', () => {
+        const policy = new ReconnectPolicy(
+            resolveReconnectOptions({
+                reconnectDelayMs: 100,
+                reconnectBackoff: 2,
+                reconnectJitter: 0,
+                reconnectMaxDelayMs: 250
+            })
+        )
+        assert.equal(policy.delayForNext(), 100)
+        policy.advance()
+        assert.equal(policy.delayForNext(), 200)
+        policy.advance()
+        assert.equal(policy.delayForNext(), 250)
+        policy.reset()
+        assert.equal(policy.attemptCount, 0)
+    })
+
+    it('reconnects MQTToT and restores subscriptions through the callback', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        transport.push(CONNACK)
+        let restored = 0
+        const client = new IGRealtimeClient(createSession(fastReconnect), transport, {
+            onReconnected: () => {
+                restored += 1
+            }
+        })
+        const events: IGConnectionEvent[] = []
+        client.on('reconnecting', (event) => events.push(event))
+
+        await client.connect()
+        assert.equal(client.connected, true)
+
+        const reconnected = waitForEvent<IGConnectionEvent>(client, 'reconnected')
+        transport.fail(new Error('socket dropped'))
+        const event = await reconnected
+
+        assert.equal(event.status, 'reconnected')
+        assert.equal(event.attempt, 1)
+        assert.equal(restored, 1)
+        assert.equal(events.length, 1)
+        assert.equal(events[0].status, 'reconnecting')
+        assert.equal(client.connected, true)
+        client.dispose()
+    })
+
+    it('reconnects FBNS without repeating registration when disabled', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        transport.push(CONNACK)
+        const client = new FbnsClient(createSession(fastReconnect), transport)
+        await client.connect(false)
+
+        const reconnected = waitForEvent<IGConnectionEvent>(client, 'reconnected')
+        transport.fail(new Error('push socket dropped'))
+        const event = await reconnected
+
+        assert.equal(event.status, 'reconnected')
+        assert.equal(event.reason, 'reconnect_succeeded')
+        assert.equal(client.connected, true)
+        client.dispose()
+    })
+
+    it('does not reconnect after an intentional disconnect', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        const client = new IGRealtimeClient(createSession(fastReconnect), transport)
+        await client.connect()
+        await client.disconnect()
+
+        transport.fail(new Error('late socket error'))
+        assert.equal(client.isReconnecting, false)
+        assert.equal(transport.sent.length, 2)
+        client.dispose()
+    })
+
+    it('emits a terminal event when automatic reconnect is disabled', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        const client = new IGRealtimeClient(
+            createSession({ ...fastReconnect, autoReconnect: false }),
+            transport
+        )
+        await client.connect()
+
+        const disconnected = waitForEvent<IGConnectionEvent>(client, 'disconnected')
+        transport.fail(new Error('socket closed'))
+        const event = await disconnected
+
+        assert.equal(event.status, 'close')
+        assert.equal(event.reason, 'connection_lost')
+        assert.equal(client.isReconnecting, false)
+        client.dispose()
+    })
+
+    it('restores GraphQL, Skywalker and Direct sync subscriptions', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        transport.push(CONNACK)
+        const lastJson: Record<string, unknown> = {}
+        const session: IGRealtimeSession = {
+            ...createSession(fastReconnect),
+            lastJson,
+            request: async () => {
+                lastJson.seq_id = 1
+                lastJson.snapshot_at_ms = 2
+                return {}
+            }
+        }
+        const coordinator = new RealtimeCoordinator({
+            session,
+            logger: createNoopLogger(),
+            createTransport: () => transport
+        })
+
+        await coordinator.connect()
+        await coordinator.subscribe('graphql-subscription')
+        await coordinator.skywalkerSubscribe('skywalker-subscription')
+        await coordinator.irisSubscribe(3, 4)
+        const before = transport.sent.length
+
+        const reconnected = waitForEvent<IGConnectionEvent>(
+            coordinator.realtime as EventEmitter,
+            'reconnected'
+        )
+        transport.fail(new Error('socket closed'))
+        await reconnected
+
+        assert.ok(transport.sent.length > before + 1)
+        coordinator.realtime?.dispose()
+    })
+})

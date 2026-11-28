@@ -1,10 +1,14 @@
 import type { IGMessagePublishResult } from './message.js'
 
+export type IGConnectionStatus = 'open' | 'close' | 'reconnecting' | 'reconnected' | 'error'
+
 export interface IGConnectionEvent {
-    readonly status: 'open' | 'close'
+    readonly status: IGConnectionStatus
     readonly reason: string
     readonly code: number | null
     readonly isLogout: boolean
+    readonly attempt?: number
+    readonly error?: string
 }
 
 export interface IGReceiveEvent {
@@ -29,6 +33,9 @@ export interface IGPushEvent {
 
 export interface IGClientEventMap {
     connection: (event: IGConnectionEvent) => void
+    reconnecting: (event: IGConnectionEvent) => void
+    reconnected: (event: IGConnectionEvent) => void
+    disconnected: (event: IGConnectionEvent) => void
     message: (event: unknown) => void
     message_send: (event: IGMessagePublishResult) => void
     message_update: (event: unknown) => void
