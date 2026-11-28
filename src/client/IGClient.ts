@@ -7,14 +7,30 @@ import {
 import type { IGRealtimeSession } from '../application/ports/realtime.js'
 import type { RequestContext } from '../infrastructure/http/private-api.js'
 import { PrivateApi } from '../infrastructure/http/private-api.js'
+import { PublicApi } from '../infrastructure/http/public-api.js'
+import { GraphQlApi } from '../infrastructure/http/graphql-api.js'
 import { ConsoleLogger } from '../infrastructure/logging/console-logger.js'
 import {
+    AccountCoordinator,
     AuthCoordinator,
+    AuthExtraCoordinator,
+    CollectionsCoordinator,
+    CommentsCoordinator,
+    DirectExtraCoordinator,
+    DiscoveryCoordinator,
     GeneralCoordinator,
+    HighlightsCoordinator,
+    InsightsCoordinator,
+    MediaUploadCoordinator,
     MessageCoordinator,
+    NotesCoordinator,
+    NotificationsCoordinator,
+    PostsCoordinator,
     PresenceCoordinator,
     RealtimeCoordinator,
-    ThreadCoordinator
+    StoriesCoordinator,
+    ThreadCoordinator,
+    UsersCoordinator
 } from '../application/coordinators/index.js'
 import {
     MarkOnlineUseCase,
@@ -27,7 +43,7 @@ import {
     type TypingEffectResult
 } from '../application/use-cases/index.js'
 import type { IGClientEventMap } from '../domain/types/events.js'
-import type { SessionData, SessionStore } from '../domain/types/session.js'
+import type { SessionData, SessionStore, SessionUuids } from '../domain/types/session.js'
 import type { DeviceSettings } from '../domain/types/device.js'
 import type { IGClientOptions } from '../domain/types/client.js'
 import type {
@@ -41,23 +57,31 @@ import type {
 import type { IGAuthResult } from '../domain/types/auth.js'
 import { InstagramError, toError } from '../domain/errors.js'
 import {
+    asRecord,
     buildAuthorizationHeader,
     generateAndroidDeviceId,
     generateUuid,
+    mutationToken,
     normalizeDelayRange
 } from '../shared/utils.js'
 import {
     buildUserAgent,
     IG_API_CONSTANTS,
-    IG_DEFAULT_DEVICE
+    IG_DEFAULT_DEVICE,
+    IG_FBNS_CONSTANTS,
+    IG_REALTIME_CONSTANTS
 } from '../infrastructure/config/constants.js'
-import { FileSessionStore, MemorySessionStore } from '../infrastructure/session/session-store.js'
+import {
+    createSessionStore,
+    FileSessionStore,
+    MemorySessionStore
+} from '../infrastructure/session/index.js'
 import { RuploadClient } from '../infrastructure/media/rupload-client.js'
 import {
     CutoutStickerClient,
     type CutoutStickerOptions
 } from '../infrastructure/media/cutout-sticker-client.js'
-import type { MqttTransport } from '../infrastructure/realtime/transport.js'
+import { SocketMqttTransport, type MqttTransport } from '../infrastructure/realtime/transport.js'
 
 export type IGClientState = 'logged_out' | 'logged_in' | 'connected'
 
@@ -65,13 +89,13 @@ interface ResolvedEnvironment {
     readonly options: IGClientOptions
     readonly logger: Logger
     readonly store: SessionStore
-    readonly device: DeviceSettings
-    readonly locale: string
-    readonly country: string
-    readonly countryCode: number
-    readonly timezoneOffset: number
-    readonly userAgent: string
-    readonly session: SessionData
+    device: DeviceSettings
+    locale: string
+    country: string
+    countryCode: number
+    timezoneOffset: number
+    userAgent: string
+    session: SessionData
     readonly context: RequestContext
 }
 
@@ -79,13 +103,30 @@ interface ResolvedEnvironment {
 class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private readonly env: ResolvedEnvironment
     private readonly api: PrivateApi
+    private readonly publicApiImpl: PublicApi
+    private readonly graphqlApiImpl: GraphQlApi
     private readyPromise: Promise<void> | null = null
     private currentState: IGClientState = 'logged_out'
+    private proxyDsn?: string
 
     public readonly auth: AuthCoordinator
+    public readonly authExtra: AuthExtraCoordinator
     public readonly general: GeneralCoordinator
     public readonly message: MessageCoordinator
     public readonly threads: ThreadCoordinator
+    public readonly directExtra: DirectExtraCoordinator
+    public readonly account: AccountCoordinator
+    public readonly users: UsersCoordinator
+    public readonly posts: PostsCoordinator
+    public readonly comments: CommentsCoordinator
+    public readonly collections: CollectionsCoordinator
+    public readonly notes: NotesCoordinator
+    public readonly stories: StoriesCoordinator
+    public readonly highlights: HighlightsCoordinator
+    public readonly discovery: DiscoveryCoordinator
+    public readonly notifications: NotificationsCoordinator
+    public readonly insights: InsightsCoordinator
+    public readonly mediaUpload: MediaUploadCoordinator
     public readonly realtime: RealtimeCoordinator
     public readonly presence: PresenceCoordinator
     public readonly markOnlineUseCase: MarkOnlineUseCase
@@ -112,11 +153,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             uuids
         }
         const userAgent = buildUserAgent(device, locale)
-        const store =
-            options.sessionStore ??
-            (options.sessionPath
-                ? new FileSessionStore(options.sessionPath)
-                : new MemorySessionStore())
+        const store = options.sessionStore
+            ? createSessionStore(options.sessionStore, options.sessionPath)
+            : options.sessionPath
+              ? new FileSessionStore(options.sessionPath)
+              : new MemorySessionStore()
         const context: RequestContext = {
             domain: options.domain ?? IG_API_CONSTANTS.apiDomain,
             locale,
@@ -151,6 +192,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             context
         }
         this.api = new PrivateApi(context)
+        this.publicApiImpl = new PublicApi(context)
+        this.graphqlApiImpl = new GraphQlApi(context, this.api)
         const uploader = new RuploadClient(context)
         const stickers = new CutoutStickerClient(context, this.api)
 
@@ -162,8 +205,22 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             persist: () => this.persistSession(),
             clearPersistence: () => store.clear()
         })
+        this.authExtra = new AuthExtraCoordinator({ api: this.api, context, session, logger })
         this.threads = new ThreadCoordinator({ api: this.api, session, logger })
         this.general = new GeneralCoordinator({ api: this.api, context, session })
+        this.directExtra = new DirectExtraCoordinator({ api: this.api, session })
+        this.account = new AccountCoordinator({ api: this.api, session })
+        this.users = new UsersCoordinator({ api: this.api, session })
+        this.posts = new PostsCoordinator({ api: this.api, session })
+        this.comments = new CommentsCoordinator({ api: this.api, session })
+        this.collections = new CollectionsCoordinator({ api: this.api, session })
+        this.notes = new NotesCoordinator({ api: this.api, session })
+        this.stories = new StoriesCoordinator({ api: this.api, session })
+        this.highlights = new HighlightsCoordinator({ api: this.api, session })
+        this.discovery = new DiscoveryCoordinator({ api: this.api, session })
+        this.notifications = new NotificationsCoordinator({ api: this.api, session })
+        this.insights = new InsightsCoordinator({ api: this.api, session })
+        this.mediaUpload = new MediaUploadCoordinator({ api: this.api, context, session })
         this.message = new MessageCoordinator({
             api: this.api,
             context,
@@ -231,8 +288,24 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return super.emit(event, ...args)
     }
 
-    public get lowlevel(): { request: PrivateApi['request'] } {
-        return { request: (endpoint, options) => this.api.request(endpoint, options) }
+    public get lowlevel(): {
+        request: PrivateApi['request']
+        publicApi: PublicApi
+        graphql: GraphQlApi
+    } {
+        return {
+            request: (endpoint, options) => this.api.request(endpoint, options),
+            publicApi: this.publicApiImpl,
+            graphql: this.graphqlApiImpl
+        }
+    }
+
+    public get publicApi(): PublicApi {
+        return this.publicApiImpl
+    }
+
+    public get graphql(): GraphQlApi {
+        return this.graphqlApiImpl
     }
 
     public get state(): IGClientState {
@@ -280,7 +353,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 
     public get proxy(): string | undefined {
-        return this.env.options.proxy ?? this.env.options.realtime?.proxy
+        return this.proxyDsn ?? this.env.options.proxy ?? this.env.options.realtime?.proxy
+    }
+
+    public get realtimeOptions(): IGClientOptions['realtime'] {
+        return this.env.options.realtime
     }
 
     public get logger(): Logger {
@@ -298,6 +375,132 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             username: this.env.session.username ?? null,
             sessionId: this.sessionId
         }
+    }
+
+    /** Serialize the current session to the same shape used by JSON persistence. */
+    public exportSettings(): Record<string, unknown> {
+        return asRecord(JSON.parse(JSON.stringify(this.env.session)) as unknown)
+    }
+
+    /** Restore a session from an object or JSON string without a network call. */
+    public async importSettings(settings: string | Record<string, unknown>): Promise<void> {
+        let parsed: unknown = settings
+        if (typeof settings === 'string') {
+            try {
+                parsed = JSON.parse(settings) as unknown
+            } catch (error) {
+                throw new InstagramError('Invalid settings JSON', {
+                    message: toError(error).message
+                })
+            }
+        }
+        const data = asRecord(parsed)
+        if (data.version !== undefined && data.version !== 1) {
+            throw new InstagramError('Unsupported settings version')
+        }
+
+        const { session, context } = this.env
+        if (typeof data.username === 'string') session.username = data.username
+        if (typeof data.userId === 'string') session.userId = data.userId
+        if (data.cookies !== undefined) session.cookies = stringRecord(data.cookies)
+        if (typeof data.token === 'string') session.token = data.token
+        if (data.deviceSettings !== undefined) {
+            const device = data.deviceSettings as Partial<DeviceSettings>
+            session.deviceSettings = { ...session.deviceSettings, ...device }
+        }
+        if (data.uuids !== undefined) {
+            const uuids = data.uuids as Partial<SessionUuids>
+            session.uuids = { ...session.uuids, ...uuids }
+        }
+        if (typeof data.locale === 'string') {
+            this.env.locale = data.locale
+            context.locale = data.locale
+        }
+        if (typeof data.userAgent === 'string') session.userAgent = data.userAgent
+        if (typeof data.authorization === 'string') session.authorization = data.authorization
+        if (data.authorizationData !== undefined) {
+            session.authorizationData = asRecord(data.authorizationData)
+        }
+        if (typeof data.mid === 'string') session.mid = data.mid
+        if (typeof data.igURur === 'string') session.igURur = data.igURur
+        if (typeof data.igWwwClaim === 'string') session.igWwwClaim = data.igWwwClaim
+        if (typeof data.country === 'string') {
+            this.env.country = data.country
+            context.country = data.country
+        }
+        if (typeof data.countryCode === 'number') {
+            this.env.countryCode = data.countryCode
+            context.countryCode = data.countryCode
+        }
+        if (typeof data.timezoneOffset === 'number') {
+            this.env.timezoneOffset = data.timezoneOffset
+            context.timezoneOffset = data.timezoneOffset
+        }
+        if (data.fbnsAuth !== undefined) session.fbnsAuth = asRecord(data.fbnsAuth)
+        if (data.realtime !== undefined) session.realtime = asRecord(data.realtime)
+
+        this.env.device = session.deviceSettings
+        context.cookies = session.cookies
+        context.userId = session.userId
+        context.uuids = session.uuids
+        context.device = session.deviceSettings
+        context.token = session.token ?? session.cookies.csrftoken ?? ''
+        context.authorizationData = session.authorizationData
+        context.authorization =
+            session.authorization ??
+            (session.authorizationData
+                ? buildAuthorizationHeader(session.authorizationData)
+                : undefined)
+        context.mid = session.mid
+        context.igURur = session.igURur
+        context.igWwwClaim = session.igWwwClaim
+        this.env.locale = context.locale
+        this.syncUserAgent()
+        this.readyPromise = Promise.resolve()
+        await this.persistSession()
+    }
+
+    public setDevice(device: Partial<DeviceSettings>): void {
+        const { session, context } = this.env
+        session.deviceSettings = { ...session.deviceSettings, ...device }
+        this.env.device = session.deviceSettings
+        context.device = session.deviceSettings
+        this.syncUserAgent()
+        void this.persistSession()
+    }
+
+    public setLocale(locale: string): void {
+        this.env.locale = locale
+        this.env.context.locale = locale
+        this.syncUserAgent()
+        void this.persistSession()
+    }
+
+    public setCountry(country: string, countryCode?: number): void {
+        this.env.country = country
+        this.env.context.country = country
+        if (countryCode !== undefined) {
+            this.env.countryCode = countryCode
+            this.env.context.countryCode = countryCode
+        }
+        void this.persistSession()
+    }
+
+    public setTimezoneOffset(offsetSeconds: number): void {
+        this.env.timezoneOffset = offsetSeconds
+        this.env.context.timezoneOffset = offsetSeconds
+        void this.persistSession()
+    }
+
+    public setUuids(uuids: Partial<SessionUuids>): void {
+        const { session, context } = this.env
+        session.uuids = { ...session.uuids, ...uuids }
+        context.uuids = session.uuids
+        void this.persistSession()
+    }
+
+    public setProxy(proxy?: string): void {
+        this.proxyDsn = proxy
     }
 
     /** Load the persisted session. Called automatically by login/connect. */
@@ -533,16 +736,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.reactionEffectUseCase.run(threadId, itemId, emoji, options)
     }
 
-    /** Alias kept for callers using the `recognigEffect` name; maps to a Direct reaction. */
-    public recognigEffect(
-        threadId: string | number,
-        itemId: string,
-        emoji = '❤',
-        options: ReactionEffectOptions = {}
-    ): Promise<Record<string, unknown>> {
-        return this.reactionEffect(threadId, itemId, emoji, options)
-    }
-
     public upload(
         source: Parameters<MessageCoordinator['upload']>[0],
         options: Parameters<MessageCoordinator['upload']>[1] = {}
@@ -550,8 +743,24 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.upload(source, options)
     }
 
+    private syncUserAgent(): void {
+        const userAgent = buildUserAgent(this.env.session.deviceSettings, this.env.locale)
+        this.env.userAgent = userAgent
+        this.env.context.userAgent = userAgent
+    }
+
     private createTransport(kind: 'realtime' | 'fbns'): MqttTransport | undefined {
-        return undefined
+        const realtime = this.env.options.realtime
+        if (!realtime?.host && !realtime?.port && !realtime?.timeoutMs && !this.proxy) {
+            return undefined
+        }
+        const defaults = kind === 'realtime' ? IG_REALTIME_CONSTANTS : IG_FBNS_CONSTANTS
+        return new SocketMqttTransport(
+            realtime?.host ?? defaults.host,
+            realtime?.port ?? 443,
+            realtime?.timeoutMs ?? 30_000,
+            realtime?.proxy ?? this.proxy
+        )
     }
 
     private safeEmit(event: string, payload: unknown): void {
@@ -623,7 +832,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 }
 
-/** zapo-js style interface: an interface extending the implementation class. */
+/** Public client interface extending the implementation class for plugin events. */
 export interface IGClient<TPluginEvents = Record<string, never>> extends IGClientImpl {
     on<K extends keyof (IGClientEventMap & TPluginEvents)>(
         event: K,
@@ -633,4 +842,12 @@ export interface IGClient<TPluginEvents = Record<string, never>> extends IGClien
 
 export const IGClient = IGClientImpl as unknown as {
     new (options?: IGClientOptions, logger?: Logger): IGClient
+}
+
+const stringRecord = (value: unknown): Record<string, string> => {
+    const result: Record<string, string> = {}
+    for (const [key, item] of Object.entries(asRecord(value))) {
+        if (typeof item === 'string') result[key] = item
+    }
+    return result
 }

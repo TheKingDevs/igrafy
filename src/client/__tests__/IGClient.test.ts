@@ -57,4 +57,53 @@ describe('IGClient', () => {
         assert.ok(urls.some((url) => url.includes('direct_v2/threads/broadcast/text/')))
         assert.ok(bodies.some((body) => body.includes('"client_context":"ctx-2"')))
     })
+
+    it('exports and imports settings and applies runtime setters', async () => {
+        const client = new IGClient(
+            {
+                sessionStore: new MemorySessionStore(),
+                fetchImpl: async () => new Response('{}'),
+                realtime: { autoConnect: false }
+            },
+            createNoopLogger()
+        )
+        const exported = client.exportSettings()
+        assert.equal(exported.version, 1)
+
+        await client.importSettings({
+            ...exported,
+            userId: '777',
+            username: 'importado',
+            cookies: { sessionid: SESSION_ID, csrftoken: 'csrf-importado' }
+        })
+        assert.equal(client.userId, '777')
+        assert.equal(client.sessionId, SESSION_ID)
+        assert.equal(client.csrfToken, 'csrf-importado')
+
+        client.setLocale('pt_BR')
+        client.setDevice({ model: 'Pixel 9' })
+        client.setCountry('BR', 55)
+        client.setTimezoneOffset(-3 * 3600)
+        client.setUuids({ uuid: 'uuid-personalizado' })
+        client.setProxy('http://proxy.local:8080')
+
+        assert.equal(client.uuid, 'uuid-personalizado')
+        assert.equal(client.proxy, 'http://proxy.local:8080')
+        assert.match(client.userAgent, /pt_BR/)
+        assert.equal(client.exportSettings().userId, '777')
+        assert.equal(client.lowlevel.publicApi, client.publicApi)
+        assert.equal(client.lowlevel.graphql, client.graphql)
+        assert.ok(client.authExtra)
+        assert.ok(client.mediaUpload)
+        assert.equal(
+            client.authExtra.generateTotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59),
+            '287082'
+        )
+    })
+
+    it('rejects invalid imported settings', async () => {
+        const client = new IGClient({ sessionStore: new MemorySessionStore() }, createNoopLogger())
+        await assert.rejects(() => client.importSettings('{'))
+        await assert.rejects(() => client.importSettings({ version: 2 }))
+    })
 })
