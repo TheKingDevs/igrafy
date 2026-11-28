@@ -17,6 +17,7 @@ const makeDependencies = () => {
     const calls: Call[] = []
     const events: Array<{ event: string; payload: unknown }> = []
     const uploads: Array<{ kind: string; entityName: string; size: number }> = []
+    const stickerUploads: unknown[] = []
 
     const api = {
         request: async (endpoint: string, options: PrivateRequestOptions = {}) => {
@@ -36,6 +37,13 @@ const makeDependencies = () => {
             uploads.push({ kind, entityName, size: data.length })
             return 'attachment-1'
         }
+    }
+    const stickers = {
+        upload: async (source: unknown) => {
+            stickerUploads.push(source)
+            return { uploadId: 'up-1', stickerPk: 'sticker-1', media: {} }
+        },
+        tray: async () => ({ status: 'ok' })
     }
     const session: SessionData = {
         version: 1,
@@ -58,11 +66,12 @@ const makeDependencies = () => {
         session,
         logger: createNoopLogger(),
         uploader,
+        stickers,
         emit: (event: string, payload: unknown) => events.push({ event, payload }),
         resolveThreadId: async () => null
     } as unknown as MessageCoordinatorDependencies
 
-    return { calls, events, uploads, deps }
+    return { calls, events, uploads, stickerUploads, deps }
 }
 
 describe('MessageCoordinator', () => {
@@ -144,5 +153,31 @@ describe('MessageCoordinator', () => {
 
         assert.equal(await coordinator.unsend(123, 'm-1'), true)
         assert.equal(calls[1].endpoint, 'direct_v2/threads/123/items/m-1/delete/')
+    })
+
+    it('uploads an image and sends it as a cutout sticker', async () => {
+        const { calls, deps, stickerUploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.sendStickerFromFile({ threadId: 123 }, './sticker.png')
+
+        assert.equal(stickerUploads.length, 1)
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/generic_share/')
+        const data = calls[0].options.data ?? {}
+        assert.equal(data.embedded_ent_type, '101')
+        assert.equal(
+            data.json_params,
+            '{"sticker_id":"cutout_photo_sticker-1","embedded_ent_type":101}'
+        )
+    })
+
+    it('sends an existing cutout sticker to a user recipient', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.sendCutoutSticker({ userId: 42 }, 'sticker-9')
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/generic_share/')
+        assert.equal(calls[0].options.data?.recipient_users, '[[42]]')
     })
 })

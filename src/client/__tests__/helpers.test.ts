@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { IGClient } from '../IGClient.js'
-import { send, sendAudioFromFile, sendAudioFromURL, sendReply, sendText } from '../helpers.js'
+import {
+    expose,
+    markOnline,
+    reactionEffect,
+    recognigEffect,
+    send,
+    sendAudioFromFile,
+    sendAudioFromURL,
+    sendCutoutSticker,
+    sendReply,
+    sendStickerFromFile,
+    sendStickerFromURL,
+    sendText,
+    typingEffect
+} from '../helpers.js'
 
 type Call = [name: string, args: unknown[]]
 
@@ -17,6 +31,35 @@ const fakeClient = (calls: Call[]): IGClient =>
         sendAudioFromURL: async (...args: unknown[]) => (
             calls.push(['sendAudioFromURL', args]),
             { id: 'msg' }
+        ),
+        sendStickerFromFile: async (...args: unknown[]) => (
+            calls.push(['sendStickerFromFile', args]),
+            { id: 'msg' }
+        ),
+        sendStickerFromURL: async (...args: unknown[]) => (
+            calls.push(['sendStickerFromURL', args]),
+            { id: 'msg' }
+        ),
+        sendCutoutSticker: async (...args: unknown[]) => (
+            calls.push(['sendCutoutSticker', args]),
+            { id: 'msg' }
+        ),
+        expose: async () => (calls.push(['expose', []]), { status: 'ok' }),
+        markOnline: async (...args: unknown[]) => (
+            calls.push(['markOnline', args]),
+            { foreground: {} }
+        ),
+        typingEffect: async (...args: unknown[]) => (
+            calls.push(['typingEffect', args]),
+            { started: {} }
+        ),
+        reactionEffect: async (...args: unknown[]) => (
+            calls.push(['reactionEffect', args]),
+            { status: 'ok' }
+        ),
+        recognigEffect: async (...args: unknown[]) => (
+            calls.push(['recognigEffect', args]),
+            { status: 'ok' }
         )
     }) as unknown as IGClient
 
@@ -38,5 +81,28 @@ describe('public message helpers', () => {
             ['send', 'sendText', 'sendReply', 'sendAudioFromFile', 'sendAudioFromURL']
         )
         assert.deepEqual(calls[2][1], [to, 'm-1', 'resposta', {}])
+
+        assert.deepEqual(await sendStickerFromFile(client, to, './s.png'), result)
+        assert.deepEqual(await sendStickerFromURL(client, to, 'https://e.com/s.png'), result)
+        assert.deepEqual(await sendCutoutSticker(client, to, 'sticker-1'), result)
+        assert.deepEqual(await expose(client), { status: 'ok' })
+        await markOnline(client)
+        await typingEffect(client, 123)
+        await reactionEffect(client, 123, 'm-1')
+        await recognigEffect(client, 123, 'm-1')
+
+        assert.deepEqual(
+            calls.slice(5).map(([name]) => name),
+            [
+                'sendStickerFromFile',
+                'sendStickerFromURL',
+                'sendCutoutSticker',
+                'expose',
+                'markOnline',
+                'typingEffect',
+                'reactionEffect',
+                'recognigEffect'
+            ]
+        )
     })
 })
