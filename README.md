@@ -283,6 +283,17 @@ const insights = await client.insights.account()
 
 Todos os coordenadores podem ser importados de forma nomeada (`AccountCoordinator`, `UsersCoordinator`, `PostsCoordinator`, etc.). Os coordenadores de conteúdo usam `{ api, session }`; os de upload e autenticação complementar também recebem `context`.
 
+A paridade com a implementação de referência também cobre `authFlow` (USDID, CAA/Bloks, 2FA, TOTP e attestation), `relationships`, `mediaExtras` (lives, crossposting, clipes, destaques e downloads), `musicUpload` (mídia com música), `misc` (conversão de conta, coleções, comentários, fundraiser e GraphQL extra) e `signupFlow` (cadastro CAA e challenge):
+
+```ts
+const nonce = await client.authFlow.caaLoginPrepare('usuario')
+await client.relationships.follow(123456789)
+await client.mediaExtras.livestreamInfo('123456789')
+await client.musicUpload.photoUploadWithMusic('./foto.jpg', './audio.m4a')
+await client.misc.commentInfo('123456789_456', '789')
+await client.signupFlow.checkUsername('novo_usuario')
+```
+
 ## Autenticação complementar e upload de mídia
 
 `AuthExtraCoordinator` cobre fluxos que ficam fora do login principal: pré-login, TOTP, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado. O TOTP é puro (RFC 6238) e não depende de relógio quando o timestamp é informado:
@@ -350,7 +361,7 @@ npm run format
 npm run build
 ```
 
-O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. O relatório de cobertura e os gaps restantes estão em [`docs/paridade-aiograpi.md`](./docs/paridade-aiograpi.md).
+O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. A metodologia e o resultado da auditoria de paridade estão em [`docs/paridade-aiograpi.md`](./docs/paridade-aiograpi.md).
 
 ## Convenções de contribuição
 

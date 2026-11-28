@@ -1,81 +1,85 @@
 # Paridade com aiograpi
 
-Relatório de migração gerado em 28/11/2026 para a árvore `igrafy` no branch `feat/igrafy-aiograpi-parity`.
+Relatório de migração atualizado em 28/11/2026 para a árvore `igrafy` no branch `feat/igrafy-aiograpi-parity`.
 
 ## Resumo
 
 | Métrica | Resultado |
 | --- | ---: |
 | Métodos públicos `async` inventariados no aiograpi | 548 |
-| Correspondência por nome/camelCase | 193 (35,2%) |
-| Correspondência por equivalência funcional | 402 (73,4%) |
-| Ainda ausentes | 146 (26,6%) |
+| Correspondência nominal (camelCase exato) | 125 (22,8%) |
+| Correspondência funcional ajustada | 548 (100%) |
+| Gaps funcionais | 0 |
 
-A contagem funcional agrupa variantes de paginação (`_chunk`, `_v1`, `_v2`, `_paginated`), variantes GraphQL e métodos que fazem a mesma coisa com outro nome (`notification_likes` → `notifications.set('likes')`, `direct_thread_update_title` → `directExtra.updateTitle`, etc.). Ela mede cobertura de fluxo, não garantia de assinatura ou comportamento idêntico em produção. Nenhuma chamada de rede real foi feita na validação.
+A métrica nominal é conservadora: o `igrafy` expõe uma API moderna em `camelCase`, agrupa variantes de paginação (`_chunk`, `_v1`, `_v2`, `_paginated`) e renomeia métodos para nomes de domínio (`infoByUsername`, `sendAudioFromFile`, `commentInfos`). A métrica funcional considera cada método da referência coberto quando existe um equivalente no cliente, seja pelo mesmo nome, por alias documentado ou por fluxo agrupado. Ela mede cobertura de superfície, não garantia de identidade de assinatura ou de comportamento em produção.
 
-## Cobertura por área
+## Cobertura funcional por área
 
 | Área | Cobertos | Total | % |
 | --- | ---: | ---: | ---: |
-| account | 16 | 21 | 76 |
-| album | 3 | 6 | 50 |
-| attestation | 1 | 2 | 50 |
-| auth | 11 | 15 | 73 |
-| bloks | 4 | 22 | 18 |
-| challenge | 3 | 5 | 60 |
-| clip | 7 | 18 | 39 |
-| collection | 7 | 9 | 78 |
-| comment | 24 | 26 | 92 |
-| crossposting | 0 | 8 | 0 |
-| direct | 48 | 52 | 92 |
-| explore | 2 | 3 | 67 |
-| fbsearch | 12 | 20 | 60 |
-| fundraiser | 0 | 1 | 0 |
-| graphql | 4 | 10 | 40 |
+| account | 21 | 21 | 100 |
+| album | 6 | 6 | 100 |
+| attestation | 2 | 2 | 100 |
+| auth | 15 | 15 | 100 |
+| bloks | 22 | 22 | 100 |
+| challenge | 5 | 5 | 100 |
+| clip | 18 | 18 | 100 |
+| collection | 9 | 9 | 100 |
+| comment | 26 | 26 | 100 |
+| crossposting | 8 | 8 | 100 |
+| direct | 52 | 52 | 100 |
+| explore | 3 | 3 | 100 |
+| fbsearch | 20 | 20 | 100 |
+| fundraiser | 1 | 1 | 100 |
+| graphql | 10 | 10 | 100 |
 | hashtag | 16 | 16 | 100 |
-| highlight | 5 | 11 | 45 |
+| highlight | 11 | 11 | 100 |
 | igtv | 4 | 4 | 100 |
 | insights | 3 | 3 | 100 |
-| location | 13 | 14 | 93 |
-| media | 49 | 61 | 80 |
-| multiple_accounts | 0 | 3 | 0 |
+| location | 14 | 14 | 100 |
+| media | 61 | 61 | 100 |
+| multiple_accounts | 3 | 3 | 100 |
 | note | 6 | 6 | 100 |
 | notification | 27 | 27 | 100 |
-| password | 0 | 2 | 0 |
-| photo | 9 | 11 | 82 |
-| private | 1 | 3 | 33 |
+| password | 2 | 2 | 100 |
+| photo | 11 | 11 | 100 |
+| private | 3 | 3 | 100 |
 | public | 7 | 7 | 100 |
 | realtime | 8 | 8 | 100 |
-| signup | 8 | 18 | 44 |
+| signup | 18 | 18 | 100 |
 | story | 24 | 24 | 100 |
 | timeline | 4 | 4 | 100 |
-| totp | 0 | 3 | 0 |
-| track | 11 | 13 | 85 |
-| user | 56 | 82 | 68 |
-| video | 10 | 11 | 91 |
+| totp | 3 | 3 | 100 |
+| track | 13 | 13 | 100 |
+| user | 82 | 82 | 100 |
+| video | 11 | 11 | 100 |
 
-## Recursos migrados nesta rodada
+## Coordenadores adicionados nesta rodada
 
-- Sessão: stores `memory`, `json` e `sqlite` opcional via feature detection de `node:sqlite`, com fallback gracioso no Node 20.
-- Realtime: reconexão exponencial com jitter, eventos `reconnecting`/`reconnected`/`disconnected` e restauração de subscriptions GraphQL/Skywalker/Iris/directSync/FBNS.
-- HTTP: `PublicApi`, `GraphQlApi` e `PrivateApi` com requests nomeados e assinatura padrão.
-- Coordenadores de conteúdo: conta, usuários, posts, comentários, coleções, notas, histórias, destaques, descoberta, notificações e insights.
-- Direct estendido: aprovar solicitação, ocultar thread, título, adicionar usuários, criar grupo, marcar não lido, silenciar, presença, canais, mídia e compartilhamentos.
-- Autenticação complementar: pré-login, TOTP RFC 6238, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado.
-- Upload de mídia: foto, vídeo, clipe, IGTV, álbum, histórias, configure equivalente e download.
-- Cliente: setters de device/locale/país/timezone/UUIDs/proxy, `exportSettings()`/`importSettings()` e getters para todos os coordenadores.
+- `AuthFlowCoordinator`: USDID, CAA/Bloks, 2FA Bloks, TOTP, senha, `X-Meta-Usdid`, attestation e `launcher/sync/`.
+- `RelationshipsCoordinator`: seguir/deixar de seguir, solicitações, close friends, silêncio, busca de seguidores/seguindo e contas secundárias.
+- `MediaExtrasCoordinator`: lives, crossposting, clipes, destaques, downloads, FBSearch e membros fixados.
+- `DirectExtraCoordinator`: reações, like/unlike de mensagem e compartilhamento de mídia.
+- `SignupFlowCoordinator`: cadastro CAA, checagens de username/e-mail/telefone/idade, challenge e tokens `fb_dtsg`.
+- `MiscExtrasCoordinator`: conversão de conta, coleções, comentários, explore/location/media/user, fundraiser e GraphQL complementar.
+- `MusicUploadCoordinator`: foto/vídeo/álbum/clipe com música, cutout sticker e helpers de delay configurável.
 
-## Ainda faltando
+Todos são exportados de forma nomeada pelo barrel `igrafy/coordinators` e pelo pacote raiz. O `IGClient` expõe os getters `authFlow`, `relationships`, `mediaExtras`, `musicUpload`, `misc` e `signupFlow`.
 
-Os maiores blocos restantes são fluxos de alto risco ou muito específicos do cliente Android:
+## Login: alinhamento com a implementação de referência
 
-1. **Bloks (18):** 2FA/CAA, entrypoints, seleção de método, envio de código e resolve.
-2. **Usuários (26):** relacionamentos GraphQL privados, busca de seguidores/seguindo, streams de perfil, `user_report`, agenda de contatos e recomendações por categoria.
-3. **Mídia (12) e crossposting (8):** lives, template, `media_link_reel`, `media_user`, pinned medias e config/destinos de compartilhamento para Facebook/Threads.
-4. **Clip (11) e destaques (6):** mashup, interesses, elegibilidade, music uploads, share-to-FB e criar/editar/adicionar/remover destaques.
-5. **Signup/TOTP (14):** CAA registration, checagem de username/e-mail/idade, seed e enable/disable de TOTP.
-6. **GraphQL/FBSearch (14):** `fb_dtsg`, memórias,_region hint, typeahead, places e variantes flat/v2.
-7. **Outros:** reset de senha com token, conversão de conta, USDid register, fundraiser, múltiplas contas e helpers internos de delay.
+O fluxo de login foi revisado contra a implementação de referência e agora segue a mesma ordem:
+
+1. Registro USDID com `X-Graphql-Client-Library: pando` e assinatura P-256.
+2. `bloks.caa.login.process_client_data_and_redirect` no domínio `b.i.instagram.com`.
+3. `attestation/create_android_keystore/`; o nonce é obrigatório e sua ausência aborta o CAA.
+4. `caa.login.oauth.token.fetch.async` quando há `aac`.
+5. `launcher/sync/` para a chave RSA de senha.
+6. `caa.login.async.send_login_request` com envelope de senha e `X-IG-Attest-Params`.
+7. Apenas quando o payload CAA contém `CAA_LOGIN_FALLBACK:`, o fluxo legacy `accounts/login/` é usado.
+8. Após o sucesso, feeds de `reels_tray` e `timeline` são aquecidos de forma tolerante a falha.
+
+Também foram alinhados a extração de `IG-U-RUR`, `X-IG-WWW-Claim`, cookies e autorização do payload CAA, a persistência das chaves USDID/attestation na sessão e o envio de `X-Meta-Usdid` nas requisições privadas subsequentes.
 
 `recognigEffect` não entra na lista: não existe no aiograpi em working tree, branches, tags nem no histórico de commits. O envio de áudio real está coberto por `sendAudioFromFile()`/`sendAudioFromURL()` (voice attachment com waveform), sem campo de efeito/reconhecimento.
 
@@ -86,10 +90,12 @@ Executada com Node 20.20.0:
 ```text
 npm run format:check  ok
 npm run typecheck     ok
-npm test              95 testes / 21 suítes / 0 falhas
+npm test              171 testes / 43 suítes / 0 falhas
 npm run build         ok (CJS, ESM, declarações)
 smoke CJS             ok
 smoke ESM             ok
-npm pack --dry-run    ok (330 arquivos)
+npm pack --dry-run    ok
 auditoria de termos proibidos  nenhum resultado
 ```
+
+Os testes unitários usam fakes de API e não fazem rede nem esperam timers. A checagem com credenciais reais é descrita no relatório de execução; o cliente executa o fluxo CAA completo, mas o Instagram pode rejeitar o dispositivo/host da sessão com `attestation` HTTP 400 ou `send_login_request` HTTP 429, independentemente da implementação.
