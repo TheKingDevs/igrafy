@@ -1,0 +1,762 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import type { Logger } from '../ports/logger.js'
+import type { PrivateApi, RequestContext } from '../../infrastructure/http/private-api.js'
+import { withDefaultData } from '../ports/private-api.js'
+import type { IGMessageActions } from '../../domain/ports/message-actions.js'
+import type { SessionData } from '../../domain/types/session.js'
+import type {
+    IGSendMessageContent,
+    IGSendMessageOptions,
+    IGMediaInput,
+    IGMediaUploadResult,
+    IGMessagePublishResult,
+    IGQuote,
+    IGRecipient
+} from '../../domain/types/message.js'
+import { IGMessage } from '../../domain/entities/message.js'
+import { isRetryableSendError, sleep, validateSendOptions } from '../../shared/utils.js'
+import { IG_API_CONSTANTS } from '../../infrastructure/config/constants.js'
+import {
+    computeWaveform,
+    defaultWaveform,
+    parseMp4Metadata,
+    resolveMedia,
+    type ResolvedMedia
+} from '../../infrastructure/media/media.js'
+import { RuploadClient } from '../../infrastructure/media/rupload-client.js'
+
+export interface MessageCoordinatorDependencies {
+    readonly api: PrivateApi
+    readonly context: RequestContext
+    readonly session: SessionData
+    readonly logger: Logger
+    readonly uploader: RuploadClient
+    readonly maxAttempts?: number
+    readonly retryDelayMs?: number
+    readonly ackTimeoutMs?: number
+    emit(event: string, payload: unknown): void
+    resolveThreadId(userIds: ReadonlyArray<string | number>): Promise<string | null>
+}
+
+interface RecipientData {
+    readonly data: Record<string, unknown>
+    readonly threadId: string | null
+    readonly userIds: string[]
+}
+
+interface PreparedSend {
+    readonly endpoint: string
+    readonly data: Record<string, unknown>
+    readonly signed: boolean
+    readonly params?: Record<string, string | number | boolean | undefined | null>
+    readonly clientContext: string
+    readonly threadId: string | null
+}
+
+/** Unified Direct messaging API, following zapo-js `message.send(...)` style. */
+export class MessageCoordinator {
+    private readonly actions: IGMessageActions
+
+    public constructor(private readonly deps: MessageCoordinatorDependencies) {
+        this.actions = {
+            sendReply: (to, quote, text, options) => this.sendReply(to, quote, text, options),
+            react: (threadId, messageId, emoji, action) =>
+                this.react(threadId, messageId, emoji, action),
+            unsend: (threadId, messageId) => this.unsend(threadId, messageId)
+        }
+    }
+
+    public async send(
+        to: IGRecipient,
+        content: IGSendMessageContent,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        validateSendOptions({
+            ackTimeoutMs: options.ackTimeoutMs ?? this.deps.ackTimeoutMs,
+            maxAttempts: options.maxAttempts ?? this.deps.maxAttempts,
+            retryDelayMs: options.retryDelayMs ?? this.deps.retryDelayMs
+        })
+        const prepared = await this.prepare(to, content, options)
+        const attempts = options.maxAttempts ?? this.deps.maxAttempts ?? 1
+        const retryDelayMs = options.retryDelayMs ?? this.deps.retryDelayMs ?? 0
+        const ackTimeoutMs = options.ackTimeoutMs ?? this.deps.ackTimeoutMs
+
+        for (let attempt = 1; attempt <= attempts; attempt += 1) {
+            try {
+                const result = await this.execute(prepared, options, ackTimeoutMs)
+                if (!options.quiet) this.deps.emit('message_send', result)
+                return result
+            } catch (error) {
+                if (attempt === attempts || !isRetryableSendError(error)) throw error
+                this.deps.logger.warn('retrying direct send', {
+                    attempt,
+                    endpoint: prepared.endpoint,
+                    error: (error as Error).message
+                })
+                await sleep(retryDelayMs * attempt)
+            }
+        }
+        throw new Error('Direct send failed')
+    }
+
+    public sendText(
+        to: IGRecipient,
+        text: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(to, { type: 'text', text }, options)
+    }
+
+    public sendReply(
+        to: IGRecipient,
+        quote: IGQuote,
+        text: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const normalized = this.normalizeQuote(quote)
+        if (!normalized) throw new TypeError('A quote is required for sendReply')
+        return this.send(to, { type: 'reply', text, quote: normalized }, options)
+    }
+
+    /** Send a local audio file as a Direct voice attachment. */
+    public sendAudioFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(
+            to,
+            { type: 'audio', media: filePath, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    /** Download an audio URL and send it as a Direct voice attachment. */
+    public async sendAudioFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        return this.send(
+            to,
+            {
+                type: 'audio',
+                media: media.data,
+                mimetype: options.mimetype ?? media.mimeType,
+                fileName: options.fileName ?? media.filename,
+                ...pickMediaOptions(options)
+            },
+            options
+        )
+    }
+
+    public sendImageFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(
+            to,
+            { type: 'image', media: filePath, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    public async sendImageFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        return this.send(
+            to,
+            { type: 'image', media: media.data, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    public sendVideoFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(
+            to,
+            { type: 'video', media: filePath, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    public async sendVideoFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        return this.send(
+            to,
+            { type: 'video', media: media.data, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    public sendReaction(
+        to: IGRecipient,
+        target: string | number | IGMessage,
+        emoji = '❤',
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(
+            to,
+            { type: 'reaction', emoji, target: this.normalizeQuote(target) ?? String(target) },
+            options
+        )
+    }
+
+    public async react(
+        threadId: string | number,
+        messageId: string | number,
+        emoji = '❤',
+        action: 'created' | 'deleted' = 'created'
+    ): Promise<boolean> {
+        const result = await this.send(
+            { threadId },
+            { type: 'reaction', emoji, target: String(messageId), action },
+            { quiet: true }
+        )
+        return result.status === 'ok'
+    }
+
+    public async unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
+        const result = await this.send(
+            { threadId },
+            { type: 'revoke', target: String(messageId) },
+            { quiet: true }
+        )
+        return result.status === 'ok'
+    }
+
+    public async sendSeen(
+        threadId: string | number,
+        messageId: string | number,
+        options: IGSendMessageOptions = {}
+    ): Promise<boolean> {
+        const { api, session } = this.deps
+        const token = options.clientContext ?? options.id ?? generateUuidLike()
+        await api.request(
+            `direct_v2/threads/${threadId}/items/${messageId}/seen/`,
+            {
+                action: 'mark_seen',
+                client_context: token,
+                _uuid: session.uuids.uuid,
+                offline_threading_id: token,
+                thread_id: String(threadId)
+            },
+            { signed: false }
+        )
+        return true
+    }
+
+    public async markUnread(threadId: string | number): Promise<boolean> {
+        await this.deps.api.request(`direct_v2/threads/${threadId}/mark_unread/`, {
+            _uuid: this.deps.session.uuids.uuid
+        })
+        return true
+    }
+
+    /** Pre-upload media once and reuse the returned attachment id. */
+    public async upload(
+        source: IGMediaInput,
+        options: IGSendMessageOptions & { readonly type?: 'image' | 'video' | 'audio' } = {}
+    ): Promise<IGMediaUploadResult> {
+        const media = await resolveMedia(source, this.deps.context.fetchImpl)
+        const type = options.type ?? mediaTypeFromMime(media.mimeType)
+        const info = await this.uploadMedia(type, media, options)
+        return info.result
+    }
+
+    private async execute(
+        prepared: PreparedSend,
+        options: IGSendMessageOptions,
+        ackTimeoutMs?: number
+    ): Promise<IGMessagePublishResult> {
+        const response = await this.deps.api.request(prepared.endpoint, {
+            data: prepared.data,
+            signed: prepared.signed,
+            params: prepared.params,
+            headers: options.headers as Record<string, string> | undefined,
+            signal: options.signal ?? (ackTimeoutMs ? AbortSignal.timeout(ackTimeoutMs) : undefined)
+        })
+
+        const rawPayload = response.payload
+        const message = isRecord(rawPayload)
+            ? new IGMessage(
+                  {
+                      ...rawPayload,
+                      thread_id: rawPayload.thread_id ?? prepared.threadId ?? undefined
+                  },
+                  this.actions
+              )
+            : undefined
+        return {
+            id: message?.id ?? prepared.clientContext,
+            threadId: message?.threadId ?? prepared.threadId,
+            attempts: 1,
+            status: String(response.status ?? 'ok'),
+            clientContext: prepared.clientContext,
+            message
+        }
+    }
+
+    private async prepare(
+        to: IGRecipient,
+        content: IGSendMessageContent,
+        options: IGSendMessageOptions
+    ): Promise<PreparedSend> {
+        const resolved =
+            typeof content === 'string' ? { type: 'text' as const, text: content } : content
+        const clientContext = options.clientContext ?? options.id ?? generateUuidLike()
+        const navChain = options.navChain ?? IG_API_CONSTANTS.defaultDirectNavChain
+        const sendAttribute = options.sendAttribute ?? defaultSendAttribute(resolved.type)
+
+        if (resolved.type === 'revoke') {
+            const recipient = await this.resolveRecipient(to, true)
+            if (!recipient.threadId) throw new TypeError('A thread is required to revoke a message')
+            return {
+                endpoint: `direct_v2/threads/${recipient.threadId}/items/${resolved.target}/delete/`,
+                data: { _uuid: this.deps.session.uuids.uuid },
+                signed: true,
+                clientContext,
+                threadId: recipient.threadId
+            }
+        }
+
+        if (
+            resolved.type === 'media_share' ||
+            resolved.type === 'story_share' ||
+            resolved.type === 'profile_share'
+        ) {
+            return this.prepareShare(resolved, to, options, clientContext, navChain)
+        }
+
+        const requireThread = resolved.type !== 'text' && resolved.type !== 'reply'
+        const recipient = await this.resolveRecipient(to, requireThread)
+        const base = this.baseData(recipient.data, sendAttribute, navChain, clientContext)
+
+        if (resolved.type === 'reaction') {
+            const target = this.normalizeQuote(resolved.target)
+            const data: Record<string, unknown> = {
+                ...base,
+                item_type: 'reaction',
+                reaction_type: resolved.reactionType ?? 'like',
+                reaction_status: resolved.action ?? 'created',
+                node_type: 'item',
+                item_id: target?.id ?? String(resolved.target),
+                emoji: resolved.emoji,
+                reaction_action_source: options.actionSource ?? 'double_tap',
+                send_attribution: 'message_reaction'
+            }
+            if (target?.clientContext) data.original_message_client_context = target.clientContext
+            if (options.targetItemType) data.target_item_type = options.targetItemType
+            return {
+                endpoint: 'direct_v2/threads/broadcast/reaction/',
+                data,
+                signed: false,
+                clientContext,
+                threadId: recipient.threadId
+            }
+        }
+
+        if (resolved.type === 'text' || resolved.type === 'reply') {
+            const links = resolved.text.match(/https?:\/\/[^\s]+/g)
+            const data: Record<string, unknown> = { ...base }
+            if (links?.length) {
+                data.link_text = resolved.text
+                data.link_urls = JSON.stringify(links)
+            } else {
+                data.text = resolved.text
+            }
+            if (resolved.type === 'reply') {
+                const quote = this.normalizeQuote(resolved.quote)
+                data.replied_to_action_source = 'swipe'
+                data.replied_to_item_id = quote?.id ?? ''
+                data.replied_to_client_context = quote?.clientContext ?? ''
+            }
+            return {
+                endpoint: `direct_v2/threads/broadcast/${links?.length ? 'link' : 'text'}/`,
+                data,
+                signed: false,
+                clientContext,
+                threadId: recipient.threadId
+            }
+        }
+
+        if (!recipient.threadId) throw new TypeError('A thread is required for media attachments')
+        if (!('media' in resolved)) throw new TypeError('Unsupported Direct message content')
+        return this.prepareAttachment(
+            resolved,
+            recipient.threadId,
+            options,
+            clientContext,
+            navChain
+        )
+    }
+
+    private async prepareAttachment(
+        content: Extract<
+            IGSendMessageContent,
+            { readonly type: 'image' | 'video' | 'audio' | 'document' }
+        >,
+        threadId: string,
+        options: IGSendMessageOptions,
+        clientContext: string,
+        navChain: string
+    ): Promise<PreparedSend> {
+        const media = await resolveMedia(content.media, this.deps.context.fetchImpl)
+        if (content.mimetype) media.mimeType = content.mimetype
+        if (content.fileName) media.filename = content.fileName
+        const kind = mediaTypeFromMime(media.mimeType)
+        const upload = await this.uploadMedia(kind, media, options)
+        const { attachmentFbid, uploadId, waveform } = upload.result
+        const recipientData = { thread_ids: jsonIds([threadId]) }
+
+        if (kind === 'image') {
+            const data = {
+                ...this.baseData(recipientData, 'inbox', navChain, clientContext),
+                attachment_fbid: attachmentFbid,
+                allow_full_aspect_ratio: 'true'
+            }
+            return {
+                endpoint: 'direct_v2/threads/broadcast/photo_attachment/',
+                data,
+                signed: false,
+                clientContext,
+                threadId
+            }
+        }
+
+        if (kind === 'video') {
+            const width = options.width ?? upload.width ?? 720
+            const height = options.height ?? upload.height ?? 1280
+            const durationMs = options.durationMs ?? upload.durationMs ?? 1000
+            const duration = Math.max(0.1, durationMs / 1000)
+            const data = {
+                ...this.baseData(recipientData, 'direct_composer', navChain, clientContext),
+                recipient_users: '[]',
+                view_mode: 'permanent',
+                has_camera_metadata: '1',
+                camera_entry_point: '3',
+                reshare_mode: 'allow_reshare',
+                original_media_type: '2',
+                camera_session_id: generateUuidLike(),
+                attachment_fbid: attachmentFbid,
+                include_e2ee_mentioned_user_list: '1',
+                hide_from_profile_grid: 'false',
+                timezone_offset: '0',
+                client_shared_at: String(Math.floor(Date.now() / 1000)),
+                configure_mode: '2',
+                source_type: '3',
+                camera_position: 'back',
+                video_result: attachmentFbid,
+                _uid: this.deps.session.userId ?? '0',
+                composition_id: generateUuidLike(),
+                creation_surface: 'camera',
+                has_ig_camera_edits: 'false',
+                capture_type: 'normal',
+                audience: 'default',
+                upload_id: uploadId,
+                client_timestamp: String(Math.floor(Date.now() / 1000)),
+                media_transformation_info: JSON.stringify({
+                    width: String(width),
+                    height: String(height),
+                    x_transform: '0',
+                    y_transform: '0',
+                    zoom: '1',
+                    rotation: '0',
+                    background_coverage: '0'
+                }),
+                clips: [{ length: duration, source_type: '3', camera_position: 'back' }],
+                poster_frame_index: 0,
+                length: duration,
+                audio_muted: false,
+                edits: { filter_type: 0, filter_strength: 1.0 },
+                extra: { source_width: width, source_height: height },
+                device: {
+                    manufacturer: 'Google',
+                    model: 'sdk_gphone_arm64',
+                    android_version: 30,
+                    android_release: '11'
+                }
+            }
+            return {
+                endpoint: 'direct_v2/threads/broadcast/raven_attachment/?video=1',
+                data,
+                signed: true,
+                clientContext,
+                threadId
+            }
+        }
+
+        const data = {
+            ...this.baseData(recipientData, 'inbox', navChain, clientContext),
+            attachment_fbid: attachmentFbid,
+            waveform: JSON.stringify(waveform ?? defaultWaveform()),
+            waveform_sampling_frequency_hz: '10',
+            upload_id: uploadId,
+            offline_threading_id: clientContext
+        }
+        return {
+            endpoint: 'direct_v2/threads/broadcast/voice_attachment/',
+            data,
+            signed: false,
+            clientContext,
+            threadId
+        }
+    }
+
+    private prepareShare(
+        content: Extract<
+            IGSendMessageContent,
+            { readonly type: 'media_share' | 'story_share' | 'profile_share' }
+        >,
+        to: IGRecipient,
+        options: IGSendMessageOptions,
+        clientContext: string,
+        navChain: string
+    ): Promise<PreparedSend> {
+        // Shares only accept thread targets. Resolve user ids when necessary.
+        return this.resolveRecipient(to, true).then((recipient) => {
+            if (!recipient.threadId) throw new TypeError('A thread is required to share content')
+            const threadId = recipient.threadId
+            const recipientData = { thread_ids: jsonIds([threadId]) }
+            const data = this.baseData(
+                recipientData,
+                options.sendAttribute ?? 'feed_timeline',
+                navChain,
+                clientContext
+            )
+            const target = String(content.target)
+
+            if (content.type === 'media_share') {
+                data.media_id = target
+                data.inventory_source =
+                    options.sendAttribute === 'inbox' ? 'media_or_ad' : 'media_or_ad'
+                return {
+                    endpoint: `direct_v2/threads/broadcast/media_share/?media_type=${content.mediaType ?? 'photo'}`,
+                    data,
+                    signed: false,
+                    clientContext,
+                    threadId
+                }
+            }
+            if (content.type === 'story_share') {
+                data.send_attribution = 'reel_feed_timeline'
+                data.reel_id = numericId(target)
+                data.containermodule = 'reel_feed_timeline'
+                data.story_media_id = target
+                return {
+                    endpoint: 'direct_v2/threads/broadcast/story_share/',
+                    data,
+                    signed: false,
+                    clientContext,
+                    threadId
+                }
+            }
+            data.profile_user_id = target
+            data.send_attribution = 'profile'
+            return {
+                endpoint: 'direct_v2/threads/broadcast/profile/',
+                data,
+                signed: false,
+                clientContext,
+                threadId
+            }
+        })
+    }
+
+    private baseData(
+        recipient: Record<string, unknown>,
+        sendAttribute: string,
+        navChain: string,
+        clientContext: string
+    ): Record<string, unknown> {
+        return withDefaultData(
+            {
+                action: 'send_item',
+                is_x_transport_forward: 'false',
+                send_silently: 'false',
+                is_shh_mode: '0',
+                send_attribution: sendAttribute,
+                client_context: clientContext,
+                mutation_token: clientContext,
+                btt_dual_send: 'false',
+                nav_chain: navChain,
+                is_ae_dual_send: 'false',
+                offline_threading_id: clientContext,
+                ...recipient
+            },
+            this.deps.session.uuids.uuid,
+            this.deps.session.uuids.androidDeviceId
+        )
+    }
+
+    private async resolveRecipient(
+        to: IGRecipient,
+        requireThread: boolean
+    ): Promise<RecipientData> {
+        const { session } = this.deps
+        let data: Record<string, unknown> = {}
+        let threadId: string | null = null
+        let userIds: string[] = []
+
+        if (typeof to === 'string' || typeof to === 'number') {
+            const value = String(to)
+            if (value.startsWith('thread:')) threadId = value.slice(7)
+            else if (value.startsWith('user:')) userIds = [value.slice(5)]
+            else userIds = [value]
+        } else if ('threadId' in to && to.threadId !== undefined) {
+            threadId = String(to.threadId)
+        } else if ('userId' in to) {
+            userIds = [String(to.userId)]
+        } else if ('userIds' in to) {
+            userIds = to.userIds.map(String)
+        } else if ('id' in to) {
+            threadId = to.threadId ? String(to.threadId) : null
+            if (!threadId) throw new TypeError('Message is not bound to a thread')
+        }
+
+        if (threadId) data = { thread_ids: jsonIds([threadId]) }
+        else if (userIds.length) data = { recipient_users: JSON.stringify([numericIds(userIds)]) }
+
+        if (requireThread && !threadId && userIds.length) {
+            const resolved = await this.deps.resolveThreadId(userIds)
+            if (!resolved) throw new TypeError('No Direct thread exists for these participants')
+            threadId = String(resolved)
+            data = { thread_ids: jsonIds([threadId]) }
+        }
+
+        return {
+            data,
+            threadId,
+            userIds: threadId ? [] : userIds
+        }
+    }
+
+    private async uploadMedia(
+        kind: 'image' | 'video' | 'audio',
+        media: ResolvedMedia,
+        options: IGSendMessageOptions
+    ): Promise<{
+        readonly result: IGMediaUploadResult
+        readonly width?: number
+        readonly height?: number
+        readonly durationMs?: number
+    }> {
+        const data = media.data
+        const now = Date.now()
+        let entityName: string
+        let uploadId: string
+
+        if (kind === 'image') {
+            entityName = `fb_uploader_${now}`
+            uploadId = String(now)
+        } else if (kind === 'video') {
+            const hex = randomBytes(16).toString('hex')
+            entityName = `${hex}-0-${data.length}-${now}-${now}`
+            uploadId = String(randomInt(100_000_000_000, 999_999_999_999))
+        } else {
+            uploadId = String(now)
+            entityName = `${uploadId}_0_${randomInt(-(2 ** 31), 2 ** 31)}`
+        }
+
+        const attachmentFbid = await this.deps.uploader.upload(kind, data, entityName, {
+            mimeType: media.mimeType,
+            signal: options.signal
+        })
+        const metadata = kind === 'video' ? parseMp4Metadata(data) : {}
+        const waveform =
+            kind === 'audio'
+                ? options.waveform
+                    ? [...options.waveform]
+                    : computeWaveform(data).length
+                      ? computeWaveform(data)
+                      : defaultWaveform()
+                : undefined
+
+        const result: IGMediaUploadResult = {
+            attachmentFbid,
+            uploadId,
+            entityName,
+            type: kind,
+            mimeType: media.mimeType,
+            width: options.width ?? metadata.width,
+            height: options.height ?? metadata.height,
+            durationMs: options.durationMs ?? metadata.durationMs,
+            waveform
+        }
+        this.deps.logger.debug('direct media uploaded', { kind, entityName, attachmentFbid })
+        return { result, width: result.width, height: result.height, durationMs: result.durationMs }
+    }
+
+    private normalizeQuote(
+        value: unknown
+    ): { readonly id: string; readonly clientContext?: string } | null {
+        if (value === undefined || value === null) return null
+        if (value instanceof IGMessage) return { id: value.id, clientContext: value.clientContext }
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') {
+            return { id: String(value) }
+        }
+        if (typeof value === 'object' && 'id' in value) {
+            const record = value as Record<string, unknown>
+            return {
+                id: String(record.id ?? ''),
+                clientContext:
+                    record.clientContext === undefined ? undefined : String(record.clientContext)
+            }
+        }
+        return null
+    }
+}
+
+const pickMediaOptions = (
+    options: IGSendMessageOptions
+): Pick<
+    IGSendMessageOptions,
+    'caption' | 'mimetype' | 'fileName' | 'waveform' | 'durationMs' | 'width' | 'height'
+> => ({
+    caption: options.caption,
+    mimetype: options.mimetype,
+    fileName: options.fileName,
+    waveform: options.waveform,
+    durationMs: options.durationMs,
+    width: options.width,
+    height: options.height
+})
+
+const defaultSendAttribute = (type: string): string => {
+    if (type === 'reaction') return 'message_reaction'
+    if (type === 'text' || type === 'reply') return 'message_button'
+    if (type === 'video') return 'direct_composer'
+    return 'inbox'
+}
+
+const generateUuidLike = (): string =>
+    `${randomBytes(4).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(6).toString('hex')}`
+
+const jsonIds = (ids: ReadonlyArray<string | number>): string =>
+    JSON.stringify(numericIds(ids.map(String)))
+
+const numericIds = (ids: ReadonlyArray<string>): Array<string | number> =>
+    ids.map((id) => (/^\d+$/.test(id) ? Number(id) : id))
+
+const numericId = (value: string): string | number => (/^\d+$/.test(value) ? Number(value) : value)
+
+const mediaTypeFromMime = (mimeType: string): 'image' | 'video' | 'audio' => {
+    if (mimeType.startsWith('image/')) return 'image'
+    if (mimeType.startsWith('video/')) return 'video'
+    return 'audio'
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
