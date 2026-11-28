@@ -1,0 +1,506 @@
+import { EventEmitter } from 'node:events'
+import type { IGRealtimeSession } from '../../application/ports/realtime.js'
+import type { IGClientEventMap, IGDirectRealtimeEvent } from '../../domain/types/events.js'
+import { toError } from '../../domain/errors.js'
+import { generateUuid } from '../../shared/utils.js'
+import { IG_REALTIME_CONSTANTS } from '../config/constants.js'
+import {
+    compressPayload,
+    decodePacket,
+    DISCONNECT_PACKET,
+    MQTToTTopics,
+    parseJsonPayload,
+    PINGREQ_PACKET,
+    pubackPacket,
+    tryDecompressPayload,
+    writeConnectPacket,
+    writePublishPacket
+} from './packets.js'
+import { foregroundStateDescriptors, writeThriftObject, type ThriftValue } from './thrift.js'
+import { SocketMqttTransport, type MqttTransport } from './transport.js'
+
+export interface ForegroundStateInput {
+    readonly inForegroundApp?: boolean
+    readonly inForegroundDevice?: boolean
+    readonly keepAliveTimeout?: number
+    readonly subscribeTopics?: readonly string[]
+    readonly subscribeGenericTopics?: readonly string[]
+    readonly unsubscribeTopics?: readonly string[]
+    readonly unsubscribeGenericTopics?: readonly string[]
+    readonly requestId?: number
+}
+
+const JSON_TOPICS: ReadonlySet<string> = new Set([
+    MQTToTTopics.SEND_MESSAGE_RESPONSE,
+    MQTToTTopics.IRIS_SUB_RESPONSE,
+    MQTToTTopics.REALTIME_SUB,
+    MQTToTTopics.MESSAGE_SYNC
+])
+
+/** Stateful MQTToT session for Direct sync and lightweight Direct commands. */
+export class IGRealtimeClient extends EventEmitter {
+    private readonly transport: MqttTransport
+    private isConnected = false
+    private packetId = 0
+
+    public constructor(
+        private readonly session: IGRealtimeSession,
+        transport?: MqttTransport
+    ) {
+        super()
+        this.transport =
+            transport ??
+            new SocketMqttTransport(IG_REALTIME_CONSTANTS.host, 443, 30_000, session.proxy)
+    }
+
+    public override on<K extends keyof IGClientEventMap>(
+        event: K,
+        listener: IGClientEventMap[K]
+    ): this
+    public override on(event: string | symbol, listener: (...args: unknown[]) => void): this
+    public override on(event: string | symbol, listener: (...args: unknown[]) => void): this {
+        return super.on(event, listener)
+    }
+
+    public get connected(): boolean {
+        return this.isConnected
+    }
+
+    public async connect(): Promise<void> {
+        await this.transport.connect()
+        await this.connectPacket()
+        const response = decodePacket(await this.transport.recvPacket())
+        if (response.packetType !== 'connack' || response.returnCode !== 0) {
+            this.isConnected = false
+            throw new Error(
+                `Realtime MQTT connect failed: ${response.returnCode ?? response.packetType}`
+            )
+        }
+        this.isConnected = true
+        this.session.emit('connection', {
+            status: 'open',
+            reason: 'realtime_connected',
+            code: null,
+            isLogout: false
+        })
+    }
+
+    public async disconnect(): Promise<void> {
+        if (this.isConnected) await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
+        this.isConnected = false
+        await this.transport.disconnect()
+        this.session.emit('connection', {
+            status: 'close',
+            reason: 'client_disconnected',
+            code: null,
+            isLogout: false
+        })
+    }
+
+    public buildConnection() {
+        const sessionId = this.session.sessionId
+        if (!sessionId) throw new Error('Login required')
+        const deviceId = this.session.phoneId
+        if (!deviceId) throw new Error('Client phone_id is required')
+
+        const appVersion = this.session.appVersion
+        const userAgent = this.session.userAgent
+        return {
+            clientIdentifier: deviceId.slice(0, 20),
+            clientInfo: {
+                userId: Number(this.session.userId),
+                userAgent,
+                clientCapabilities: 183,
+                endpointCapabilities: 0,
+                publishFormat: 1,
+                noAutomaticForeground: false,
+                makeUserAvailableInForeground: true,
+                deviceId,
+                isInitiallyForeground: true,
+                networkType: 1,
+                networkSubtype: 0,
+                clientMqttSessionId: Date.now() & 0xffffffff,
+                subscribeTopics: [...IG_REALTIME_CONSTANTS.subscribeTopics],
+                clientType: 'cookie_auth',
+                appId: IG_REALTIME_CONSTANTS.appId,
+                deviceSecret: '',
+                clientStack: 3
+            },
+            password: `sessionid=${sessionId}`,
+            appSpecificInfo: {
+                app_version: appVersion,
+                'X-IG-Capabilities': '3brTv10=',
+                everclear_subscriptions: JSON.stringify({
+                    inapp_notification_subscribe_comment: '17899377895239777',
+                    inapp_notification_subscribe_comment_mention_and_reply: '17899377895239777',
+                    video_call_participant_state_delivery: '17977239895057311',
+                    presence_subscribe: '17846944882223835'
+                }),
+                'User-Agent': userAgent,
+                'Accept-Language': this.session.locale.replace('_', '-'),
+                platform: 'android',
+                ig_mqtt_route: 'django',
+                pubsub_msg_type_blacklist: 'direct, typing_type',
+                auth_cache_enabled: '0'
+            }
+        }
+    }
+
+    public async connectPacket(): Promise<void> {
+        await this.transport.send(
+            writeConnectPacket(this.buildConnection(), IG_REALTIME_CONSTANTS.keepAliveSeconds)
+        )
+    }
+
+    public async graphQlSubscribe(subscriptions: string | Iterable<string>): Promise<void> {
+        const list = typeof subscriptions === 'string' ? [subscriptions] : [...subscriptions]
+        await this.publishJson(MQTToTTopics.REALTIME_SUB, { sub: list })
+    }
+
+    public async skywalkerSubscribe(subscriptions: string | Iterable<string>): Promise<void> {
+        const list = typeof subscriptions === 'string' ? [subscriptions] : [...subscriptions]
+        await this.publishJson(MQTToTTopics.PUBSUB, { sub: list })
+    }
+
+    public async irisSubscribe(
+        seqId: number | string,
+        snapshotAtMs: number | string,
+        snapshotAppVersion?: string
+    ): Promise<void> {
+        await this.publishJson(MQTToTTopics.IRIS_SUB, {
+            seq_id: seqId,
+            snapshot_at_ms: snapshotAtMs,
+            snapshot_app_version: snapshotAppVersion ?? this.session.appVersion
+        })
+    }
+
+    /** Fetch inbox sync state over HTTP and subscribe to Direct message sync. */
+    public async directSubscribe(): Promise<{
+        readonly seq_id: unknown
+        readonly snapshot_at_ms: unknown
+    }> {
+        await this.session.request('direct_v2/inbox/')
+        const { seq_id: seqId, snapshot_at_ms: snapshotAtMs } = this.session.lastJson
+        if (seqId === undefined || snapshotAtMs === undefined) {
+            throw new Error('Direct inbox did not return realtime sync state')
+        }
+        await this.irisSubscribe(seqId as number, snapshotAtMs as number)
+        return { seq_id: seqId, snapshot_at_ms: snapshotAtMs }
+    }
+
+    public async directSendText(
+        threadId: string | number,
+        text: string,
+        clientContext = generateUuid()
+    ): Promise<Record<string, unknown>> {
+        return this.publishDirectCommand(
+            'send_item',
+            threadId,
+            { item_type: 'text', text },
+            clientContext
+        )
+    }
+
+    public async directSendReaction(
+        threadId: string | number,
+        itemId: string,
+        emoji = '',
+        options: {
+            readonly clientContext?: string
+            readonly reactionType?: string
+            readonly reactionStatus?: string
+            readonly targetItemType?: string
+        } = {}
+    ): Promise<Record<string, unknown>> {
+        return this.publishDirectCommand(
+            'send_item',
+            threadId,
+            {
+                item_type: 'reaction',
+                item_id: itemId,
+                node_type: 'item',
+                reaction_type: options.reactionType ?? 'like',
+                reaction_status: options.reactionStatus ?? 'created',
+                target_item_type: options.targetItemType ?? 'text',
+                emoji
+            },
+            options.clientContext ?? generateUuid()
+        )
+    }
+
+    public async directMarkSeen(
+        threadId: string | number,
+        itemId: string
+    ): Promise<Record<string, unknown>> {
+        return this.publishDirectCommand('mark_seen', threadId, { item_id: itemId })
+    }
+
+    public async directIndicateActivity(
+        threadId: string | number,
+        isActive = true,
+        clientContext = generateUuid()
+    ): Promise<Record<string, unknown>> {
+        return this.publishDirectCommand(
+            'indicate_activity',
+            threadId,
+            { activity_status: isActive ? '1' : '0' },
+            clientContext
+        )
+    }
+
+    public async sendForegroundState(
+        state: ForegroundStateInput
+    ): Promise<Record<string, unknown>> {
+        const filtered = Object.fromEntries(
+            Object.entries(state).filter(([, value]) => value !== undefined && value !== null)
+        ) as Record<string, ThriftValue>
+        const payload = Buffer.concat([
+            Buffer.from([0x00]),
+            writeThriftObject(filtered, foregroundStateDescriptors)
+        ])
+        await this.transport.send(
+            writePublishPacket(MQTToTTopics.FOREGROUND_STATE, compressPayload(payload))
+        )
+        return filtered
+    }
+
+    public async publishJson(topic: string, data: Record<string, unknown>): Promise<void> {
+        await this.publishBytes(topic, compressPayload(Buffer.from(JSON.stringify(data))))
+    }
+
+    public async readOnce(): Promise<unknown> {
+        const packet = decodePacket(await this.transport.recvPacket())
+        if (packet.packetType !== 'publish' || !packet.topic) return packet
+        const parsed = this.dispatchPacket(packet.topic, packet.payload)
+        if (packet.qos === 1 && packet.packetId !== undefined) {
+            await this.transport.send(pubackPacket(packet.packetId))
+        }
+        return parsed
+    }
+
+    public async ping(maxPackets = 5): Promise<boolean> {
+        if (!this.isConnected) throw new Error('Realtime client is not connected')
+        await this.transport.send(PINGREQ_PACKET)
+        for (let index = 0; index < maxPackets; index += 1) {
+            const packet = decodePacket(await this.transport.recvPacket())
+            if (packet.packetType === 'pingresp') return true
+            if (packet.packetType === 'publish' && packet.topic) {
+                this.dispatchPacket(packet.topic, packet.payload)
+                if (packet.qos === 1 && packet.packetId !== undefined) {
+                    await this.transport.send(pubackPacket(packet.packetId))
+                }
+            } else {
+                return false
+            }
+        }
+        return false
+    }
+
+    private emitBoth(event: string, payload: unknown): void {
+        this.emit(event, payload)
+        try {
+            this.session.emit(event, payload)
+        } catch (error) {
+            this.session.logger.error('realtime listener failed', { error: toError(error).message })
+        }
+    }
+
+    private dispatchPacket(topic: string, payload: Buffer): unknown {
+        this.session.logger.debug('realtime frame in', { topic, bytes: payload.length })
+        this.session.emit('debug_transport_frame_in', { topic, length: payload.length })
+        const parsed = JSON_TOPICS.has(topic)
+            ? parseJsonFromBody(tryDecompressPayload(payload))
+            : parseJsonPayload(payload)
+        this.emitBoth('receive', { topic, payload: parsed })
+
+        switch (topic) {
+            case MQTToTTopics.SEND_MESSAGE_RESPONSE:
+                this.emitBoth('send_response', parsed)
+                break
+            case MQTToTTopics.IRIS_SUB_RESPONSE:
+                this.emitBoth('iris_sub_response', parsed)
+                break
+            case MQTToTTopics.MESSAGE_SYNC:
+                this.dispatchMessageSync(parsed)
+                break
+            case MQTToTTopics.REALTIME_SUB:
+                this.dispatchRealtimeSub(parsed)
+                break
+            default:
+                break
+        }
+        return parsed
+    }
+
+    private dispatchMessageSync(payload: unknown): void {
+        if (!Array.isArray(payload)) {
+            this.emitBoth('message', payload)
+            return
+        }
+        for (const item of payload) {
+            if (!isRecord(item) || !Array.isArray(item.data)) {
+                this.emitBoth('iris', item)
+                continue
+            }
+            const meta = Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'data'))
+            if (!item.data.length) {
+                const wrapper = { message: meta }
+                this.emitBoth(item.delta_type === 'deltaNewMessage' ? 'message' : 'iris', wrapper)
+                continue
+            }
+            for (const rawPatch of item.data) {
+                if (!isRecord(rawPatch)) {
+                    this.emitBoth('iris', { ...meta, data: rawPatch })
+                    continue
+                }
+                const path = rawPatch.path
+                const rawValue = rawPatch.value
+                if (!path || rawValue === undefined || rawValue === null) {
+                    this.emitBoth('iris', { ...meta, ...rawPatch })
+                    continue
+                }
+                const value = parsePatchValue(rawValue)
+                const message = {
+                    path,
+                    op: rawPatch.op,
+                    thread_id: threadIdFromPath(String(path)),
+                    ...(isRecord(value) ? value : { value })
+                }
+                this.emitBoth(
+                    String(path).startsWith('/direct_v2/threads/') ? 'message' : 'thread_update',
+                    { ...meta, message }
+                )
+                this.dispatchDirectRealtimeEvent({ path, op: rawPatch.op, value })
+            }
+        }
+    }
+
+    private dispatchRealtimeSub(payload: unknown): void {
+        this.emitBoth('realtime_sub', payload)
+        if (!isRecord(payload)) return
+        const message = payload.message
+        if (typeof message === 'string') {
+            this.dispatchDirectRealtimePayload(parseMaybeJson(message))
+            return
+        }
+        if (!isRecord(message) || message.topic !== 'direct') return
+        const raw = message.json ?? message.payload
+        this.dispatchDirectRealtimePayload(typeof raw === 'string' ? parseMaybeJson(raw) : raw)
+    }
+
+    private dispatchDirectRealtimePayload(payload: unknown): void {
+        if (!isRecord(payload)) {
+            this.dispatchDirectRealtimeEvent({ value: payload })
+            return
+        }
+        if (!Array.isArray(payload.data)) {
+            this.dispatchDirectRealtimeEvent(payload)
+            return
+        }
+        const meta = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'data'))
+        for (const item of payload.data) {
+            this.dispatchDirectRealtimeEvent(
+                isRecord(item) ? { ...meta, ...item } : { ...meta, value: item }
+            )
+        }
+    }
+
+    private dispatchDirectRealtimeEvent(event: Record<string, unknown>): void {
+        const normalized: Record<string, unknown> = { ...event }
+        if (typeof normalized.value === 'string')
+            normalized.value = parseMaybeJson(normalized.value)
+        if (normalized.path && !normalized.thread_id) {
+            normalized.thread_id = threadIdFromPath(String(normalized.path))
+        }
+        this.emitBoth('direct', normalized as IGDirectRealtimeEvent)
+        const kind = directRealtimeEventKind(normalized)
+        if (kind) this.emitBoth(kind, normalized)
+    }
+
+    private async publishDirectCommand(
+        action: string,
+        threadId: string | number,
+        data: Record<string, unknown>,
+        clientContext?: string
+    ): Promise<Record<string, unknown>> {
+        const payload: Record<string, unknown> = { action, thread_id: String(threadId), ...data }
+        if (clientContext) payload.client_context = clientContext
+        await this.publishJson(MQTToTTopics.SEND_MESSAGE, payload)
+        const state: Record<string, unknown> = { thread_id: String(threadId), action }
+        if (clientContext) state.client_context = clientContext
+        return state
+    }
+
+    private async publishBytes(topic: string, payload: Buffer): Promise<void> {
+        this.packetId += 1
+        await this.transport.send(writePublishPacket(topic, payload, 1, this.packetId))
+    }
+}
+
+export const directRealtimeEventKind = (
+    event: Record<string, unknown>
+): 'typing' | 'presence' | 'seen' | null => {
+    const path = String(event.path ?? '').toLowerCase()
+    const action = String(event.action ?? '').toLowerCase()
+    const valueText = JSON.stringify(event.value ?? '').toLowerCase()
+    if (
+        valueText.includes('activity_status') ||
+        path.includes('activity_indicator') ||
+        path.includes('typing')
+    ) {
+        return 'typing'
+    }
+    if (
+        path.includes('presence') ||
+        valueText.includes('is_active') ||
+        valueText.includes('last_active')
+    ) {
+        return 'presence'
+    }
+    if (
+        action === 'mark_seen' ||
+        path.includes('/seen') ||
+        path.includes('seen_') ||
+        path.includes('read') ||
+        valueText.includes('seen')
+    ) {
+        return 'seen'
+    }
+    return null
+}
+
+export const threadIdFromPath = (path: string): string | null => {
+    for (const prefix of ['/direct_v2/threads/', '/direct_v2/inbox/threads/']) {
+        if (path.startsWith(prefix)) return path.slice(prefix.length).split('/')[0] ?? null
+    }
+    return null
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !Buffer.isBuffer(value)
+
+const parseMaybeJson = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value
+    try {
+        return JSON.parse(value)
+    } catch {
+        return value
+    }
+}
+
+const parsePatchValue = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value
+    try {
+        return JSON.parse(value)
+    } catch {
+        return { value }
+    }
+}
+
+const parseJsonFromBody = (body: Buffer): unknown => {
+    try {
+        return JSON.parse(body.toString('utf8'))
+    } catch {
+        return body
+    }
+}
