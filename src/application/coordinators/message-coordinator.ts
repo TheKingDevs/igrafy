@@ -110,7 +110,7 @@ export class MessageCoordinator {
             if (resolvedContent.type === 'reaction') {
                 this.deps.emit('message_reaction', {
                     threadId: result.threadId,
-                    messageId: result.id,
+                    messageId: reactionTargetId(resolvedContent.target),
                     emoji: resolvedContent.emoji,
                     action: resolvedContent.action ?? 'created',
                     success: result.status === 'ok'
@@ -900,6 +900,10 @@ const pickMediaOptions = (
     voiceEffect: options.voiceEffect,
     nativeVoiceEffect: options.nativeVoiceEffect
 })
+
+/** Normalize a reaction target so events report the reacted-to message ID. */
+const reactionTargetId = (target: IGQuote): string =>
+    typeof target === 'object' ? String(target.id) : String(target)
 
 /** Resolve the local effect while rejecting ambiguous local/native combinations. */
 const resolveRecordingEffect = (

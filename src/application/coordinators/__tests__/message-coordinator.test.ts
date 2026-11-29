@@ -278,7 +278,9 @@ describe('MessageCoordinator', () => {
 
         assert.equal(await coordinator.unsend(123, 'm-1'), true)
         assert.equal(calls[1].endpoint, 'direct_v2/threads/123/items/m-1/delete/')
-        assert.ok(events.some((entry) => entry.event === 'message_reaction'))
+        const reaction = events.find((entry) => entry.event === 'message_reaction')
+        assert.ok(reaction)
+        assert.equal((reaction.payload as Record<string, unknown>).messageId, 'm-1')
         assert.ok(events.some((entry) => entry.event === 'revoke_message'))
     })
 
