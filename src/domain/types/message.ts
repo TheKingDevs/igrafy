@@ -3,8 +3,49 @@ import type { Readable } from 'node:stream'
 /** Media union: bytes, stream, or a string. Strings are local paths or URLs. */
 export type IGMediaInput = Uint8Array | ArrayBuffer | Readable | string
 
-/** Local effects applied to voice audio before the upload. */
-export type IGRecordingEffectName = 'chipmunk' | 'deep' | 'robot' | 'underwater' | 'echo'
+/** Effect names shown in the Instagram/Direct voice recorder (subject to regional rollout). */
+export const IG_INSTAGRAM_VOICE_EFFECTS = [
+    'chipmunk',
+    'demon',
+    'alien',
+    'robot',
+    'underwater',
+    'stadium',
+    'wobble',
+    'fishbowl',
+    'goal',
+    'pirate',
+    'autotune',
+    'whisper',
+    'grandpa',
+    'grandma',
+    'princess'
+] as const
+
+export type IGNativeVoiceEffectName = (typeof IG_INSTAGRAM_VOICE_EFFECTS)[number]
+
+/** Local audio effects applied before the upload; UI names are local approximations. */
+export type IGRecordingEffectName = IGNativeVoiceEffectName | 'deep' | 'echo'
+
+/** Context passed to a mapper that knows the private wire field for native effects. */
+export interface IGNativeVoiceEffectContext {
+    readonly effect: IGNativeVoiceEffectName
+    readonly threadId: string
+    readonly attachmentFbid: string
+    readonly uploadId: string
+}
+
+export interface IGNativeVoiceEffectMapper {
+    map(
+        context: IGNativeVoiceEffectContext
+    ): Record<string, unknown> | Promise<Record<string, unknown>>
+}
+
+/** Opt-in native effect mapping; no private field is assumed by the library. */
+export interface IGNativeVoiceEffect {
+    readonly effect: IGNativeVoiceEffectName
+    readonly mapper: IGNativeVoiceEffectMapper
+}
 
 export interface IGRecordingEffectInput {
     readonly data: Uint8Array
@@ -68,6 +109,10 @@ export interface IGSendMessageOptions extends IGMessageContextInfo {
     readonly height?: number
     /** Voice effect applied locally before the attachment upload. */
     readonly recordingEffect?: IGRecordingEffect
+    /** Ergonomic alias for `recordingEffect`. */
+    readonly voiceEffect?: IGRecordingEffect
+    /** Native effect with an injected mapper for the private wire field. */
+    readonly nativeVoiceEffect?: IGNativeVoiceEffect
     readonly ackTimeoutMs?: number
     readonly maxAttempts?: number
     readonly retryDelayMs?: number
@@ -109,6 +154,8 @@ export interface IGSendMediaMessage {
     readonly width?: number
     readonly height?: number
     readonly recordingEffect?: IGRecordingEffect
+    readonly voiceEffect?: IGRecordingEffect
+    readonly nativeVoiceEffect?: IGNativeVoiceEffect
 }
 
 export interface IGSendReactionMessage {

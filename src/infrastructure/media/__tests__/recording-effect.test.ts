@@ -44,6 +44,15 @@ describe('recording effects', () => {
         assert.ok(readWavSamples(output.data).length < samples.length)
     })
 
+    it('accepts the Instagram UI effect names as local presets', async () => {
+        const samples = Array.from({ length: 2000 }, (_, index) => Math.sin(index / 12) * 20000)
+        const output = await applyRecordingEffect('princess', {
+            data: makeWav(samples),
+            mimeType: 'audio/wav'
+        })
+        assert.ok(readWavSamples(output.data).length < samples.length)
+    })
+
     it('changes samples with the robot effect', async () => {
         const samples = Array.from({ length: 1000 }, (_, index) => (index % 3) * 9000 - 9000)
         const output = await applyRecordingEffect('robot', {

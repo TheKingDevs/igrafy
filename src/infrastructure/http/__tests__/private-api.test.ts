@@ -88,6 +88,34 @@ describe('PrivateApi', () => {
         assert.deepEqual(context.lastJson, json)
     })
 
+    it('emits sanitized raw request and response events', async () => {
+        const events: Array<{ event: string; payload: Record<string, unknown> }> = []
+        const fetchImpl: typeof fetch = async () =>
+            new Response('{"status":"ok"}', {
+                status: 201,
+                headers: { 'content-type': 'application/json' }
+            })
+        const context = {
+            ...makeContext(fetchImpl),
+            emit: (event: string, payload: unknown) =>
+                events.push({ event, payload: payload as Record<string, unknown> })
+        }
+        const api = new PrivateApi(context)
+
+        await api.request('direct_v2/inbox/', { cursor: 'secret-value' }, { signed: false })
+
+        const request = events.find((entry) => entry.event === 'raw_request')?.payload
+        const response = events.find((entry) => entry.event === 'raw_response')?.payload
+        assert.ok(request)
+        assert.ok(response)
+        assert.equal(request.url, 'https://i.instagram.com/api/v1/direct_v2/inbox/')
+        assert.equal(request.method, 'POST')
+        assert.equal(request.hasBody, true)
+        assert.equal(response.status, 201)
+        assert.equal(response.ok, true)
+        assert.ok(!JSON.stringify(events).includes('secret-value'))
+    })
+
     it('form-encodes unsigned POST data', async () => {
         let captured: RequestInit | undefined
         const fetchImpl: typeof fetch = async (_input, init) => {

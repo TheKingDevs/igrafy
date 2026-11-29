@@ -184,6 +184,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             token: '',
             logger,
             fetchImpl: options.fetchImpl ?? fetch,
+            emit: (event, payload) => this.safeEmit(event, payload),
             delayRange: normalizeDelayRange(options.delayRange),
             requestTimeout: options.requestTimeout ?? 0,
             retries: options.retries ?? 2,

@@ -3,11 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UnsupportedError } from '../../domain/errors.js'
+import { IG_INSTAGRAM_VOICE_EFFECTS } from '../../domain/types/message.js'
 import type {
     IGRecordingEffectAdapter,
     IGRecordingEffectInput,
     IGRecordingEffectName,
-    IGRecordingEffectOutput
+    IGRecordingEffectOutput,
+    IGNativeVoiceEffectName
 } from '../../domain/types/message.js'
 
 interface PcmAudio {
@@ -115,13 +117,38 @@ const resample = (audio: PcmAudio, factor: number): Int16Array => {
     return result
 }
 
+type BaseEffect = 'chipmunk' | 'deep' | 'robot' | 'underwater' | 'echo'
+
+/** Map Instagram UI effect names to local DSP approximations. */
+const NATIVE_EFFECT_PRESETS: Record<IGNativeVoiceEffectName, BaseEffect> = {
+    chipmunk: 'chipmunk',
+    demon: 'deep',
+    alien: 'robot',
+    robot: 'robot',
+    underwater: 'underwater',
+    stadium: 'echo',
+    wobble: 'echo',
+    fishbowl: 'underwater',
+    goal: 'echo',
+    pirate: 'robot',
+    autotune: 'robot',
+    whisper: 'underwater',
+    grandpa: 'deep',
+    grandma: 'deep',
+    princess: 'chipmunk'
+}
+
+const resolveEffect = (name: IGRecordingEffectName): BaseEffect =>
+    name === 'deep' || name === 'echo' ? name : NATIVE_EFFECT_PRESETS[name]
+
 const applyPcmEffect = (name: IGRecordingEffectName, audio: PcmAudio): Int16Array => {
     const { samples, sampleRate, channels } = audio
-    if (name === 'chipmunk') return resample(audio, 1.45)
-    if (name === 'deep') return resample(audio, 0.78)
+    const base = resolveEffect(name)
+    if (base === 'chipmunk') return resample(audio, 1.45)
+    if (base === 'deep') return resample(audio, 0.78)
 
     const result = new Int16Array(samples.length)
-    if (name === 'robot') {
+    if (base === 'robot') {
         for (let index = 0; index < samples.length; index += 1) {
             const frame = Math.floor(index / channels)
             const carrier = Math.sin((2 * Math.PI * 45 * frame) / sampleRate)
@@ -130,7 +157,7 @@ const applyPcmEffect = (name: IGRecordingEffectName, audio: PcmAudio): Int16Arra
         }
         return result
     }
-    if (name === 'underwater') {
+    if (base === 'underwater') {
         const state = new Float64Array(channels)
         for (let index = 0; index < samples.length; index += 1) {
             const channel = index % channels
@@ -141,7 +168,7 @@ const applyPcmEffect = (name: IGRecordingEffectName, audio: PcmAudio): Int16Arra
         }
         return result
     }
-    if (name === 'echo') {
+    if (base === 'echo') {
         const delay = Math.max(1, Math.floor(sampleRate * 0.18)) * channels
         for (let index = 0; index < samples.length; index += 1) {
             const delayed = index >= delay ? samples[index - delay] * 0.45 : 0
@@ -153,10 +180,8 @@ const applyPcmEffect = (name: IGRecordingEffectName, audio: PcmAudio): Int16Arra
 }
 
 const BUILTIN_EFFECTS: ReadonlyArray<IGRecordingEffectName> = [
-    'chipmunk',
+    ...IG_INSTAGRAM_VOICE_EFFECTS,
     'deep',
-    'robot',
-    'underwater',
     'echo'
 ]
 

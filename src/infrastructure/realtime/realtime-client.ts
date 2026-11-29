@@ -564,7 +564,29 @@ export class IGRealtimeClient extends EventEmitter {
         }
         this.emitBoth('direct', normalized as IGDirectRealtimeEvent)
         const kind = directRealtimeEventKind(normalized)
-        if (kind) this.emitBoth(kind, normalized)
+        if (!kind) return
+        this.emitBoth(kind, normalized)
+        if (kind === 'typing') {
+            const value = JSON.stringify(normalized.value ?? normalized.action ?? '').toLowerCase()
+            const active =
+                !value.includes('"activity_status":"0"') &&
+                !value.includes('false') &&
+                !value.includes('stop')
+            this.emitBoth(active ? 'typing_start' : 'typing_stop', {
+                ...normalized,
+                active
+            })
+        }
+        if (kind === 'seen') this.emitBoth('message_seen', normalized)
+        if (kind === 'reaction') {
+            this.emitBoth('message_reaction', {
+                ...normalized,
+                emoji: String(normalized.emoji ?? ''),
+                action: 'created',
+                success: true
+            })
+        }
+        if (kind === 'thread_update') this.emitBoth('thread_update', normalized)
     }
 
     private async publishDirectCommand(
@@ -589,9 +611,12 @@ export class IGRealtimeClient extends EventEmitter {
     }
 }
 
+export type IGDirectRealtimeEventKind =
+    'typing' | 'presence' | 'seen' | 'reaction' | 'thread_update'
+
 export const directRealtimeEventKind = (
     event: Record<string, unknown>
-): 'typing' | 'presence' | 'seen' | null => {
+): IGDirectRealtimeEventKind | null => {
     const path = String(event.path ?? '').toLowerCase()
     const action = String(event.action ?? '').toLowerCase()
     const valueText = JSON.stringify(event.value ?? '').toLowerCase()
@@ -618,6 +643,8 @@ export const directRealtimeEventKind = (
     ) {
         return 'seen'
     }
+    if (path.includes('reaction') || valueText.includes('reaction')) return 'reaction'
+    if (action === 'thread_update' || path.includes('thread_update')) return 'thread_update'
     return null
 }
 

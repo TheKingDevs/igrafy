@@ -11,6 +11,7 @@ import type {
     IGMediaUploadResult,
     IGMessagePublishResult,
     IGQuote,
+    IGNativeVoiceEffectContext,
     IGRecipient,
     IGRecordingEffect,
     IGStickerUploadResult
@@ -86,7 +87,9 @@ export class MessageCoordinator {
             maxAttempts: options.maxAttempts ?? this.deps.maxAttempts,
             retryDelayMs: options.retryDelayMs ?? this.deps.retryDelayMs
         })
-        const prepared = await this.prepare(to, content, options)
+        const resolvedContent =
+            typeof content === 'string' ? { type: 'text' as const, text: content } : content
+        const prepared = await this.prepare(to, resolvedContent, options)
         const attempts = options.maxAttempts ?? this.deps.maxAttempts ?? 1
         const retryDelayMs = options.retryDelayMs ?? this.deps.retryDelayMs ?? 0
         const ackTimeoutMs = options.ackTimeoutMs ?? this.deps.ackTimeoutMs
@@ -103,7 +106,19 @@ export class MessageCoordinator {
                 })
             }
         })
-        if (!options.quiet) this.deps.emit('message_send', result)
+        if (!options.quiet) {
+            if (resolvedContent.type === 'reaction') {
+                this.deps.emit('message_reaction', {
+                    threadId: result.threadId,
+                    messageId: result.id,
+                    emoji: resolvedContent.emoji,
+                    action: resolvedContent.action ?? 'created',
+                    success: result.status === 'ok'
+                })
+            } else {
+                this.deps.emit('message_send', result)
+            }
+        }
         return result
     }
 
@@ -239,7 +254,15 @@ export class MessageCoordinator {
             { type: 'reaction', emoji, target: String(messageId), action },
             { quiet: true }
         )
-        return result.status === 'ok'
+        const success = result.status === 'ok'
+        this.deps.emit('message_reaction', {
+            threadId: result.threadId ?? String(threadId),
+            messageId: String(messageId),
+            emoji,
+            action,
+            success
+        })
+        return success
     }
 
     public async unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
@@ -248,7 +271,9 @@ export class MessageCoordinator {
             { type: 'revoke', target: String(messageId) },
             { quiet: true }
         )
-        return result.status === 'ok'
+        const success = result.status === 'ok'
+        this.deps.emit('revoke_message', { threadId, messageId, success })
+        return success
     }
 
     public async sendSeen(
@@ -269,6 +294,13 @@ export class MessageCoordinator {
             },
             { signed: false }
         )
+        if (!options.quiet) {
+            this.deps.emit('message_seen', {
+                threadId: String(threadId),
+                messageId: String(messageId),
+                clientContext: token
+            })
+        }
         return true
     }
 
@@ -329,8 +361,21 @@ export class MessageCoordinator {
     ): Promise<IGMediaUploadResult> {
         const media = await resolveMedia(source, this.deps.context.fetchImpl)
         const type = options.type ?? mediaTypeFromMime(media.mimeType)
-        await this.applyEffect(media, type, options.recordingEffect)
+        if (options.nativeVoiceEffect) {
+            throw new TypeError('Native voice effects require a send with a recipient')
+        }
+        await this.applyEffect(
+            media,
+            type,
+            resolveRecordingEffect(options, undefined, options.nativeVoiceEffect)
+        )
         const info = await this.uploadMedia(type, media, options)
+        this.deps.emit('media_upload', {
+            type: info.result.type,
+            attachmentFbid: info.result.attachmentFbid,
+            uploadId: info.result.uploadId,
+            entityName: info.result.entityName
+        })
         return info.result
     }
 
@@ -508,7 +553,19 @@ export class MessageCoordinator {
         if (content.mimetype) media.mimeType = content.mimetype
         if (content.fileName) media.filename = content.fileName
         const kind = mediaTypeFromMime(media.mimeType)
-        await this.applyEffect(media, kind, options.recordingEffect ?? content.recordingEffect)
+        const nativeEffect = options.nativeVoiceEffect ?? content.nativeVoiceEffect
+        if (nativeEffect && kind !== 'audio') {
+            throw new TypeError('Native voice effects are only supported for audio messages')
+        }
+        await this.applyEffect(
+            media,
+            kind,
+            resolveRecordingEffect(
+                options,
+                content.recordingEffect ?? content.voiceEffect,
+                nativeEffect
+            )
+        )
         const upload = await this.uploadMedia(kind, media, options)
         const { attachmentFbid, uploadId, waveform } = upload.result
         const recipientData = { thread_ids: jsonIds([threadId]) }
@@ -590,13 +647,21 @@ export class MessageCoordinator {
             }
         }
 
+        const context: IGNativeVoiceEffectContext = {
+            effect: nativeEffect?.effect ?? 'chipmunk',
+            threadId,
+            attachmentFbid,
+            uploadId
+        }
+        const nativeFields = nativeEffect ? await nativeEffect.mapper.map(context) : {}
         const data = {
             ...this.baseData(recipientData, 'inbox', navChain, clientContext),
             attachment_fbid: attachmentFbid,
             waveform: JSON.stringify(waveform ?? defaultWaveform()),
             waveform_sampling_frequency_hz: '10',
             upload_id: uploadId,
-            offline_threading_id: clientContext
+            offline_threading_id: clientContext,
+            ...nativeFields
         }
         return {
             endpoint: 'direct_v2/threads/broadcast/voice_attachment/',
@@ -821,6 +886,8 @@ const pickMediaOptions = (
     | 'width'
     | 'height'
     | 'recordingEffect'
+    | 'voiceEffect'
+    | 'nativeVoiceEffect'
 > => ({
     caption: options.caption,
     mimetype: options.mimetype,
@@ -829,8 +896,22 @@ const pickMediaOptions = (
     durationMs: options.durationMs,
     width: options.width,
     height: options.height,
-    recordingEffect: options.recordingEffect
+    recordingEffect: options.recordingEffect,
+    voiceEffect: options.voiceEffect,
+    nativeVoiceEffect: options.nativeVoiceEffect
 })
+
+/** Resolve the local effect while rejecting ambiguous local/native combinations. */
+const resolveRecordingEffect = (
+    options: IGSendMessageOptions,
+    fallback?: IGRecordingEffect,
+    nativeEffect?: IGSendMessageOptions['nativeVoiceEffect']
+): IGRecordingEffect | undefined => {
+    if (nativeEffect && (options.recordingEffect || options.voiceEffect || fallback)) {
+        throw new TypeError('Native and local voice effects cannot be combined')
+    }
+    return options.recordingEffect ?? options.voiceEffect ?? fallback
+}
 
 const defaultSendAttribute = (type: string): string => {
     if (type === 'reaction') return 'message_reaction'

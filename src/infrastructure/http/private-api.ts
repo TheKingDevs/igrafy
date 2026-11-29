@@ -52,6 +52,8 @@ export interface RequestContext {
     igWwwClaim?: string
     logger: Logger
     fetchImpl: typeof fetch
+    /** Optional low-level event sink; payloads are sanitized by the emitter. */
+    emit?: (event: string, payload: unknown) => void
     proxyAgent?: unknown
     delayRange?: readonly [number, number]
     requestTimeout: number
@@ -251,6 +253,12 @@ export class PrivateApi {
         const init: RequestInit = { method, headers, body, signal: options.signal }
         if (ctx.proxyAgent)
             (init as RequestInit & { dispatcher?: unknown }).dispatcher = ctx.proxyAgent
+        const bodyBytes =
+            typeof body === 'string'
+                ? body.length
+                : body instanceof Uint8Array
+                  ? body.byteLength
+                  : 0
 
         // Login endpoints have side effects and must not be replayed by the
         // transport retry budget; callers own retry decisions for those flows.
@@ -274,6 +282,16 @@ export class PrivateApi {
             if (ctx.requestTimeout > 0) await sleep(ctx.requestTimeout)
 
             let response: Response
+            const currentAttempt = attempt
+            const startedAt = Date.now()
+            ctx.emit?.('raw_request', {
+                method,
+                url: redactUrl(requestUrl),
+                endpoint,
+                attempt: currentAttempt,
+                hasBody: body !== undefined,
+                bodyBytes
+            })
             try {
                 this.lastRequestAt = Date.now()
                 response = await ctx.fetchImpl(requestUrl, init)
@@ -281,6 +299,15 @@ export class PrivateApi {
                 if (attempt++ < retries) continue
                 throw error
             }
+            ctx.emit?.('raw_response', {
+                method,
+                url: redactUrl(requestUrl),
+                endpoint,
+                status: response.status,
+                ok: response.ok,
+                durationMs: Date.now() - startedAt,
+                attempt: currentAttempt
+            })
 
             ctx.lastResponse = response
             ctx.lastHeaders = response.headers

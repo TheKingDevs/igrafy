@@ -160,6 +160,23 @@ describe('MessageCoordinator', () => {
         assert.equal(data.waveform, '[0.1,0.2]')
     })
 
+    it('emits a sanitized media_upload event for explicit uploads', async () => {
+        const { deps, events } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.upload(Buffer.from([1, 2, 3]), {
+            type: 'audio',
+            mimetype: 'audio/mp4'
+        })
+
+        const upload = events.find((entry) => entry.event === 'media_upload')
+        assert.ok(upload)
+        const payload = upload.payload as Record<string, unknown>
+        assert.equal(payload.type, 'audio')
+        assert.equal(payload.attachmentFbid, 'attachment-1')
+        assert.equal(typeof payload.uploadId, 'string')
+    })
+
     it('applies a recording effect before uploading the voice attachment', async () => {
         const { calls, deps, uploads } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
@@ -186,8 +203,73 @@ describe('MessageCoordinator', () => {
         assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/voice_attachment/')
     })
 
+    it('accepts voiceEffect as an alias for recordingEffect', async () => {
+        const { deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+        const transformed = Buffer.from([5, 6, 7])
+        const adapter = {
+            name: 'alias-effect',
+            apply: async () => ({ data: Uint8Array.from(transformed) })
+        }
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'audio', media: Buffer.from([1, 2, 3]), mimetype: 'audio/mp4' },
+            { voiceEffect: adapter }
+        )
+
+        assert.deepEqual(uploads[0].data, transformed)
+    })
+
+    it('merges native voice effect fields without applying a local effect', async () => {
+        const { calls, deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+        const source = Buffer.from([1, 2, 3, 4])
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'audio', media: source, mimetype: 'audio/mp4' },
+            {
+                nativeVoiceEffect: {
+                    effect: 'robot',
+                    mapper: {
+                        map: async (context) => ({
+                            voice_effect: context.effect,
+                            attachment_fbid_from_mapper: context.attachmentFbid
+                        })
+                    }
+                }
+            }
+        )
+
+        assert.deepEqual(uploads[0].data, source)
+        const data = calls[0].options.data ?? {}
+        assert.equal(data.voice_effect, 'robot')
+        assert.equal(data.attachment_fbid_from_mapper, 'attachment-1')
+    })
+
+    it('rejects conflicting local and native voice effects', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.send(
+                { threadId: 123 },
+                { type: 'audio', media: Buffer.from([1, 2, 3]), mimetype: 'audio/mp4' },
+                {
+                    recordingEffect: 'chipmunk',
+                    nativeVoiceEffect: {
+                        effect: 'robot',
+                        mapper: { map: () => ({}) }
+                    }
+                }
+            ),
+            /cannot be combined/
+        )
+    })
+
     it('sends reactions and revokes through their dedicated endpoints', async () => {
-        const { calls, deps } = makeDependencies()
+        const { calls, deps, events } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
 
         await coordinator.sendReaction({ threadId: 123 }, 'm-1', '❤')
@@ -196,6 +278,8 @@ describe('MessageCoordinator', () => {
 
         assert.equal(await coordinator.unsend(123, 'm-1'), true)
         assert.equal(calls[1].endpoint, 'direct_v2/threads/123/items/m-1/delete/')
+        assert.ok(events.some((entry) => entry.event === 'message_reaction'))
+        assert.ok(events.some((entry) => entry.event === 'revoke_message'))
     })
 
     it('uploads an image and sends it as a cutout sticker', async () => {
