@@ -16,9 +16,9 @@ const makeIgClient = (): IGClient =>
 
 const failingTool: McpTool = {
     definition: {
-        name: 'igrafy_falha',
-        title: 'Falha controlada',
-        description: 'Lança um erro com identificador longo para validar redação.',
+        name: 'igrafy_failure',
+        title: 'Controlled failure',
+        description: 'Throws an error with a long identifier to validate wording.',
         inputSchema: { type: 'object', properties: {}, required: [] }
     },
     execute: async () => {
@@ -148,7 +148,7 @@ describe('IgrafyMcpServer', () => {
         ])
         try {
             await client.connect()
-            const result = await client.callTool('igrafy_falha')
+            const result = await client.callTool('igrafy_failure')
             const parsed = contentText(result)
             assert.equal(parsed.isError, true)
             assert.ok(parsed.text.includes('[redacted]'))
