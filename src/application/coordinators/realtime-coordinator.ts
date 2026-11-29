@@ -1,9 +1,9 @@
 import type { Logger } from '../ports/logger.js'
 import type { IGRealtimeSession } from '../ports/realtime.js'
 import type { IGClientEventMap } from '../../domain/types/events.js'
+import type { FbnsDeviceAuth } from '../../infrastructure/realtime/index.js'
 import {
     FbnsClient,
-    FbnsDeviceAuth,
     FBNSTopics,
     IGRealtimeClient,
     type MqttTransport

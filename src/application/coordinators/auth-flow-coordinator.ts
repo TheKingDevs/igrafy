@@ -7,7 +7,7 @@ import {
     sign
 } from 'node:crypto'
 import type { Logger } from '../ports/logger.js'
-import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
+import type { PrivateApiPort } from '../ports/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
 import type { RequestContext } from '../../infrastructure/http/private-api.js'
 import {
@@ -522,7 +522,7 @@ export class AuthFlowCoordinator {
                     cloud_trust_token: null,
                     event_flow: 'login_manual',
                     password_contains_non_ascii: String(
-                        !/^[\x00-\x7F]*$/.test(password)
+                        !Array.from(password).every((char) => char.charCodeAt(0) <= 127)
                     ).toLowerCase(),
                     client_known_key_hash: '',
                     sso_accounts_auth_data: [],

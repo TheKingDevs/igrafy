@@ -177,7 +177,7 @@ describe('MiscExtrasCoordinator collections', () => {
     })
 
     it('uses liked and saved feed endpoints and honors a zero amount', async () => {
-        const { coordinator, calls } = makeHarness((endpoint) => ({
+        const { coordinator, calls } = makeHarness((_endpoint) => ({
             status: 'ok',
             items: [{ pk: 9 }]
         }))

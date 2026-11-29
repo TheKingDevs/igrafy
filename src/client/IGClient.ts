@@ -67,7 +67,6 @@ import {
     buildAuthorizationHeader,
     generateAndroidDeviceId,
     generateUuid,
-    mutationToken,
     normalizeDelayRange
 } from '../shared/utils.js'
 import {

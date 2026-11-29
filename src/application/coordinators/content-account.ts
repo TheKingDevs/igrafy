@@ -3,7 +3,6 @@ import { basename } from 'node:path'
 import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import {
-    boolFromStatus,
     get,
     getSessionIds,
     ok,

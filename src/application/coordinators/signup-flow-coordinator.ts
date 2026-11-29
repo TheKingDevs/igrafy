@@ -54,7 +54,6 @@ const CAA_DOMAIN = 'b.i.instagram.com'
 const CAA_GRAPHQL_DOC_ID = '356548512614739681018024088968'
 const CAA_CONTACTPOINT_DOC_ID = '253360298312778871684788706414'
 const GRAPHQL_WWW_ENDPOINT = '/graphql_www'
-const GRAPHQL_WWW_URL = `https://${CAA_DOMAIN}/graphql_www`
 const CONTACT_POINT_APPS: ReadonlySet<string> = new Set([
     'com.bloks.www.bloks.caa.reg.contactpoint_phone',
     'com.bloks.www.bloks.caa.reg.contactpoint_email',
@@ -177,7 +176,7 @@ export class SignupFlowCoordinator {
 
     /** Ask Instagram whether the given date of birth is eligible to register. */
     public checkAgeEligibility(day: number, month: number, year: number): Promise<JsonRecord> {
-        const { api, session } = this.deps
+        const { api } = this.deps
         return post(
             api,
             'consent/check_age_eligibility/',
@@ -334,7 +333,7 @@ export class SignupFlowCoordinator {
     /** Scrape the fb_dtsg token from the Instagram homepage's __eqmc payload. */
     public async fetchFbDtsg(): Promise<string> {
         const fetchImpl = this.deps.context.fetchImpl
-        let html = ''
+        let html: string
         if (typeof fetchImpl === 'function') {
             const response = await fetchImpl(WWW_HOME_URL, {
                 method: 'GET',

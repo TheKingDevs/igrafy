@@ -26,10 +26,10 @@ import {
     resolveMedia,
     type ResolvedMedia
 } from '../../infrastructure/media/media.js'
-import { RuploadClient } from '../../infrastructure/media/rupload-client.js'
-import {
+import type { RuploadClient } from '../../infrastructure/media/rupload-client.js'
+import type {
     CutoutStickerClient,
-    type CutoutStickerOptions
+    CutoutStickerOptions
 } from '../../infrastructure/media/cutout-sticker-client.js'
 
 export interface MessageCoordinatorDependencies {
@@ -669,7 +669,6 @@ export class MessageCoordinator {
         to: IGRecipient,
         requireThread: boolean
     ): Promise<RecipientData> {
-        const { session } = this.deps
         let data: Record<string, unknown> = {}
         let threadId: string | null = null
         let userIds: string[] = []
