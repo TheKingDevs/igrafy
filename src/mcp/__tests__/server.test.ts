@@ -64,7 +64,7 @@ describe('IgrafyMcpServer', () => {
             assert.ok(info.serverInfo && typeof info.serverInfo === 'object')
             assert.equal(server.isInitialized, true)
 
-            const result = await client.callTool('igrafy_estado')
+            const result = await client.callTool('igrafy_status')
             const parsed = contentText(result)
             assert.equal(parsed.isError, false)
             const state = JSON.parse(parsed.text) as Record<string, unknown>
@@ -85,19 +85,19 @@ describe('IgrafyMcpServer', () => {
             assert.ok(Array.isArray(tools.tools))
             const names = (tools.tools as Array<{ name: string }>).map((tool) => tool.name)
             assert.deepEqual(names, [
-                'igrafy_enviar_texto',
-                'igrafy_listar_threads',
-                'igrafy_perfil',
-                'igrafy_estado',
-                'igrafy_entrar_com_sessao'
+                'igrafy_send_text',
+                'igrafy_list_threads',
+                'igrafy_profile',
+                'igrafy_status',
+                'igrafy_import_session'
             ])
 
             const resources = await client.listResources()
             assert.ok(Array.isArray(resources.resources))
             const resource = (resources.resources as Array<{ uri: string }>)[0]
-            assert.equal(resource?.uri, 'igrafy://cliente/estado')
+            assert.equal(resource?.uri, 'igrafy://client/status')
 
-            const read = await client.readResource('igrafy://cliente/estado')
+            const read = await client.readResource('igrafy://client/status')
             assert.ok(Array.isArray(read.contents))
             const contents = read.contents as Array<{ text: string; mimeType: string }>
             assert.equal(contents[0]?.mimeType, 'application/json')
@@ -108,7 +108,7 @@ describe('IgrafyMcpServer', () => {
 
             const prompts = await client.listPrompts()
             assert.ok(Array.isArray(prompts.prompts))
-            const rendered = await client.getPrompt('igrafy_enviar_mensagem', {
+            const rendered = await client.getPrompt('igrafy_compose_message', {
                 threadId: '123',
                 text: 'ola'
             })
@@ -125,7 +125,7 @@ describe('IgrafyMcpServer', () => {
         try {
             await client.connect()
             await assert.rejects(
-                () => client.callTool('igrafy_enviar_texto', {}),
+                () => client.callTool('igrafy_send_text', {}),
                 /MCP -32602: Missing required argument: text/
             )
 

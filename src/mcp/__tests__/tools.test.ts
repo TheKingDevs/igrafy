@@ -15,7 +15,7 @@ describe('MCP tools', () => {
             })
         } as unknown as IGClient
         const tool = createIgrafyMcpTools(client).find(
-            (item) => item.definition.name === 'igrafy_entrar_com_sessao'
+            (item) => item.definition.name === 'igrafy_import_session'
         )
         assert.ok(tool)
         const result = (await tool.execute({ sessionId })) as Record<string, unknown>

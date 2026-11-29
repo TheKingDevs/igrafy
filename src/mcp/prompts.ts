@@ -7,16 +7,15 @@ const textFrom = (args: Record<string, unknown>, key: string): string => {
 
 /** Build user-controlled prompt templates for common Direct workflows. */
 export const createIgrafyMcpPrompts = (): readonly McpPrompt[] => [
-    /** Prepara um envio de mensagem exigindo confirmação humana explícita. */
+    /** Prepare a message send that requires explicit human confirmation. */
     {
         definition: {
-            name: 'igrafy_enviar_mensagem',
-            title: 'Enviar mensagem com confirmação',
-            description:
-                'Prepara uma mensagem e pede confirmação antes de usar a ferramenta de envio.',
+            name: 'igrafy_compose_message',
+            title: 'Compose message with confirmation',
+            description: 'Prepare a message and ask for confirmation before using the send tool.',
             arguments: [
-                { name: 'threadId', description: 'ID da thread de destino.', required: true },
-                { name: 'text', description: 'Texto da mensagem.', required: true }
+                { name: 'threadId', description: 'Destination thread ID.', required: true },
+                { name: 'text', description: 'Message text.', required: true }
             ]
         },
         render: async (args) => {
@@ -28,24 +27,24 @@ export const createIgrafyMcpPrompts = (): readonly McpPrompt[] => [
                     content: {
                         type: 'text',
                         text:
-                            `Confirme com o usuário antes de enviar esta mensagem.\n` +
-                            `Thread: ${threadId}\nTexto: ${text}\n` +
-                            'Se aprovado, chame igrafy_enviar_texto com os mesmos dados.'
+                            `Confirm with the user before sending this message.\n` +
+                            `Thread: ${threadId}\nText: ${text}\n` +
+                            'If approved, call igrafy_send_text with the same data.'
                     }
                 }
             ]
         }
     },
-    /** Orienta a listagem e o resumo de conversas recentes sem expor credenciais. */
+    /** Guide listing and summarizing recent conversations without exposing credentials. */
     {
         definition: {
-            name: 'igrafy_resumir_threads',
-            title: 'Resumir conversas recentes',
-            description: 'Solicita um resumo das conversas recentes após listar as threads.',
+            name: 'igrafy_summarize_threads',
+            title: 'Summarize recent threads',
+            description: 'Summarize recent conversations after listing the threads.',
             arguments: [
                 {
                     name: 'limit',
-                    description: 'Quantidade de threads a consultar.',
+                    description: 'Number of threads to inspect.',
                     required: false
                 }
             ]
@@ -58,8 +57,8 @@ export const createIgrafyMcpPrompts = (): readonly McpPrompt[] => [
                     content: {
                         type: 'text',
                         text:
-                            `Chame igrafy_listar_threads com limit=${limit} e resuma ` +
-                            'os assuntos, participantes e pendências sem expor tokens.'
+                            `Call igrafy_list_threads with limit=${limit} and summarize ` +
+                            'topics, participants and pending items without exposing tokens.'
                     }
                 }
             ]

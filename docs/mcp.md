@@ -24,21 +24,21 @@ A stdout é reservada exclusivamente para frames JSON-RPC. Diagnósticos devem i
 
 | Nome | Entrada | Ação |
 |---|---|---|
-| `igrafy_enviar_texto` | `threadId` ou `userId`, `text`, `clientContext?` | Envia texto via `client.sendText()` |
-| `igrafy_listar_threads` | `limit?` | Lista threads recentes |
-| `igrafy_perfil` | `username?` | Consulta perfil ou conta autenticada |
-| `igrafy_estado` | — | Estado público: `state`, `userId`, `locale`, `appVersion` |
-| `igrafy_entrar_com_sessao` | `sessionId` | Restaura sessão informada pelo chamador |
+| `igrafy_send_text` | `threadId` ou `userId`, `text`, `clientContext?` | Envia texto via `client.sendText()` |
+| `igrafy_list_threads` | `limit?` | Lista threads recentes |
+| `igrafy_profile` | `username?` | Consulta perfil ou conta autenticada |
+| `igrafy_status` | — | Estado público: `state`, `userId`, `locale`, `appVersion` |
+| `igrafy_import_session` | `sessionId` | Restaura sessão informada pelo chamador |
 
-`igrafy_estado` e o recurso abaixo **nunca** devolvem cookies, `sessionid`, tokens ou corpos de resposta.
+`igrafy_status` e o recurso abaixo **nunca** devolvem cookies, `sessionid`, tokens ou corpos de resposta.
 
 ## Recurso e prompts
 
 | Tipo | Nome / URI | Descrição |
 |---|---|---|
-| Resource | `igrafy://cliente/estado` | Estado público em JSON |
-| Prompt | `igrafy_enviar_mensagem` | Prepara envio e pede confirmação humana |
-| Prompt | `igrafy_resumir_threads` | Resumo das conversas recentes |
+| Resource | `igrafy://client/status` | Estado público em JSON |
+| Prompt | `igrafy_compose_message` | Prepara envio e pede confirmação humana |
+| Prompt | `igrafy_summarize_threads` | Resumo das conversas recentes |
 
 ## Cliente em memória
 
@@ -51,11 +51,11 @@ const client = new IgrafyMcpClient(clientTransport)
 
 await client.connect()
 console.log(await client.listTools())
-await client.callTool('igrafy_estado', {})
+await client.callTool('igrafy_status', {})
 console.log(await client.listResources())
-console.log(await client.readResource('igrafy://cliente/estado'))
+console.log(await client.readResource('igrafy://client/status'))
 console.log(await client.listPrompts())
-console.log(await client.getPrompt('igrafy_enviar_mensagem', {
+console.log(await client.getPrompt('igrafy_compose_message', {
     threadId: '123',
     text: 'Olá'
 }))
@@ -89,7 +89,7 @@ import {
 } from 'igrafy'
 
 const tools = createIgrafyMcpTools(igrafyClient).filter(
-    (tool) => tool.definition.name !== 'igrafy_entrar_com_sessao'
+    (tool) => tool.definition.name !== 'igrafy_import_session'
 )
 const server = new IgrafyMcpServer(igrafyClient, transport, {
     tools,
@@ -100,7 +100,7 @@ const server = new IgrafyMcpServer(igrafyClient, transport, {
 validateMcpArguments(tools[0].definition, { text: sanitizeMcpText('Olá') })
 ```
 
-Remover `igrafy_entrar_com_sessao` é recomendado quando o agente não deve fornecer credenciais.
+Remover `igrafy_import_session` é recomendado quando o agente não deve fornecer credenciais.
 
 ## Erros
 

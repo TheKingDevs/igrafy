@@ -26,21 +26,21 @@ const recipientFrom = (args: McpJsonObject): IGRecipient => {
 
 /** Build MCP tools that delegate every operation to the typed IGClient API. */
 export const createIgrafyMcpTools = (client: IGClient): readonly McpTool[] => [
-    /** Envia texto para uma thread ou usuário, com chave de idempotência opcional. */
+    /** Send a Direct text message with an optional idempotency key. */
     {
         definition: {
-            name: 'igrafy_enviar_texto',
-            title: 'Enviar texto no Direct',
-            description: 'Envia uma mensagem de texto para uma thread ou usuário.',
+            name: 'igrafy_send_text',
+            title: 'Send Direct text',
+            description: 'Send a text message to a Direct thread or user.',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    threadId: { type: 'string', description: 'ID da thread de destino.' },
-                    userId: { type: 'string', description: 'ID do usuário de destino.' },
-                    text: { type: 'string', description: 'Texto da mensagem.' },
+                    threadId: { type: 'string', description: 'Destination thread ID.' },
+                    userId: { type: 'string', description: 'Destination user ID.' },
+                    text: { type: 'string', description: 'Message text.' },
                     clientContext: {
                         type: 'string',
-                        description: 'Chave de idempotência opcional.'
+                        description: 'Optional idempotency key.'
                     }
                 },
                 required: ['text']
@@ -54,32 +54,35 @@ export const createIgrafyMcpTools = (client: IGClient): readonly McpTool[] => [
             return client.sendText(recipientFrom(args), text, options)
         }
     },
-    /** Lista as conversas recentes do Direct com limite configurável. */
+    /** List recent Direct threads with a configurable limit. */
     {
         definition: {
-            name: 'igrafy_listar_threads',
-            title: 'Listar threads',
-            description: 'Lista as conversas mais recentes do Direct.',
+            name: 'igrafy_list_threads',
+            title: 'List Direct threads',
+            description: 'List the most recent Direct conversations.',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    limit: { type: 'integer', description: 'Quantidade máxima (padrão 20).' }
+                    limit: {
+                        type: 'integer',
+                        description: 'Maximum number of threads (default 20).'
+                    }
                 },
                 required: []
             }
         },
         execute: async (args) => client.threads.threads(numberValue(args, 'limit') ?? 20)
     },
-    /** Consulta um perfil por username ou retorna os dados da conta autenticada. */
+    /** Look up a profile by username or return the authenticated account. */
     {
         definition: {
-            name: 'igrafy_perfil',
-            title: 'Consultar perfil',
-            description: 'Consulta um perfil por username ou a conta autenticada.',
+            name: 'igrafy_profile',
+            title: 'Get profile',
+            description: 'Look up a profile by username or return the authenticated account.',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    username: { type: 'string', description: 'Username opcional.' }
+                    username: { type: 'string', description: 'Optional username.' }
                 },
                 required: []
             }
@@ -89,12 +92,12 @@ export const createIgrafyMcpTools = (client: IGClient): readonly McpTool[] => [
             return username ? client.users.infoByUsername(username) : client.account.info()
         }
     },
-    /** Expõe apenas estado público do cliente, sem cookies, tokens ou sessionid. */
+    /** Expose only public client state, without cookies, tokens or session IDs. */
     {
         definition: {
-            name: 'igrafy_estado',
-            title: 'Estado do cliente',
-            description: 'Retorna estado público do cliente sem cookies, tokens ou sessionid.',
+            name: 'igrafy_status',
+            title: 'Client status',
+            description: 'Return public client state without cookies, tokens or session IDs.',
             inputSchema: { type: 'object', properties: {}, required: [] }
         },
         execute: async () => ({
@@ -104,16 +107,16 @@ export const createIgrafyMcpTools = (client: IGClient): readonly McpTool[] => [
             appVersion: client.appVersion
         })
     },
-    /** Restaura a autenticação a partir de um sessionid fornecido pelo chamador. */
+    /** Restore authentication from a session ID supplied by the caller. */
     {
         definition: {
-            name: 'igrafy_entrar_com_sessao',
-            title: 'Restaurar sessão',
-            description: 'Autentica o cliente a partir de um sessionid informado pelo chamador.',
+            name: 'igrafy_import_session',
+            title: 'Import session',
+            description: 'Authenticate the client from a session ID supplied by the caller.',
             inputSchema: {
                 type: 'object',
                 properties: {
-                    sessionId: { type: 'string', description: 'Sessionid da conta própria.' }
+                    sessionId: { type: 'string', description: 'Session ID of your own account.' }
                 },
                 required: ['sessionId']
             }

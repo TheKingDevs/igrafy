@@ -16,7 +16,7 @@ Use a biblioteca apenas com contas próprias ou explicitamente autorizadas. Resp
 
 O logger (`ConsoleLogger`, `createNoopLogger`) recebe apenas metadados: método HTTP, endpoint, status e duração. Nunca cookies, `authorization`, `IG_TEST_PASS`, `#PWD_...`, `aac`, respostas de attestation ou corpos de mensagens.
 
-No MCP, `igrafy_estado` e `igrafy://cliente/estado` expõem somente `state`, `userId`, `locale` e `appVersion`. Ferramentas com falha retornam texto sanitizado por `sanitizeMcpText`. Em stdio, a stdout é reservada para JSON-RPC; use stderr para diagnósticos.
+No MCP, `igrafy_status` e `igrafy://client/status` expõem somente `state`, `userId`, `locale` e `appVersion`. Ferramentas com falha retornam texto sanitizado por `sanitizeMcpText`. Em stdio, a stdout é reservada para JSON-RPC; use stderr para diagnósticos.
 
 ## Transportes e proxy
 
@@ -37,7 +37,7 @@ No MCP, `igrafy_estado` e `igrafy://cliente/estado` expõem somente `state`, `us
 - `createHttpMcpTransport()` e `createSseMcpTransport()` exigem HTTPS e permitem `localhost` somente com `allowPrivateHosts: true`; linhas e eventos têm limite de tamanho.
 - `resolveMedia()` impõe limite de bytes, valida `content-type` e segue no máximo três redirecionamentos, validando cada destino. Helpers `...FromURL` não aceitam caminhos locais; use `...FromFile` para arquivos.
 - `safeMerge()` e `sanitizeRecord()` descartam `__proto__`, `prototype` e `constructor` em objetos vindos de rede ou de configuração.
-- `igrafy_entrar_com_sessao` devolve apenas `ok`, `userId` e `username`; o `sessionid` nunca volta no resultado do MCP.
+- `igrafy_import_session` devolve apenas `ok`, `userId` e `username`; o `sessionid` nunca volta no resultado do MCP.
 - `parseMcpMessage` valida frames antes de despachá-los.
 - `validateSendOptions` rejeita combinações inválidas de destinatário/conteúdo.
 - Extractors normalizam dados vindos da API e não confiam em formato de `payload`.

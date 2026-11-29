@@ -3,12 +3,12 @@ import type { McpResource } from './types.js'
 
 /** Build MCP resources exposing only non-sensitive client state. */
 export const createIgrafyMcpResources = (client: IGClient): readonly McpResource[] => [
-    /** Recurso somente leitura com estado não sensível do cliente. */
+    /** Read-only resource with non-sensitive client state. */
     {
         definition: {
-            uri: 'igrafy://cliente/estado',
-            name: 'Estado do cliente igrafy',
-            description: 'Estado público, locale e versão do app, sem cookies ou tokens.',
+            uri: 'igrafy://client/status',
+            name: 'igrafy client status',
+            description: 'Public state, locale and app version, without cookies or tokens.',
             mimeType: 'application/json'
         },
         read: async () =>

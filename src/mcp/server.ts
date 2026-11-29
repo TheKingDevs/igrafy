@@ -109,7 +109,7 @@ export class IgrafyMcpServer {
                     },
                     serverInfo: { name: 'igrafy', version: '0.1.0', title: 'igrafy MCP' },
                     instructions:
-                        'Use igrafy_estado antes de agir. Peça confirmação antes de enviar mensagens, restaurar sessões ou expor dados da conta.'
+                        'Use igrafy_status before acting. Ask for confirmation before sending messages, importing sessions or exposing account data.'
                 }
             }
             case 'ping':

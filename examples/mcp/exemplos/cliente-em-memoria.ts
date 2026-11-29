@@ -18,7 +18,7 @@ async function main(): Promise<void> {
         await client.connect()
         await client.listTools()
 
-        const result = await client.callTool('igrafy_estado')
+        const result = await client.callTool('igrafy_status')
         console.log('estado MCP', result)
     } finally {
         client.close()

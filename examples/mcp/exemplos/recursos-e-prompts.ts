@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     const prompts = await client.listPrompts()
     console.log('Recursos:', resources.length, 'prompts:', prompts.length)
 
-    const state = await client.readResource('igrafy://cliente/estado')
+    const state = await client.readResource('igrafy://client/status')
     console.log('Estado público:', state)
 
     await client.close()

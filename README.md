@@ -368,12 +368,12 @@ const client = new IgrafyMcpClient(transports.client)
 
 await client.connect()
 await client.listTools()
-await client.callTool('igrafy_estado', {})
+await client.callTool('igrafy_status', {})
 ```
 
-Ferramentas padrão: `igrafy_enviar_texto`, `igrafy_listar_threads`, `igrafy_perfil`, `igrafy_estado` e `igrafy_entrar_com_sessao`. O recurso `igrafy://cliente/estado` e os prompts `igrafy_enviar_mensagem` e `igrafy_resumir_threads` não expõem cookies, tokens ou `sessionid`. Erros de execução voltam como conteúdo MCP com `isError: true` e mensagens sanitizadas; o transporte nunca imprime credenciais.
+Ferramentas padrão: `igrafy_send_text`, `igrafy_list_threads`, `igrafy_profile`, `igrafy_status` e `igrafy_import_session`. O recurso `igrafy://client/status` e os prompts `igrafy_compose_message` e `igrafy_summarize_threads` não expõem cookies, tokens ou `sessionid`. Erros de execução voltam como conteúdo MCP com `isError: true` e mensagens sanitizadas; o transporte nunca imprime credenciais.
 
-Para servir via stdio, use `createStdioMcpTransport()`. O entrypoint `dist/mcp/stdio-server.js` já inicia um servidor anônimo e aceita `igrafy_entrar_com_sessao`; com `IG_SESSION_PATH` ele reusa uma sessão JSON. O exemplo `examples/mcp/exemplos/servidor-stdio.ts` mostra a variante autenticada por `IG_SESSION_ID`. Todo registro é opcional: `new IgrafyMcpServer(cliente, transporte, { tools, resources, prompts })` aceita registries próprios.
+Para servir via stdio, use `createStdioMcpTransport()`. O entrypoint `dist/mcp/stdio-server.js` já inicia um servidor anônimo e aceita `igrafy_import_session`; com `IG_SESSION_PATH` ele reusa uma sessão JSON. O exemplo `examples/mcp/exemplos/servidor-stdio.ts` mostra a variante autenticada por `IG_SESSION_ID`. Todo registro é opcional: `new IgrafyMcpServer(cliente, transporte, { tools, resources, prompts })` aceita registries próprios.
 
 ## Arquitetura
 
