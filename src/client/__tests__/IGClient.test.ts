@@ -55,7 +55,9 @@ describe('IGClient', () => {
         assert.equal(result.id, 'msg-2')
         assert.equal(result.clientContext, 'ctx-2')
         assert.ok(urls.some((url) => url.includes('direct_v2/threads/broadcast/text/')))
-        assert.ok(bodies.some((body) => body.includes('"client_context":"ctx-2"')))
+        assert.ok(
+            bodies.some((body) => new URLSearchParams(body).get('client_context') === 'ctx-2')
+        )
     })
 
     it('exports and imports settings and applies runtime setters', async () => {
@@ -105,6 +107,19 @@ describe('IGClient', () => {
             client.authExtra.generateTotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59),
             '287082'
         )
+    })
+
+    it('normalizes quoted RUR values on import', async () => {
+        const client = new IGClient(
+            {
+                sessionStore: new MemorySessionStore(),
+                fetchImpl: async () => new Response('{}'),
+                realtime: { autoConnect: false }
+            },
+            createNoopLogger()
+        )
+        await client.importSettings({ igURur: '"MAZ,123,456:abc"' })
+        assert.equal(client.exportSettings().igURur, 'MAZ,123,456:abc')
     })
 
     it('rejects invalid imported settings', async () => {

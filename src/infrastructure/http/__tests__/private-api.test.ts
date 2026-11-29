@@ -88,6 +88,25 @@ describe('PrivateApi', () => {
         assert.deepEqual(context.lastJson, json)
     })
 
+    it('form-encodes unsigned POST data', async () => {
+        let captured: RequestInit | undefined
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            captured = init
+            return new Response('{"status":"ok"}', {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi(makeContext(fetchImpl))
+
+        await api.request('direct_v2/threads/broadcast/text/', { text: 'oi' }, { signed: false })
+
+        const headers = new Headers(captured?.headers)
+        assert.match(headers.get('Content-Type') ?? '', /^application\/x-www-form-urlencoded/)
+        const form = new URLSearchParams(String(captured?.body))
+        assert.equal(form.get('text'), 'oi')
+    })
+
     it('supports options-only calls and transparent GET requests', async () => {
         const urls: string[] = []
         const fetchImpl: typeof fetch = async (input) => {
@@ -150,6 +169,6 @@ describe('PrivateApi', () => {
         await api.request('accounts/logout/', { _uuid: 'uuid-1' }, { signed: false })
 
         assert.equal(captured?.method, 'POST')
-        assert.equal(captured?.body, JSON.stringify({ _uuid: 'uuid-1' }))
+        assert.equal(new URLSearchParams(String(captured?.body)).get('_uuid'), 'uuid-1')
     })
 })

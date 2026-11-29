@@ -717,7 +717,7 @@ export class MessageCoordinator {
         }
 
         if (threadId) data = { thread_ids: jsonIds([threadId]) }
-        else if (userIds.length) data = { recipient_users: JSON.stringify([numericIds(userIds)]) }
+        else if (userIds.length) data = { recipient_users: `[${jsonIds(userIds)}]` }
 
         if (requireThread && !threadId && userIds.length) {
             const resolved = await this.deps.resolveThreadId(userIds)
@@ -842,11 +842,12 @@ const defaultSendAttribute = (type: string): string => {
 const generateUuidLike = (): string =>
     `${randomBytes(4).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(2).toString('hex')}-${randomBytes(6).toString('hex')}`
 
+/** Emit numeric IDs as raw JSON numbers without losing precision for large thread IDs. */
 const jsonIds = (ids: ReadonlyArray<string | number>): string =>
-    JSON.stringify(numericIds(ids.map(String)))
+    `[${ids.map((id) => jsonId(String(id))).join(',')}]`
 
-const numericIds = (ids: ReadonlyArray<string>): Array<string | number> =>
-    ids.map((id) => (/^\d+$/.test(id) ? Number(id) : id))
+const jsonId = (value: string): string =>
+    /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : JSON.stringify(value)
 
 const numericId = (value: string): string | number => (/^\d+$/.test(value) ? Number(value) : value)
 

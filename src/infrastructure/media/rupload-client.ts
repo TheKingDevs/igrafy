@@ -26,7 +26,7 @@ export class RuploadClient {
     ): Promise<string> {
         const url = `https://rupload.facebook.com/${KIND_PATH[kind]}/${entityName}`
         const mimeType = options.mimeType ?? defaultMimeType(kind)
-        const baseHeaders = this.headers(mimeType, kind === 'image' ? 'FILE_ATTACHMENT' : undefined)
+        const baseHeaders = this.headers(mimeType, 'FILE_ATTACHMENT')
 
         let offset = 0
         if (kind !== 'image') {
@@ -34,14 +34,13 @@ export class RuploadClient {
                 ...baseHeaders,
                 ...(kind === 'video'
                     ? {
-                          video_type: 'FILE_ATTACHMENT',
                           'segment-start-offset': '0',
                           'segment-type': '3',
                           ephemeral_media_view_mode: '2',
                           ig_raven_metadata: '{}',
                           x_fb_video_waterfall_id: `${Date.now()}_rupload`
                       }
-                    : { audio_type: 'FILE_ATTACHMENT' })
+                    : {})
             }
             const probe = await this.context.fetchImpl(url, {
                 method: 'GET',

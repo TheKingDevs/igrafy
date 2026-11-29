@@ -242,7 +242,7 @@ export class PrivateApi {
         if (method === 'POST' && options.data && body === undefined) {
             headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
             const raw = JSON.stringify(options.data)
-            body = options.signed === false ? raw : signedBody(raw)
+            body = options.signed === false ? formBody(options.data) : signedBody(raw)
             if (options.signed !== false && options.extraSig?.length) {
                 body += `&${options.extraSig.join('&')}`
             }
@@ -361,4 +361,14 @@ export class PrivateApi {
     public static jsonIds(ids: string | number | bigint | Array<string | number | bigint>): string {
         return JSON.stringify(idList(ids))
     }
+}
+
+/** Form-encode unsigned private API data, matching Instagram's mobile clients. */
+const formBody = (data: Record<string, unknown>): string => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(data)) {
+        if (value === undefined || value === null) continue
+        params.set(key, typeof value === 'string' ? value : JSON.stringify(value))
+    }
+    return params.toString()
 }

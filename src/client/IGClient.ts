@@ -451,7 +451,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             session.authorizationData = asRecord(data.authorizationData)
         }
         if (typeof data.mid === 'string') session.mid = data.mid
-        if (typeof data.igURur === 'string') session.igURur = data.igURur
+        if (typeof data.igURur === 'string') session.igURur = unquoteRur(data.igURur)
         if (typeof data.igWwwClaim === 'string') session.igWwwClaim = data.igWwwClaim
         if (typeof data.country === 'string') {
             this.env.country = data.country
@@ -929,4 +929,12 @@ const stringRecord = (value: unknown): Record<string, string> => {
         if (typeof item === 'string') result[key] = item
     }
     return result
+}
+
+/** Keep the RUR value bare so header builders add exactly one pair of quotes. */
+const unquoteRur = (value: string): string => {
+    const trimmed = value.trim()
+    return trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')
+        ? trimmed.slice(1, -1)
+        : trimmed
 }
