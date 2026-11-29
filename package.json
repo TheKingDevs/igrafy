@@ -1,170 +1,182 @@
 {
-  "name": "igrafy",
-  "version": "0.1.0",
-  "description": "Modern TypeScript library for Instagram communication with integrated realtime",
-  "author": "Alisson .F <MRX>",
-  "organization": "TheKingDevs",
-  "license": "MIT",
-  "engines": {
-    "node": ">=20.9.0"
-  },
-  "packageManager": "npm@10.0.0",
-  "type": "commonjs",
-  "main": "dist/index.js",
-  "module": "dist/esm/index.js",
-  "types": "dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "require": "./dist/index.js",
-      "import": "./dist/esm/index.js",
-      "default": "./dist/index.js"
+    "name": "igrafy",
+    "version": "0.1.0",
+    "description": "Modern TypeScript library for Instagram communication with integrated realtime",
+    "author": "Alisson .F <MRX>",
+    "organization": "TheKingDevs",
+    "license": "MIT",
+    "engines": {
+        "node": ">=20.9.0"
     },
-    "./client": {
-      "types": "./dist/client/index.d.ts",
-      "require": "./dist/client/index.js",
-      "import": "./dist/esm/client/index.js"
+    "packageManager": "npm@10.0.0",
+    "type": "commonjs",
+    "main": "dist/index.js",
+    "module": "dist/esm/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "require": "./dist/index.js",
+            "import": "./dist/esm/index.js",
+            "default": "./dist/index.js"
+        },
+        "./client": {
+            "types": "./dist/client/index.d.ts",
+            "require": "./dist/client/index.js",
+            "import": "./dist/esm/client/index.js"
+        },
+        "./helpers": {
+            "types": "./dist/client/helpers.d.ts",
+            "require": "./dist/client/helpers.js",
+            "import": "./dist/esm/client/helpers.js"
+        },
+        "./compatibility": {
+            "types": "./dist/compatibility/index.d.ts",
+            "require": "./dist/compatibility/index.js",
+            "import": "./dist/esm/compatibility/index.js"
+        },
+        "./mcp": {
+            "types": "./dist/mcp/index.d.ts",
+            "require": "./dist/mcp/index.js",
+            "import": "./dist/esm/mcp/index.js"
+        },
+        "./message": {
+            "types": "./dist/application/coordinators/message-coordinator.d.ts",
+            "require": "./dist/application/coordinators/message-coordinator.js",
+            "import": "./dist/esm/application/coordinators/message-coordinator.js"
+        },
+        "./auth": {
+            "types": "./dist/application/coordinators/auth-coordinator.d.ts",
+            "require": "./dist/application/coordinators/auth-coordinator.js",
+            "import": "./dist/esm/application/coordinators/auth-coordinator.js"
+        },
+        "./auth-extra": {
+            "types": "./dist/application/coordinators/auth-extra-coordinator.d.ts",
+            "require": "./dist/application/coordinators/auth-extra-coordinator.js",
+            "import": "./dist/esm/application/coordinators/auth-extra-coordinator.js"
+        },
+        "./auth-flow": {
+            "types": "./dist/application/coordinators/auth-flow-coordinator.d.ts",
+            "require": "./dist/application/coordinators/auth-flow-coordinator.js",
+            "import": "./dist/esm/application/coordinators/auth-flow-coordinator.js"
+        },
+        "./relationships": {
+            "types": "./dist/application/coordinators/relationships-coordinator.d.ts",
+            "require": "./dist/application/coordinators/relationships-coordinator.js",
+            "import": "./dist/esm/application/coordinators/relationships-coordinator.js"
+        },
+        "./media-extras": {
+            "types": "./dist/application/coordinators/media-extras-coordinator.d.ts",
+            "require": "./dist/application/coordinators/media-extras-coordinator.js",
+            "import": "./dist/esm/application/coordinators/media-extras-coordinator.js"
+        },
+        "./direct-extra": {
+            "types": "./dist/application/coordinators/direct-extra-coordinator.d.ts",
+            "require": "./dist/application/coordinators/direct-extra-coordinator.js",
+            "import": "./dist/esm/application/coordinators/direct-extra-coordinator.js"
+        },
+        "./signup-flow": {
+            "types": "./dist/application/coordinators/signup-flow-coordinator.d.ts",
+            "require": "./dist/application/coordinators/signup-flow-coordinator.js",
+            "import": "./dist/esm/application/coordinators/signup-flow-coordinator.js"
+        },
+        "./misc-extras": {
+            "types": "./dist/application/coordinators/misc-extras-coordinator.d.ts",
+            "require": "./dist/application/coordinators/misc-extras-coordinator.js",
+            "import": "./dist/esm/application/coordinators/misc-extras-coordinator.js"
+        },
+        "./music-upload": {
+            "types": "./dist/application/coordinators/music-upload-coordinator.d.ts",
+            "require": "./dist/application/coordinators/music-upload-coordinator.js",
+            "import": "./dist/esm/application/coordinators/music-upload-coordinator.js"
+        },
+        "./media": {
+            "types": "./dist/infrastructure/media/media.d.ts",
+            "require": "./dist/infrastructure/media/media.js",
+            "import": "./dist/esm/infrastructure/media/media.js"
+        },
+        "./media-upload": {
+            "types": "./dist/application/coordinators/media-upload-coordinator.d.ts",
+            "require": "./dist/application/coordinators/media-upload-coordinator.js",
+            "import": "./dist/esm/application/coordinators/media-upload-coordinator.js"
+        },
+        "./realtime": {
+            "types": "./dist/realtime/index.d.ts",
+            "require": "./dist/realtime/index.js",
+            "import": "./dist/esm/realtime/index.js"
+        },
+        "./session": {
+            "types": "./dist/infrastructure/session/index.d.ts",
+            "require": "./dist/infrastructure/session/index.js",
+            "import": "./dist/esm/infrastructure/session/index.js"
+        },
+        "./http": {
+            "types": "./dist/infrastructure/http/index.d.ts",
+            "require": "./dist/infrastructure/http/index.js",
+            "import": "./dist/esm/infrastructure/http/index.js"
+        },
+        "./coordinators": {
+            "types": "./dist/application/coordinators/index.d.ts",
+            "require": "./dist/application/coordinators/index.js",
+            "import": "./dist/esm/application/coordinators/index.js"
+        },
+        "./types": {
+            "types": "./dist/types/index.d.ts",
+            "require": "./dist/types/index.js",
+            "import": "./dist/esm/types/index.js"
+        },
+        "./utils": {
+            "types": "./dist/utils/index.d.ts",
+            "require": "./dist/utils/index.js",
+            "import": "./dist/esm/utils/index.js"
+        },
+        "./util": {
+            "types": "./dist/shared/utils.d.ts",
+            "require": "./dist/shared/utils.js",
+            "import": "./dist/esm/shared/utils.js"
+        }
     },
-    "./helpers": {
-      "types": "./dist/client/helpers.d.ts",
-      "require": "./dist/client/helpers.js",
-      "import": "./dist/esm/client/helpers.js"
+    "files": [
+        "dist",
+        "docs",
+        "scripts/check-node-version.cjs",
+        "README.md",
+        "LICENSE"
+    ],
+    "keywords": [
+        "instagram",
+        "instagram-api",
+        "instagram-private-api",
+        "instagram-realtime",
+        "direct-messages",
+        "mqtt",
+        "fbns"
+    ],
+    "scripts": {
+        "preinstall": "node scripts/check-node-version.cjs",
+        "clean": "node scripts/clean.cjs",
+        "build": "npm run clean && npm run build:cjs && npm run build:esm && npm run build:types",
+        "build:cjs": "tsc -p tsconfig.build.cjs.json",
+        "build:esm": "tsc -p tsconfig.build.esm.json && node scripts/finalize-esm-build.cjs",
+        "build:types": "tsc -p tsconfig.build.types.json",
+        "typecheck": "tsc --noEmit",
+        "lint": "eslint src examples --ext .ts",
+        "lint:fix": "eslint src examples --ext .ts --fix",
+        "format": "prettier --write src scripts examples",
+        "format:check": "prettier --check src scripts examples",
+        "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
+        "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
+        "generate:compat": "node scripts/generate-compat.cjs"
     },
-    "./compatibility": {
-      "types": "./dist/compatibility/index.d.ts",
-      "require": "./dist/compatibility/index.js",
-      "import": "./dist/esm/compatibility/index.js"
-    },
-    "./message": {
-      "types": "./dist/application/coordinators/message-coordinator.d.ts",
-      "require": "./dist/application/coordinators/message-coordinator.js",
-      "import": "./dist/esm/application/coordinators/message-coordinator.js"
-    },
-    "./auth": {
-      "types": "./dist/application/coordinators/auth-coordinator.d.ts",
-      "require": "./dist/application/coordinators/auth-coordinator.js",
-      "import": "./dist/esm/application/coordinators/auth-coordinator.js"
-    },
-    "./auth-extra": {
-      "types": "./dist/application/coordinators/auth-extra-coordinator.d.ts",
-      "require": "./dist/application/coordinators/auth-extra-coordinator.js",
-      "import": "./dist/esm/application/coordinators/auth-extra-coordinator.js"
-    },
-    "./auth-flow": {
-      "types": "./dist/application/coordinators/auth-flow-coordinator.d.ts",
-      "require": "./dist/application/coordinators/auth-flow-coordinator.js",
-      "import": "./dist/esm/application/coordinators/auth-flow-coordinator.js"
-    },
-    "./relationships": {
-      "types": "./dist/application/coordinators/relationships-coordinator.d.ts",
-      "require": "./dist/application/coordinators/relationships-coordinator.js",
-      "import": "./dist/esm/application/coordinators/relationships-coordinator.js"
-    },
-    "./media-extras": {
-      "types": "./dist/application/coordinators/media-extras-coordinator.d.ts",
-      "require": "./dist/application/coordinators/media-extras-coordinator.js",
-      "import": "./dist/esm/application/coordinators/media-extras-coordinator.js"
-    },
-    "./direct-extra": {
-      "types": "./dist/application/coordinators/direct-extra-coordinator.d.ts",
-      "require": "./dist/application/coordinators/direct-extra-coordinator.js",
-      "import": "./dist/esm/application/coordinators/direct-extra-coordinator.js"
-    },
-    "./signup-flow": {
-      "types": "./dist/application/coordinators/signup-flow-coordinator.d.ts",
-      "require": "./dist/application/coordinators/signup-flow-coordinator.js",
-      "import": "./dist/esm/application/coordinators/signup-flow-coordinator.js"
-    },
-    "./misc-extras": {
-      "types": "./dist/application/coordinators/misc-extras-coordinator.d.ts",
-      "require": "./dist/application/coordinators/misc-extras-coordinator.js",
-      "import": "./dist/esm/application/coordinators/misc-extras-coordinator.js"
-    },
-    "./music-upload": {
-      "types": "./dist/application/coordinators/music-upload-coordinator.d.ts",
-      "require": "./dist/application/coordinators/music-upload-coordinator.js",
-      "import": "./dist/esm/application/coordinators/music-upload-coordinator.js"
-    },
-    "./media": {
-      "types": "./dist/infrastructure/media/media.d.ts",
-      "require": "./dist/infrastructure/media/media.js",
-      "import": "./dist/esm/infrastructure/media/media.js"
-    },
-    "./media-upload": {
-      "types": "./dist/application/coordinators/media-upload-coordinator.d.ts",
-      "require": "./dist/application/coordinators/media-upload-coordinator.js",
-      "import": "./dist/esm/application/coordinators/media-upload-coordinator.js"
-    },
-    "./realtime": {
-      "types": "./dist/realtime/index.d.ts",
-      "require": "./dist/realtime/index.js",
-      "import": "./dist/esm/realtime/index.js"
-    },
-    "./session": {
-      "types": "./dist/infrastructure/session/index.d.ts",
-      "require": "./dist/infrastructure/session/index.js",
-      "import": "./dist/esm/infrastructure/session/index.js"
-    },
-    "./http": {
-      "types": "./dist/infrastructure/http/index.d.ts",
-      "require": "./dist/infrastructure/http/index.js",
-      "import": "./dist/esm/infrastructure/http/index.js"
-    },
-    "./coordinators": {
-      "types": "./dist/application/coordinators/index.d.ts",
-      "require": "./dist/application/coordinators/index.js",
-      "import": "./dist/esm/application/coordinators/index.js"
-    },
-    "./types": {
-      "types": "./dist/types/index.d.ts",
-      "require": "./dist/types/index.js",
-      "import": "./dist/esm/types/index.js"
-    },
-    "./utils": {
-      "types": "./dist/utils/index.d.ts",
-      "require": "./dist/utils/index.js",
-      "import": "./dist/esm/utils/index.js"
-    },
-    "./util": {
-      "types": "./dist/shared/utils.d.ts",
-      "require": "./dist/shared/utils.js",
-      "import": "./dist/esm/shared/utils.js"
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@types/node": "^22.10.0",
+        "eslint": "^10.16.0",
+        "eslint-config-prettier": "^10.1.9",
+        "prettier": "^3.4.2",
+        "tsx": "^4.19.2",
+        "typescript": "^5.7.2",
+        "typescript-eslint": "^8.74.0"
     }
-  },
-  "files": [
-    "dist",
-    "docs",
-    "scripts/check-node-version.cjs",
-    "README.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "instagram",
-    "instagram-api",
-    "instagram-private-api",
-    "instagram-realtime",
-    "direct-messages",
-    "mqtt",
-    "fbns"
-  ],
-  "scripts": {
-    "preinstall": "node scripts/check-node-version.cjs",
-    "clean": "node scripts/clean.cjs",
-    "build": "npm run clean && npm run build:cjs && npm run build:esm && npm run build:types",
-    "build:cjs": "tsc -p tsconfig.build.cjs.json",
-    "build:esm": "tsc -p tsconfig.build.esm.json && node scripts/finalize-esm-build.cjs",
-    "build:types": "tsc -p tsconfig.build.types.json",
-    "typecheck": "tsc --noEmit",
-    "format": "prettier --write src scripts examples",
-    "format:check": "prettier --check src scripts examples",
-    "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
-    "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
-    "generate:compat": "node scripts/generate-compat.cjs"
-  },
-  "devDependencies": {
-    "@types/node": "^22.10.0",
-    "prettier": "^3.4.2",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
-  }
 }

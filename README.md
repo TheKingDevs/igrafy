@@ -336,6 +336,32 @@ const caminho = await client.mediaUpload.download('https://exemplo.com/foto.jpg'
 
 As classes também estão disponíveis nos subpaths `igrafy/auth-extra` e `igrafy/media-upload`, além do barrel principal e de `igrafy/coordinators`.
 
+## Integração MCP
+
+A camada `src/mcp/` expõe ferramentas, recursos e prompts MCP **sem dependências de runtime**: transportes injetados (memória, streams ou stdio), JSON-RPC 2.0 validado e delegação integral para o `IGClient` tipado. O protocolo negociado é `2025-06-18`.
+
+```ts
+import {
+    createInMemoryMcpTransports,
+    IGClient,
+    IgrafyMcpClient,
+    IgrafyMcpServer
+} from 'igrafy/mcp'
+
+const igrafy = new IGClient({ sessionStore: 'memory', realtime: { autoConnect: false } })
+const transports = createInMemoryMcpTransports()
+const server = new IgrafyMcpServer(igrafy, transports.server)
+const client = new IgrafyMcpClient(transports.client)
+
+await client.connect()
+await client.listTools()
+await client.callTool('igrafy_estado', {})
+```
+
+Ferramentas padrão: `igrafy_enviar_texto`, `igrafy_listar_threads`, `igrafy_perfil`, `igrafy_estado` e `igrafy_entrar_com_sessao`. O recurso `igrafy://cliente/estado` e os prompts `igrafy_enviar_mensagem` e `igrafy_resumir_threads` não expõem cookies, tokens ou `sessionid`. Erros de execução voltam como conteúdo MCP com `isError: true` e mensagens sanitizadas; o transporte nunca imprime credenciais.
+
+Para servir via stdio, use `createStdioMcpTransport()`. O entrypoint `dist/mcp/stdio-server.js` já inicia um servidor anônimo e aceita `igrafy_entrar_com_sessao`; com `IG_SESSION_PATH` ele reusa uma sessão JSON. O exemplo `examples/mcp/exemplos/servidor-stdio.ts` mostra a variante autenticada por `IG_SESSION_ID`. Todo registro é opcional: `new IgrafyMcpServer(cliente, transporte, { tools, resources, prompts })` aceita registries próprios.
+
 ## Arquitetura
 
 ```text
@@ -350,6 +376,7 @@ src/
   shared/          alias de compatibilidade para os utilitários públicos
   client/          raiz de composição (IGClient), helpers e barrel público
   compatibility/   fachada com os nomes da referência (TSDoc e delegação)
+  mcp/             servidor/cliente MCP isolados, sobre transportes injetados
 ```
 
 A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infrastructure`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
@@ -365,6 +392,8 @@ Os exemplos executáveis estão em [`examples/`](./examples), separados por áre
 - `sessao/exemplos/reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
 - `compatibilidade/exemplos/alias-de-referencia.ts`: nomes da referência via `ReferenceClient`
 - `autenticacao/exemplos/login-caa.ts`: etapas do login CAA com TSDoc
+- `mcp/exemplos/servidor-stdio.ts`: servidor MCP via stdio com sessão do ambiente
+- `mcp/exemplos/cliente-em-memoria.ts`: cliente e servidor MCP conectados em memória
 
 ## Scripts
 
