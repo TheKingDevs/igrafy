@@ -1,6 +1,6 @@
 # Paridade com aiograpi
 
-Relatório de migração atualizado em 28/11/2026 para a árvore `igrafy` no branch `feat/igrafy-aiograpi-parity`.
+Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no branch `feat/igrafy-aiograpi-parity`.
 
 ## Resumo
 
@@ -85,6 +85,8 @@ O fluxo de login foi revisado contra a implementação de referência e agora se
 7. Apenas quando o payload CAA contém `CAA_LOGIN_FALLBACK:`, o fluxo legacy `accounts/login/` é usado.
 8. Após o sucesso, feeds de `reels_tray` e `timeline` são aquecidos de forma tolerante a falha.
 
+O preflight `process_client_data_and_redirect` mantém `logged_out_user` vazio, como a referência. Além disso, o orçamento de retry do transporte não se aplica a requisições com `login: true`: um `429` no envio de credenciais é devolvido imediatamente como `ClientThrottledError`, sem repetir uma operação com efeito colateral.
+
 Também foram alinhados a extração de `IG-U-RUR`, `X-IG-WWW-Claim`, cookies e autorização do payload CAA, a persistência das chaves USDID/attestation na sessão e o envio de `X-Meta-Usdid` nas requisições privadas subsequentes.
 
 `recognigEffect` não entra na lista: não existe no aiograpi em working tree, branches, tags nem no histórico de commits. O envio de áudio real está coberto por `sendAudioFromFile()`/`sendAudioFromURL()` (voice attachment com waveform), sem campo de efeito/reconhecimento.
@@ -96,7 +98,7 @@ Executada com Node 20.20.0:
 ```text
 npm run format:check  ok
 npm run typecheck     ok
-npm test              176 testes / 44 suítes / 0 falhas
+npm test              178 testes / 44 suítes / 0 falhas
 npm run build         ok (CJS, ESM, declarações)
 smoke CJS             ok
 smoke ESM             ok
@@ -104,4 +106,4 @@ npm pack --dry-run    ok
 auditoria de termos proibidos  nenhum resultado
 ```
 
-Os testes unitários usam fakes de API e não fazem rede nem esperam timers. Na checagem com credenciais reais executada em 28/11/2026, o cliente concluiu registro USDID, `process_client_data_and_redirect`, attestation HTTP 200, `oauth.token.fetch.async` e `launcher/sync/`; a etapa final `send_login_request` respondeu HTTP 429 (`text/plain` vazio, sem `Retry-After`). Como o corpo de attestation passou a ser codificado como formulário — o mesmo formato aceito pela implementação de referência — o bloqueio restante é o limite de requisições do Instagram para a conta/IP, não uma divergência de fluxo.
+Os testes unitários usam fakes de API e não fazem rede nem esperam timers. A checagem com credenciais reais foi repetida em 29/11/2026: `process_client_data_and_redirect`, attestation, `oauth.token.fetch.async` e `launcher/sync/` responderam HTTP 200, e `send_login_request` voltou a responder HTTP 429 (`text/plain` vazio, sem `Retry-After`). Depois do ajuste de retry, a etapa final foi enviada uma única vez e o erro exposto foi `ClientThrottledError`. Como o corpo de attestation está codificado como formulário — o mesmo formato aceito pela implementação de referência — o bloqueio restante é o limite de requisições do Instagram para a conta/IP, não uma divergência de fluxo.
