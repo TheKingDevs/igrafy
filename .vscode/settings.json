@@ -1,0 +1,30 @@
+{
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "typescript.enablePromptUseWorkspaceTsdk": true,
+    "typescript.format.enable": false,
+    "typescript.implementationsCodeLens": true,
+    "typescript.referencesCodeLens": true,
+    "typescript.updateImportsOnFileMove.enabled": "always",
+    "typescript.suggest.autoImports": true,
+    "typescript.suggest.completeFunctionCalls": true,
+    "typescript.suggest.includeAutomaticOptionalChainCompletions": true,
+    "typescript.preferences.importModuleSpecifier": "relative",
+    "typescript.preferences.includePackageJsonAutoImports": false,
+
+    "editor.formatOnSave": true,
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.codeActionsOnSave": {
+        "source.organizeImports": "explicit",
+        "source.fixAll": "explicit"
+    },
+    "editor.quickSuggestions": {
+        "strings": true
+    },
+    "editor.snippetSuggestions": "none",
+    "editor.wordBasedSuggestions": false,
+
+    "files.associations": {
+        "*.cjs": "javascript",
+        "*.mjs": "javascript"
+    }
+}

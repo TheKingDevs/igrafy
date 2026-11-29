@@ -1,0 +1,183 @@
+{
+    "$schema": "https://opencode.ai/config.json",
+    "name": "igrafy",
+    "description": "Cliente TypeScript para a API privada do Instagram com realtime MQTToT/FBNS integrado.",
+    "version": "0.1.0",
+
+    "environment": {
+        "NODE_OPTIONS": "--no-warnings"
+    },
+
+    "skills": [
+        {
+            "name": "typescript",
+            "description": "Tipagem forte do projeto igrafy: sem any, strict true, sem enums/default exports, tipos imutáveis, declarações públicas consistentes.",
+            "commands": {
+                "typecheck": "npm run typecheck",
+                "build:types": "npm run build:types",
+                "format": "npm run format"
+            },
+            "files": [
+                "tsconfig.json",
+                "tsconfig.build.cjs.json",
+                "tsconfig.build.esm.json",
+                "tsconfig.build.types.json",
+                "src/**/*.ts",
+                "examples/**/*.ts"
+            ]
+        },
+        {
+            "name": "lsp",
+            "description": "Language Server Protocol (tsserver do TypeScript do workspace) com diagnóstico em tempo real, navegação, refatoração e formatação ao salvar.",
+            "commands": {
+                "typecheck": "npm run typecheck",
+                "lint": "npm run lint"
+            },
+            "files": [
+                ".vscode/settings.json",
+                ".vscode/extensions.json",
+                "tsconfig.json",
+                "eslint.config.mjs"
+            ],
+            "server": {
+                "command": "node",
+                "args": ["node_modules/typescript/lib/tsserver.js"],
+                "cwd": "${workspaceFolder}"
+            }
+        },
+        {
+            "name": "eslint",
+            "description": "Lint moderno (flat config) integrado ao LSP: sem any, no-floating-promises, consistent-type-imports, regras de testes isoladas.",
+            "commands": {
+                "lint": "npm run lint",
+                "lint:fix": "npm run lint:fix"
+            },
+            "files": [
+                "eslint.config.mjs",
+                "src/**/*.ts",
+                "scripts/**/*.ts",
+                "examples/**/*.ts"
+            ]
+        },
+        {
+            "name": "mcp",
+            "description": "Servidor MCP (Model Context Protocol) que exibe operações do IGClient (ferramentas, recursos, prompts) sobre um transporte injetado, sem acoplar o núcleo da biblioteca ao protocolo.",
+            "commands": {
+                "typecheck": "npm run typecheck",
+                "lint": "npm run lint",
+                "test": "npm test"
+            },
+            "files": [
+                "src/mcp/**/*.ts",
+                "src/client/IGClient.ts",
+                "src/application/coordinators/**/*.ts",
+                "src/application/use-cases/**/*.ts"
+            ],
+            "server": {
+                "command": "node",
+                "args": ["dist/mcp/stdio-server.js"],
+                "cwd": "${workspaceFolder}"
+            }
+        },
+        {
+            "name": "workrules",
+            "description": "Regras de trabalho do repositório: commits convencionais, branchs semânticas (feat=apenas novos recursos, fix=apenas correções, etc.), clean code e clean architecture (sem menção direta a ferramentas externas).",
+            "files": [
+                ".agents/workrules/workrules.md",
+                "README.md"
+            ]
+        }
+    ],
+
+    "mcp": {
+        "servers": {
+            "igrafy": {
+                "command": "node",
+                "args": ["dist/mcp/stdio-server.js"],
+                "cwd": "${workspaceFolder}",
+                "env": {
+                    "NODE_ENV": "production"
+                }
+            }
+        }
+    },
+
+    "lsp": {
+        "typescript": {
+            "sdk": "node_modules/typescript/lib",
+            "tsdk": "node_modules/typescript/lib",
+            "enablePromptUseWorkspaceTsdk": true,
+            "strict": true,
+            "noUncheckedIndexedAccess": false,
+            "noFallthroughCasesInSwitch": true,
+            "noImplicitReturns": true,
+            "formatOnSave": true,
+            "organizeImportsOnSave": true,
+            "autoImports": true,
+            "codeLens": {
+                "implementations": true,
+                "references": true
+            }
+        }
+    },
+
+    "formatter": {
+        "tool": "prettier",
+        "config": ".prettierrc",
+        "onSave": true,
+        "include": ["src", "scripts", "examples"],
+        "options": {
+            "semi": false,
+            "singleQuote": true,
+            "trailingComma": "none",
+            "tabWidth": 4,
+            "printWidth": 100,
+            "endOfLine": "lf"
+        }
+    },
+
+    "test": {
+        "runner": "node --test com tsx",
+        "command": "npm test",
+        "watch": "npm run test:watch",
+        "pattern": "src/**/__tests__/*.test.ts",
+        "include": ["src/**/__tests__/*.test.ts"]
+    },
+
+    "build": {
+        "command": "npm run build",
+        "steps": [
+            "clean",
+            "build:cjs",
+            "build:esm",
+            "build:types"
+        ],
+        "outputs": [
+            "dist/index.js",
+            "dist/esm/index.js",
+            "dist/index.d.ts"
+        ]
+    },
+
+    "hooks": {
+        "preCommit": [
+            "npm run typecheck",
+            "npm run lint",
+            "npm run format:check",
+            "npm test"
+        ],
+        "prePush": [
+            "npm run build"
+        ]
+    },
+
+    "rules": {
+        "commits": "conventional",
+        "branches": "semantic",
+        "architecture": "clean",
+        "noDefaultExports": true,
+        "noEnums": true,
+        "noAny": true,
+        "namedExportsOnly": true
+    }
+}
