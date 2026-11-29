@@ -12,6 +12,7 @@ import type {
     IGMessagePublishResult,
     IGQuote,
     IGRecipient,
+    IGRecordingEffect,
     IGStickerUploadResult
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
@@ -26,6 +27,7 @@ import {
     resolveMedia,
     type ResolvedMedia
 } from '../../infrastructure/media/media.js'
+import { applyRecordingEffect } from '../../infrastructure/media/recording-effect.js'
 import type { RuploadClient } from '../../infrastructure/media/rupload-client.js'
 import type {
     CutoutStickerClient,
@@ -327,8 +329,24 @@ export class MessageCoordinator {
     ): Promise<IGMediaUploadResult> {
         const media = await resolveMedia(source, this.deps.context.fetchImpl)
         const type = options.type ?? mediaTypeFromMime(media.mimeType)
+        await this.applyEffect(media, type, options.recordingEffect)
         const info = await this.uploadMedia(type, media, options)
         return info.result
+    }
+
+    private async applyEffect(
+        media: ResolvedMedia,
+        kind: 'image' | 'video' | 'audio',
+        effect?: IGRecordingEffect
+    ): Promise<void> {
+        if (kind !== 'audio' || !effect) return
+        const processed = await applyRecordingEffect(effect, {
+            data: media.data,
+            mimeType: media.mimeType
+        })
+        media.data = Buffer.from(processed.data)
+        if (processed.mimeType) media.mimeType = processed.mimeType
+        if (processed.fileName) media.filename = processed.fileName
     }
 
     private async execute(
@@ -490,6 +508,7 @@ export class MessageCoordinator {
         if (content.mimetype) media.mimeType = content.mimetype
         if (content.fileName) media.filename = content.fileName
         const kind = mediaTypeFromMime(media.mimeType)
+        await this.applyEffect(media, kind, options.recordingEffect ?? content.recordingEffect)
         const upload = await this.uploadMedia(kind, media, options)
         const { attachmentFbid, uploadId, waveform } = upload.result
         const recipientData = { thread_ids: jsonIds([threadId]) }
@@ -794,7 +813,14 @@ const pickMediaOptions = (
     options: IGSendMessageOptions
 ): Pick<
     IGSendMessageOptions,
-    'caption' | 'mimetype' | 'fileName' | 'waveform' | 'durationMs' | 'width' | 'height'
+    | 'caption'
+    | 'mimetype'
+    | 'fileName'
+    | 'waveform'
+    | 'durationMs'
+    | 'width'
+    | 'height'
+    | 'recordingEffect'
 > => ({
     caption: options.caption,
     mimetype: options.mimetype,
@@ -802,7 +828,8 @@ const pickMediaOptions = (
     waveform: options.waveform,
     durationMs: options.durationMs,
     width: options.width,
-    height: options.height
+    height: options.height,
+    recordingEffect: options.recordingEffect
 })
 
 const defaultSendAttribute = (type: string): string => {

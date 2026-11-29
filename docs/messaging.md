@@ -32,7 +32,7 @@ Se não houver thread, o cliente cria uma conversa com os usuários informados.
 |---|---|---|
 | `text` | `text` | Texto simples |
 | `reply` | `text`, `quote` | Resposta a mensagem/id/`client_context` |
-| `image`, `video`, `audio`, `document` | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
+| `image`, `video`, `audio`, `document` | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
 | `reaction` | `emoji`, `target`, `action` | Reação criada ou removida |
 | `revoke` | `target` | Desfazer envio |
 | `media_share`, `story_share`, `profile_share` | `target`, `mediaType` | Compartilhamento de conteúdo |
@@ -74,6 +74,37 @@ await client.sendCutoutSticker(threadId, './sticker.png')
 ```
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).
+
+## Efeito de gravação (`recordingEffect`)
+
+O envio de áudio aceita `recordingEffect` para transformar o arquivo **localmente antes do upload**.
+Não é o efeito nativo do aplicativo do Instagram: é processamento de áudio feito pelo seu código,
+com o resultado enviado como o attachment de voz.
+
+Efeitos embutidos (`chipmunk`, `deep`, `robot`, `underwater`, `echo`) operam em WAV PCM de 16 bits.
+Para M4A/AAC, MP3 ou outros formatos comprimidos, use o adaptador com ffmpeg: ele decodifica, aplica
+o efeito e recodifica em AAC/M4A. O ffmpeg é opcional e precisa estar instalado no ambiente.
+
+```ts
+import { createFfmpegRecordingEffect, IGClient } from 'igrafy'
+
+const client = new IGClient({ sessionPath: './sessao.json' })
+const efeito = createFfmpegRecordingEffect({ effect: 'robot' })
+
+await client.sendAudioFromFile('123456', './voz.m4a', { recordingEffect: efeito })
+```
+
+Para WAV já decodificado, basta o nome do efeito:
+
+```ts
+await client.send('123456', { type: 'audio', media: './voz.wav' }, {
+    recordingEffect: 'chipmunk'
+})
+```
+
+Um adaptador próprio pode ser injetado com `apply({ data, mimeType, effect })` e deve retornar
+`{ data, mimeType?, fileName? }`. O waveform é calculado sobre o áudio **já processado**, a menos que
+você informe `waveform` explicitamente.
 
 ## Entidades
 

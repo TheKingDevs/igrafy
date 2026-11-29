@@ -16,7 +16,13 @@ interface Call {
 const makeDependencies = () => {
     const calls: Call[] = []
     const events: Array<{ event: string; payload: unknown }> = []
-    const uploads: Array<{ kind: string; entityName: string; size: number }> = []
+    const uploads: Array<{
+        kind: string
+        entityName: string
+        size: number
+        mimeType?: string
+        data: Uint8Array
+    }> = []
     const stickerUploads: unknown[] = []
 
     const api = {
@@ -33,8 +39,19 @@ const makeDependencies = () => {
         }
     }
     const uploader = {
-        upload: async (kind: string, data: Uint8Array, entityName: string) => {
-            uploads.push({ kind, entityName, size: data.length })
+        upload: async (
+            kind: string,
+            data: Uint8Array,
+            entityName: string,
+            options?: { mimeType?: string }
+        ) => {
+            uploads.push({
+                kind,
+                entityName,
+                size: data.length,
+                mimeType: options?.mimeType,
+                data
+            })
             return 'attachment-1'
         }
     }
@@ -141,6 +158,32 @@ describe('MessageCoordinator', () => {
         assert.equal(data.attachment_fbid, 'attachment-1')
         assert.equal(data.waveform_sampling_frequency_hz, '10')
         assert.equal(data.waveform, '[0.1,0.2]')
+    })
+
+    it('applies a recording effect before uploading the voice attachment', async () => {
+        const { calls, deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+        const source = Buffer.from([1, 2, 3, 4])
+        const transformed = Buffer.from([9, 8, 7])
+        const adapter = {
+            name: 'test-effect',
+            apply: async () => ({
+                data: Uint8Array.from(transformed),
+                mimeType: 'audio/mp4',
+                fileName: 'voice-test.m4a'
+            })
+        }
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'audio', media: source, mimetype: 'audio/mp4', fileName: 'voice.m4a' },
+            { recordingEffect: adapter }
+        )
+
+        assert.equal(uploads[0].kind, 'audio')
+        assert.deepEqual(uploads[0].data, transformed)
+        assert.equal(uploads[0].mimeType, 'audio/mp4')
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/voice_attachment/')
     })
 
     it('sends reactions and revokes through their dedicated endpoints', async () => {

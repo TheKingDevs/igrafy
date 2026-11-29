@@ -1,4 +1,5 @@
 export * from './media.js'
+export * from './recording-effect.js'
 export * from './rupload-client.js'
 export * from './cutout-sticker-client.js'
 export * from './png.js'

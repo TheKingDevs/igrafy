@@ -3,6 +3,29 @@ import type { Readable } from 'node:stream'
 /** Media union: bytes, stream, or a string. Strings are local paths or URLs. */
 export type IGMediaInput = Uint8Array | ArrayBuffer | Readable | string
 
+/** Local effects applied to voice audio before the upload. */
+export type IGRecordingEffectName = 'chipmunk' | 'deep' | 'robot' | 'underwater' | 'echo'
+
+export interface IGRecordingEffectInput {
+    readonly data: Uint8Array
+    readonly mimeType: string
+    readonly effect: string
+}
+
+export interface IGRecordingEffectOutput {
+    readonly data: Uint8Array
+    readonly mimeType?: string
+    readonly fileName?: string
+}
+
+/** Injectable processor for formats the built-in PCM effects cannot decode. */
+export interface IGRecordingEffectAdapter {
+    readonly name: string
+    apply(input: IGRecordingEffectInput): IGRecordingEffectOutput | Promise<IGRecordingEffectOutput>
+}
+
+export type IGRecordingEffect = IGRecordingEffectName | IGRecordingEffectAdapter
+
 export type IGRecipient =
     | string
     | number
@@ -43,6 +66,8 @@ export interface IGSendMessageOptions extends IGMessageContextInfo {
     readonly durationMs?: number
     readonly width?: number
     readonly height?: number
+    /** Voice effect applied locally before the attachment upload. */
+    readonly recordingEffect?: IGRecordingEffect
     readonly ackTimeoutMs?: number
     readonly maxAttempts?: number
     readonly retryDelayMs?: number
@@ -83,6 +108,7 @@ export interface IGSendMediaMessage {
     readonly durationMs?: number
     readonly width?: number
     readonly height?: number
+    readonly recordingEffect?: IGRecordingEffect
 }
 
 export interface IGSendReactionMessage {
