@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { Logger } from '../application/ports/logger.js'
+import { sanitizeRecord } from '../shared/url-guard.js'
+import type { ThrottleRetryOptions } from '../core/retry.js'
 import {
     normalizeRequestOptions,
     type PrivateRequestOptions
@@ -186,6 +188,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             requestTimeout: options.requestTimeout ?? 0,
             retries: options.retries ?? 2,
             navChain: options.navChain,
+            loginThrottleRetry: options.loginThrottleRetry,
             lastJson: {}
         }
 
@@ -317,6 +320,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
     }
 
+    /** Enable bounded HTTP 429 retries for credential-sending login requests. */
+    public setLoginThrottleRetry(options?: ThrottleRetryOptions): void {
+        this.env.context.loginThrottleRetry = options
+    }
+
+    public getLoginThrottleRetry(): ThrottleRetryOptions | undefined {
+        return this.env.context.loginThrottleRetry
+    }
+
     public get publicApi(): PublicApi {
         return this.publicApiImpl
     }
@@ -411,7 +423,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
                 })
             }
         }
-        const data = asRecord(parsed)
+        const data = sanitizeRecord(asRecord(parsed))
         if (data.version !== undefined && data.version !== 1) {
             throw new InstagramError('Unsupported settings version')
         }

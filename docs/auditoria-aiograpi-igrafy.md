@@ -56,11 +56,18 @@ Os arquivos gerados são versionados; build, testes e consumo do pacote não dep
 3. **Aliases estruturais:** `reference-mixins.ts` mantém os nomes das classes Python sem criar classes falsas em runtime.
 4. **Adaptadores injetados:** onde a referência usa MoviePy/ffmpeg, curl/uTLS ou sockets nativos, o pacote aceita uma implementação externa e falha de forma explícita quando ela não existe.
 
+## Reduções posteriores das limitações
+
+- **HTTP sem dependências:** `createNodeHttpTransport()` implementa HTTP/HTTPS, HTTP/2 por ALPN, proxy CONNECT, redirects e descompressão com builtins. `createFetchHttpTransport()` cobre ambientes com `fetch` injetado.
+- **MCP além do stdio:** `createHttpMcpTransport()` (NDJSON via POST) e `createSseMcpTransport()` (event stream + POST) usam `fetch` injetável e validam destinos.
+- **Mídia local:** PNG (`encodePng`/`decodePng`/`renderPngPoster`), SVG de story com texto escapado, capa MP4 (`covr`) e pôster PNG determinístico eliminam a dependência de Pillow/ffmpeg para casos comuns. A extração real de quadros continua exigindo `createFfmpegCliRenderer()` ou adaptador injetado.
+- **Retry de login:** `enableLoginThrottleRetry()` é opt-in, limitado a `send_login_request`/`accounts/login/`, com `Retry-After`, jitter limitado e logging redacionado.
+
 ## Limites que não são gaps de migração
 
-- **Transportes nativos:** `buildNativeLibrary`, `loadLibrary`, `setCurlOptions`, `setVerify` e afins estão presentes como funções de falha explícita. O incluso `NativeHttpTransport` descreve o contrato a ser injetado.
-- **Renderização:** `prepareVideo` e `StoryBuilder.buildMain` exigem `VideoRenderer`/`StoryRenderer`; a leitura de dimensões de imagem é nativa em JavaScript, mas a geração de thumbnail/vídeo não é.
-- **Login ao vivo:** em 29/11/2026, `client_data`, attestation, `oauth-token` e `launcher-sync` responderam HTTP 200; `send_login_request` respondeu HTTP 429 (`text/plain` sem `Retry-After`). O fluxo é enviado uma única vez e expõe `ClientThrottledError`. Nenhuma credencial, token ou corpo sensível é registrado.
+- **Transportes nativos:** `uTLS` real, assinaturas de TLS específicas de curl e carregamento de bibliotecas nativas não podem ser reproduzidos por Node builtins. `buildNativeLibrary`, `loadLibrary`, `setCurlOptions`, `setVerify` e afins permanecem como funções de falha explícita.
+- **Renderização de vídeo:** a geração de frames reais de MP4/JPEG exige `ffmpeg` ou renderizador injetado; sem ele, há capa embutida e fallback PNG com `UnsupportedError` explícito nos caminhos que exigem decodificação.
+- **Login ao vivo:** em 29/11/2026, `client_data`, attestation, `oauth-token` e `launcher-sync` responderam HTTP 200; `send_login_request` respondeu HTTP 429 (`text/plain` sem `Retry-After`). Por padrão o fluxo é enviado uma única vez e expõe `ClientThrottledError`. Nenhuma credencial, token ou corpo sensível é registrado.
 - **Paridade nominal ≠ identidade de assinatura:** aliases preservam nomes e ordem posicional dos argumentos, mas os coordenadores podem agrupar parâmetros opcionais. A API recomendada continua sendo a dos coordenadores tipados.
 
 ## Validação

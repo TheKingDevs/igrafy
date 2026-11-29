@@ -1,3 +1,5 @@
+import type { ThrottleRetryOptions } from '../../core/retry.js'
+
 export interface PrivateRequestOptions {
     readonly data?: Record<string, unknown>
     readonly params?: Record<string, string | number | boolean | undefined | null>
@@ -5,6 +7,8 @@ export interface PrivateRequestOptions {
     /** Instagram body signing. Defaults to true for POST. */
     readonly signed?: boolean
     readonly login?: boolean
+    /** Opt-in bounded retry when a login request returns HTTP 429. */
+    readonly throttleRetry?: ThrottleRetryOptions | false
     readonly headers?: Record<string, string>
     readonly extraSig?: readonly string[]
     readonly domain?: string
@@ -30,6 +34,7 @@ const REQUEST_OPTION_KEYS: ReadonlySet<string> = new Set([
     'method',
     'signed',
     'login',
+    'throttleRetry',
     'headers',
     'extraSig',
     'domain',

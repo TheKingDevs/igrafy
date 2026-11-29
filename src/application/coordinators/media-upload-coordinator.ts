@@ -12,6 +12,7 @@ import {
 import { asRecord } from '../../utils/json.js'
 import { generateUuid } from '../../utils/random.js'
 import { withDefaultData, type PrivateApiPort } from '../ports/private-api.js'
+import { safeMerge } from '../../shared/url-guard.js'
 
 /** Raw JSON returned by the private API and upload endpoints. */
 export type JsonRecord = Record<string, unknown>
@@ -249,7 +250,7 @@ export class MediaUploadCoordinator {
             extra: { source_width: width, source_height: height }
         }
         if (video) {
-            Object.assign(data, {
+            safeMerge(data, {
                 length: duration,
                 audio_muted: false,
                 poster_frame_index: 0,
@@ -363,7 +364,9 @@ export class MediaUploadCoordinator {
 
     /** Download media through the injected fetch implementation and save it to `folder`. */
     public async download(url: string, folder = ''): Promise<string> {
-        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         const filename = basename(media.filename) || 'media.bin'
         const destination = join(folder, filename)
         await writeFile(destination, media.data)

@@ -175,11 +175,11 @@
         "format:check": "prettier --check src scripts examples",
         "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
         "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
+        "example": "tsx",
         "generate:compat": "node scripts/generate-compat.cjs"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
-        "@modelcontextprotocol/sdk": "^1.32.2",
         "@types/node": "^22.10.0",
         "eslint": "^10.16.0",
         "eslint-config-prettier": "^10.1.9",

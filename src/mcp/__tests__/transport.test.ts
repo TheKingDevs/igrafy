@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 import { describe, it } from 'node:test'
-import { createInMemoryMcpTransports, createStreamMcpTransport } from '../transport.js'
+import {
+    createHttpMcpTransport,
+    createInMemoryMcpTransports,
+    createSseMcpTransport,
+    createStreamMcpTransport
+} from '../transport.js'
 import type { McpMessage, McpNotification } from '../types.js'
 
 const ping: McpNotification = { jsonrpc: '2.0', method: 'notifications/initialized' }
@@ -44,6 +49,57 @@ describe('MCP transports', () => {
         transport.close?.()
         input.destroy()
         output.destroy()
+    })
+
+    it('posts NDJSON messages and dispatches NDJSON responses', async () => {
+        const response: McpMessage = { jsonrpc: '2.0', id: 1, result: { ok: true } }
+        let body = ''
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            body = String(init?.body)
+            return new Response(`${JSON.stringify(response)}\n`, {
+                status: 200,
+                headers: { 'content-type': 'application/x-ndjson' }
+            })
+        }
+        const transport = createHttpMcpTransport('https://example.test/mcp', {
+            fetch: fetchImpl
+        })
+        const received = new Promise<McpMessage>((resolve) => transport.onMessage(resolve))
+        const request: McpMessage = { jsonrpc: '2.0', id: 1, method: 'ping' }
+        await transport.send(request)
+        assert.equal(body, `${JSON.stringify(request)}\n`)
+        assert.deepEqual(await received, response)
+        transport.close?.()
+    })
+
+    it('dispatches SSE data frames and posts through the same transport', async () => {
+        const message: McpMessage = { jsonrpc: '2.0', id: 2, result: { ok: true } }
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(message)}\n\n`))
+                controller.close()
+            }
+        })
+        let posts = 0
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            if (init?.method === 'POST') {
+                posts += 1
+                return new Response('{}', { status: 200 })
+            }
+            return new Response(stream, {
+                status: 200,
+                headers: { 'content-type': 'text/event-stream' }
+            })
+        }
+        const transport = createSseMcpTransport('https://example.test/mcp/events', {
+            postUrl: 'https://example.test/mcp/messages',
+            fetch: fetchImpl
+        })
+        const received = new Promise<McpMessage>((resolve) => transport.onMessage(resolve))
+        assert.deepEqual(await received, message)
+        await transport.send({ jsonrpc: '2.0', id: 2, method: 'ping' })
+        assert.equal(posts, 1)
+        transport.close?.()
     })
 
     it('ignores malformed stream lines', async () => {

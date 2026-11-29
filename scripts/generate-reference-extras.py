@@ -184,12 +184,13 @@ for name,(fn,bound) in sorted(seen.items()):
 lines += ['    /** Reference StoryBuilder entrypoint bound to this client context. */',
  '    public buildMain(...args: unknown[]): unknown {',
  '        const clip = args[0] as { path?: string }',
- '        const builder = new StoryBuilder(String(clip?.path ?? \'\'), String(args[1] ?? \'\'))',
+ '        const builder = new StoryBuilder(String(clip?.path ?? \'\'), String(args[1] ?? \'\'), [], undefined, createNodeStoryRenderer())',
  '        return (builder.buildMain as (...values: unknown[]) => unknown)(...args)',
  '    }',
  '}',
  '']
 lines.insert(1, "import { StoryBuilder } from '../reference/story.js'")
+lines.insert(2, "import { createNodeStoryRenderer } from '../reference/node-renderer.js'")
 out='\n'.join(lines)
 Path(__file__).resolve().parent.parent.joinpath('src/compatibility/reference-extras.ts').write_text(out)
 print('methods', len(seen))

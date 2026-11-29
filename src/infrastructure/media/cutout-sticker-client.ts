@@ -4,6 +4,7 @@ import type { IGStickerUploadResult } from '../../domain/types/message.js'
 import type { RequestContext } from '../http/private-api.js'
 import { compactJson } from '../../utils/json.js'
 import { resolveMedia, type MediaSource } from './media.js'
+import { safeMerge } from '../../shared/url-guard.js'
 
 export type { IGStickerUploadResult } from '../../domain/types/message.js'
 
@@ -80,7 +81,7 @@ export class CutoutStickerClient {
             _uuid: this.context.uuids.uuid,
             _uid: this.context.userId ?? '0'
         }
-        if (options.extraData) Object.assign(data, options.extraData)
+        if (options.extraData) safeMerge(data, options.extraData)
         if (manualBox) data.cutout_sticker_data = compactJson({ manual_mask: { box: manualBox } })
         else if (options.useAiDetection) data.detect_subject = 'true'
 

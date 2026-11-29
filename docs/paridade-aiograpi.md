@@ -102,7 +102,8 @@ Executada com Node 20.20.0:
 ```text
 npm run format:check  ok
 npm run typecheck     ok
-npm test              201 testes / 48 suítes / 0 falhas
+npm run lint          0 erros (10 avisos de non-null assertion)
+npm test              217 testes / 50 suítes / 0 falhas
 npm run build         ok (CJS, ESM, declarações)
 smoke CJS             ok
 smoke ESM             ok
@@ -110,5 +111,9 @@ smoke MCP stdio       ok
 npm pack --dry-run    ok
 auditoria de termos proibidos  nenhum resultado
 ```
+
+A auditoria de segurança realizada após a migração corrigiu quatro achados: vazamento de cabeçalhos autenticados para URLs arbitrárias (allowlist de hosts), leitura local/SSRF em `resolveMedia` (com limites de tamanho, tipo e redirects), prototype pollution em merges (`safeMerge`/`sanitizeRecord`) e exposição do `sessionid` no MCP (resultado redacionado). Cada correção tem teste de regressão.
+
+A documentação em português foi ampliada com índice, guias por recurso e referência de API; os exemplos passaram a cobrir 2FA, stores, envio unificado, entidades, realtime avançado, uploads, GraphQL, MCP, erros, configuração e renderizadores. `@modelcontextprotocol/sdk` foi removido de `devDependencies` porque nenhum arquivo o importa.
 
 Os testes unitários usam fakes de API e não fazem rede nem esperam timers. A checagem com credenciais reais foi repetida em 29/11/2026: `process_client_data_and_redirect`, attestation, `oauth.token.fetch.async` e `launcher/sync/` responderam HTTP 200, e `send_login_request` voltou a responder HTTP 429 (`text/plain` vazio, sem `Retry-After`). Depois do ajuste de retry, a etapa final foi enviada uma única vez e o erro exposto foi `ClientThrottledError`. Como o corpo de attestation está codificado como formulário — o mesmo formato aceito pela implementação de referência — o bloqueio restante é o limite de requisições do Instagram para a conta/IP, não uma divergência de fluxo.

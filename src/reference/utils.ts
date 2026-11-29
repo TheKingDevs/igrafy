@@ -1,9 +1,14 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { ValidationError } from '../domain/errors.js'
 import { decodeShortcode, encodeShortcode } from '../utils/id.js'
 import { compactJson, isPlainObject } from '../utils/json.js'
-import { parseMp4Metadata, type MediaMetadata } from '../infrastructure/media/media.js'
+import {
+    parseMp4Metadata,
+    readVideoCoverArt,
+    type MediaMetadata
+} from '../infrastructure/media/media.js'
+import { writePngPoster } from '../infrastructure/media/png.js'
 
 /** Direct ports of aiograpi/utils/*.py helpers. */
 export const generateSignature = (data: string | Record<string, unknown>): string =>
@@ -189,17 +194,42 @@ export const readVideoMetadataWithFallback = async (
     }
 }
 
+/** Avoid writing PNG bytes to a misleading `.jpg` path. */
+export const resolveThumbnailPath = (path: string, mimeType: 'image/jpeg' | 'image/png'): string =>
+    mimeType === 'image/png' ? path.replace(/\.[^.]+$/, '') + '.png' : path
+
+/** Generate a thumbnail with an injected renderer, embedded cover art or a PNG poster. */
 export const generateVideoThumbnail = async (
     path: string,
     thumbnail: string,
     duration: number | undefined,
     renderer: VideoRenderer | undefined,
-    cropThumbnail?: (path: string) => Promise<void> | void
-): Promise<void> => {
-    if (!renderer?.generateThumbnail) throw new Error(THUMBNAIL_FFMPEG_MESSAGE)
-    const resolvedDuration = duration ?? (await renderer.readMetadata(path)).duration
-    await renderer.generateThumbnail(path, thumbnail, resolvedDuration)
-    await cropThumbnail?.(thumbnail)
+    cropThumbnail?: (path: string) => Promise<void> | void,
+    metadata?: VideoMetadata
+): Promise<string> => {
+    const info = metadata ?? (await readVideoMetadataWithFallback(path, renderer))
+    const resolvedDuration = duration ?? info.duration
+    if (renderer?.generateThumbnail) {
+        await renderer.generateThumbnail(path, thumbnail, resolvedDuration)
+        await cropThumbnail?.(thumbnail)
+        return thumbnail
+    }
+    const cover = await readVideoCoverArt(path)
+    if (cover) {
+        const target = resolveThumbnailPath(thumbnail, cover.mimeType)
+        await writeFile(target, cover.data, { mode: 0o600 })
+        await cropThumbnail?.(target)
+        return target
+    }
+    const target = resolveThumbnailPath(thumbnail, 'image/png')
+    await writePngPoster(
+        target,
+        Math.max(1, Math.round(info.width || 720)),
+        Math.max(1, Math.round(info.height || 1280)),
+        { text: 'IGRAFY' }
+    )
+    await cropThumbnail?.(target)
+    return target
 }
 
 export interface AnalyzedVideo {
@@ -207,6 +237,7 @@ export interface AnalyzedVideo {
     readonly width: number
     readonly height: number
     readonly duration: number
+    readonly thumbnailSource?: 'renderer' | 'cover-art' | 'poster' | 'provided'
 }
 
 export const analyzeVideoForUpload = async (
@@ -217,15 +248,34 @@ export const analyzeVideoForUpload = async (
     cropThumbnail?: (path: string) => Promise<void> | void
 ): Promise<AnalyzedVideo> => {
     const metadata = await readVideoMetadataWithFallback(path, renderer)
-    const target = thumbnail ?? `${path}.jpg`
-    if (!thumbnail) {
-        await generateVideoThumbnail(path, target, metadata.duration, renderer, cropThumbnail)
+    if (thumbnail) {
+        return {
+            thumbnail,
+            width: metadata.width,
+            height: metadata.height,
+            duration: metadata.duration,
+            thumbnailSource: 'provided'
+        }
     }
+    const target = await generateVideoThumbnail(
+        path,
+        `${path}.jpg`,
+        metadata.duration,
+        renderer,
+        cropThumbnail,
+        metadata
+    )
+    const source = renderer?.generateThumbnail
+        ? 'renderer'
+        : (await readVideoCoverArt(path))
+          ? 'cover-art'
+          : 'poster'
     return {
         thumbnail: target,
         width: metadata.width,
         height: metadata.height,
-        duration: metadata.duration
+        duration: metadata.duration,
+        thumbnailSource: source
     }
 }
 
@@ -239,6 +289,7 @@ export const cropThumbnail = async (
     await crop(path)
 }
 
+/** Diagnostics go to stderr so stdio MCP frames are never corrupted. */
 export const printVidInfo = (label: string, path: string): void => {
-    process.stdout.write(`Analyzing ${label} file "${path}"\n`)
+    process.stderr.write(`Analyzing ${label} file "${path}"\n`)
 }

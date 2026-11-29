@@ -1,6 +1,7 @@
 import type { RequestContext } from './private-api.js'
 import { errorFromResponse, InstagramError } from '../../domain/errors.js'
 import { asArray, asRecord, compactJson } from '../../utils/json.js'
+import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
 
 const PUBLIC_DOMAIN = 'www.instagram.com'
 const GRAPHQL_QUERY_URL = `https://${PUBLIC_DOMAIN}/graphql/query/`
@@ -166,6 +167,7 @@ export class PublicApi {
 
     /** Issue a HEAD request; manual redirects expose the `Location` header. */
     public async head(url: string, followRedirects = true): Promise<Record<string, unknown>> {
+        assertSafeHttpUrl(url, { allowedHosts: [this.context.domain], requireHttps: true })
         const init: RequestInit = {
             method: 'HEAD',
             headers: this.baseHeaders(),
@@ -196,6 +198,7 @@ export class PublicApi {
         url: string,
         options: PublicRequestOptions = {}
     ): Promise<Record<string, unknown>> {
+        assertSafeHttpUrl(url, { allowedHosts: [this.context.domain], requireHttps: true })
         const method =
             options.method ??
             (options.body || options.json || options.form || options.data ? 'POST' : 'GET')
@@ -205,16 +208,18 @@ export class PublicApi {
         } else if (method !== 'GET' && (options.form !== undefined || options.data !== undefined)) {
             headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
         }
-        Object.assign(headers, options.headers)
+        safeMerge(headers, sanitizeRecord(options.headers ?? {}))
 
-        const params: Record<string, PublicQueryValue> = { ...options.params }
+        const params: Record<string, PublicQueryValue> = sanitizeRecord(
+            options.params ?? {}
+        ) as Record<string, PublicQueryValue>
         if (method === 'GET') {
             if (options.data)
-                Object.assign(params, options.data as Record<string, PublicQueryValue>)
+                safeMerge(params, sanitizeRecord(options.data) as Record<string, PublicQueryValue>)
             if (options.form instanceof URLSearchParams) {
-                Object.assign(params, Object.fromEntries(options.form.entries()))
+                safeMerge(params, Object.fromEntries(options.form.entries()))
             } else if (options.form) {
-                Object.assign(params, options.form as Record<string, PublicQueryValue>)
+                safeMerge(params, sanitizeRecord(options.form) as Record<string, PublicQueryValue>)
             }
         }
         const requestUrl = appendQueryParams(url, params)
@@ -304,9 +309,9 @@ export class PublicApi {
             Origin: `https://${PUBLIC_DOMAIN}`,
             Referer: referer,
             'X-IG-App-ID': WEB_APP_ID,
-            'X-ASBD-ID': WEB_ASBD_ID,
-            ...options.headers
+            'X-ASBD-ID': WEB_ASBD_ID
         }
+        safeMerge(headers, sanitizeRecord(options.headers ?? {}))
         const csrfToken = this.context.cookies.csrftoken
         if (options.withCsrfToken !== false && csrfToken) headers['X-CSRFToken'] = csrfToken
 

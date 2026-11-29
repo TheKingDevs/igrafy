@@ -1,5 +1,6 @@
 import { resolveMedia, type MediaSource, sniffMimeType } from '../infrastructure/media/media.js'
 import { analyzeVideoForUpload, type AnalyzedVideo, type VideoRenderer } from './utils.js'
+import { createNodeVideoRenderer } from './node-renderer.js'
 
 /** Geometry and media-preparation helpers ported from aiograpi/image_util.py. */
 export type Size = readonly [width: number, height: number]
@@ -168,4 +169,5 @@ export const prepareVideo = async (
     thumbnail?: string,
     renderer?: VideoRenderer,
     crop?: (path: string) => Promise<void> | void
-): Promise<AnalyzedVideo> => analyzeVideoForUpload(path, thumbnail, 'video', renderer, crop)
+): Promise<AnalyzedVideo> =>
+    analyzeVideoForUpload(path, thumbnail, 'video', renderer ?? createNodeVideoRenderer(), crop)

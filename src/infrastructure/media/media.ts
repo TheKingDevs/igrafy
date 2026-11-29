@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { Readable } from 'node:stream'
 import { toStreamBuffer } from '../../shared/utils.js'
+import { assertSafeHttpUrl } from '../../shared/url-guard.js'
 
 export interface ResolvedMedia {
     data: Buffer
@@ -70,11 +71,52 @@ export function isMediaInput(value: unknown): value is MediaInput {
     )
 }
 
+export interface ResolveMediaOptions {
+    /** Reject local paths; use this for `...FromURL` helpers. */
+    readonly allowLocalPaths?: boolean
+    readonly allowPrivateHosts?: boolean
+    readonly maxBytes?: number
+    readonly maxRedirects?: number
+}
+
+const DEFAULT_MAX_MEDIA_BYTES = 64 * 1024 * 1024
+const MEDIA_MIME_PREFIXES = ['image/', 'video/', 'audio/'] as const
+
+/** Read a response stream with an explicit size cap to avoid memory exhaustion. */
+const readResponseBytes = async (response: Response, maxBytes: number): Promise<Buffer> => {
+    const declared = Number(response.headers.get('content-length') ?? 0)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+        throw new Error(`Media response exceeded ${maxBytes} bytes`)
+    }
+    if (!response.body) return Buffer.from(await response.arrayBuffer())
+    const reader = response.body.getReader()
+    const chunks: Buffer[] = []
+    let total = 0
+    try {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            const part = Buffer.from(value)
+            total += part.length
+            if (total > maxBytes) {
+                await reader.cancel()
+                throw new Error(`Media response exceeded ${maxBytes} bytes`)
+            }
+            chunks.push(part)
+        }
+    } finally {
+        reader.releaseLock()
+    }
+    return Buffer.concat(chunks, total)
+}
+
 /** Read media from a local path, an http(s) URL, or memory. */
 export async function resolveMedia(
     source: MediaSource,
-    fetchImpl: typeof fetch = fetch
+    fetchImpl: typeof fetch = fetch,
+    options: ResolveMediaOptions = {}
 ): Promise<ResolvedMedia> {
+    const maxBytes = options.maxBytes ?? DEFAULT_MAX_MEDIA_BYTES
     if (isMediaInput(source)) {
         const data = await toStreamBuffer(source.data)
         return {
@@ -93,17 +135,56 @@ export async function resolveMedia(
         }
     }
 
+    if (/^[a-z][a-z0-9+.-]*:/i.test(source) && !/^https?:\/\//i.test(source)) {
+        throw new TypeError(`Unsupported media scheme: ${source.split(':', 1)[0]}`)
+    }
+
     if (/^https?:\/\//i.test(source)) {
-        const response = await fetchImpl(source)
-        if (!response.ok) throw new Error(`Failed to download media: ${response.status} ${source}`)
-        const data = Buffer.from(await response.arrayBuffer())
-        const urlFilename = decodeURIComponent(
-            new URL(source).pathname.split('/').pop() || 'media.bin'
-        )
+        let current = assertSafeHttpUrl(source, {
+            requireHttps: false,
+            allowPrivateHosts: options.allowPrivateHosts ?? false
+        })
+        let redirects = 0
+        let response: Response
+        for (;;) {
+            response = await fetchImpl(current.toString(), { redirect: 'manual' })
+            if (
+                response.status >= 300 &&
+                response.status < 400 &&
+                response.headers.has('location') &&
+                redirects < (options.maxRedirects ?? 3)
+            ) {
+                current = assertSafeHttpUrl(
+                    new URL(response.headers.get('location') ?? '', current).toString(),
+                    {
+                        requireHttps: false,
+                        allowPrivateHosts: options.allowPrivateHosts ?? false
+                    }
+                )
+                redirects += 1
+                continue
+            }
+            break
+        }
+        if (!response.ok)
+            throw new Error(`Failed to download media: ${response.status} ${current.host}`)
+        const mimeTypeFromHeader = response.headers
+            .get('content-type')
+            ?.split(';')[0]
+            ?.toLowerCase()
+        if (
+            mimeTypeFromHeader &&
+            !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+            mimeTypeFromHeader !== 'application/octet-stream'
+        ) {
+            throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
+        }
+        const data = await readResponseBytes(response, maxBytes)
+        const urlFilename = decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
         return {
             data,
             mimeType:
-                response.headers.get('content-type')?.split(';')[0] ??
+                mimeTypeFromHeader ??
                 sniffMimeType(data) ??
                 mimeTypeFor(urlFilename) ??
                 'application/octet-stream',
@@ -111,6 +192,9 @@ export async function resolveMedia(
         }
     }
 
+    if (options.allowLocalPaths === false) {
+        throw new TypeError('Local paths are not allowed for URL-based media helpers')
+    }
     const data = await readFile(source)
     return {
         data,
@@ -181,6 +265,65 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
         ;[result.width, result.height] = [result.height, result.width]
     }
     return result
+}
+
+export interface CoverArt {
+    readonly mimeType: 'image/jpeg' | 'image/png'
+    readonly data: Uint8Array
+}
+
+/** Extract embedded `covr` artwork from common MP4 containers. */
+export function parseMp4CoverArt(data: Uint8Array): CoverArt | undefined {
+    const buffer = Buffer.from(data)
+    let result: CoverArt | undefined
+
+    const walk = (start: number, end: number, depth: number): void => {
+        if (result || depth > 8) return
+        let offset = start
+        while (offset + 8 <= end) {
+            let size = buffer.readUInt32BE(offset)
+            let header = 8
+            const type = buffer.toString('latin1', offset + 4, offset + 8)
+            if (size === 1) {
+                if (offset + 16 > end) return
+                size = Number(buffer.readBigUInt64BE(offset + 8))
+                header = 16
+            } else if (size === 0) {
+                size = end - offset
+            }
+            if (size < header || offset + size > end) return
+
+            if (type === 'data' && size > header + 4) {
+                const payload = buffer.subarray(offset + header + 4, offset + size)
+                if (payload.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+                    result = { mimeType: 'image/jpeg', data: Uint8Array.from(payload) }
+                    return
+                }
+                if (sniffMimeType(payload) === 'image/png') {
+                    result = { mimeType: 'image/png', data: Uint8Array.from(payload) }
+                    return
+                }
+            }
+            if (['moov', 'trak', 'udta', 'ilst', 'covr'].includes(type)) {
+                walk(offset + header, offset + size, depth + 1)
+            } else if (type === 'meta' && size > header + 4) {
+                walk(offset + header + 4, offset + size, depth + 1)
+            }
+            if (result) return
+            offset += size
+        }
+    }
+
+    walk(0, buffer.length, 0)
+    return result
+}
+
+/** Read cover art from a local MP4 path or from in-memory bytes. */
+export async function readVideoCoverArt(
+    source: string | Uint8Array
+): Promise<CoverArt | undefined> {
+    const data = typeof source === 'string' ? await readFile(source) : Buffer.from(source)
+    return parseMp4CoverArt(data)
 }
 
 /** aiograpi-compatible fallback waveform for voice clips without decoded PCM. */

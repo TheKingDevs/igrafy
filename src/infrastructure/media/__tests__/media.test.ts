@@ -4,6 +4,7 @@ import {
     computeWaveform,
     defaultWaveform,
     mimeTypeFor,
+    parseMp4CoverArt,
     parseMp4Metadata,
     resolveMedia,
     sniffMimeType
@@ -38,6 +39,66 @@ describe('media helpers', () => {
         assert.equal(media.mimeType, 'audio/mpeg')
         assert.equal(media.filename, 'audio.mp3')
         assert.equal(media.data.toString('utf8'), 'conteudo')
+    })
+
+    it('blocks local paths and private URLs in URL-based helpers', async () => {
+        await assert.rejects(
+            resolveMedia('file:///etc/passwd', fetch, { allowLocalPaths: false }),
+            /Unsupported media scheme/
+        )
+        await assert.rejects(
+            resolveMedia('/etc/passwd', fetch, { allowLocalPaths: false }),
+            /Local paths are not allowed/
+        )
+        await assert.rejects(
+            resolveMedia('http://169.254.169.254/latest/meta-data/', fetch, {
+                allowLocalPaths: false
+            }),
+            /Private or reserved host/
+        )
+    })
+
+    it('caps downloaded response bodies and rejects non-media content types', async () => {
+        const large: typeof fetch = async () =>
+            new Response('a'.repeat(512), {
+                status: 200,
+                headers: { 'content-type': 'audio/mpeg' }
+            })
+        await assert.rejects(
+            resolveMedia('https://example.com/payload.bin', large, {
+                allowLocalPaths: false,
+                maxBytes: 64
+            }),
+            /exceeded 64 bytes/
+        )
+        const invalidType: typeof fetch = async () =>
+            new Response('conteudo', {
+                status: 200,
+                headers: { 'content-type': 'text/plain' }
+            })
+        await assert.rejects(
+            resolveMedia('https://example.com/payload.bin', invalidType, {
+                allowLocalPaths: false
+            }),
+            /Unsupported media content type/
+        )
+    })
+
+    it('finds embedded JPEG cover art in MP4 containers', () => {
+        const box = (type: string, payload: Buffer): Buffer => {
+            const header = Buffer.alloc(8)
+            header.writeUInt32BE(payload.length + 8)
+            header.write(type, 4, 'latin1')
+            return Buffer.concat([header, payload])
+        }
+        const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9])
+        const data = box('data', Buffer.concat([Buffer.alloc(4), jpeg]))
+        // `meta` is a full box: four version/flag bytes precede its children.
+        const meta = box('meta', Buffer.concat([Buffer.alloc(4), box('ilst', box('covr', data))]))
+        const mp4 = box('moov', box('udta', meta))
+        const cover = parseMp4CoverArt(mp4)
+        assert.equal(cover?.mimeType, 'image/jpeg')
+        assert.deepEqual([...(cover?.data ?? [])], [...jpeg])
     })
 
     it('reads mp4 metadata and builds aiograpi-style waveforms', () => {

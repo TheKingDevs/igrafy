@@ -714,7 +714,9 @@ export class MediaExtrasCoordinator {
     }
 
     private async saveUrl(url: string, folder?: string, filename?: string): Promise<string> {
-        const resolved = await resolveMedia(url, this.deps.context.fetchImpl)
+        const resolved = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         const name = basename(filename ?? resolved.filename ?? 'media.bin')
         const target = folder ? join(folder, name) : name
         if (folder) await mkdir(folder, { recursive: true })

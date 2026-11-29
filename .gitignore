@@ -3,5 +3,8 @@ dist/
 coverage/
 *.log
 .session/
+sessao.json
+sessao.db
+*.db
 .env
 .DS_Store

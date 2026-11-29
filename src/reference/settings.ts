@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { IGClient } from '../client/IGClient.js'
+import type { ThrottleRetryOptions } from '../core/retry.js'
 import { InstagramError } from '../domain/errors.js'
 import type { DeviceSettings } from '../domain/types/device.js'
 import {
@@ -27,6 +28,7 @@ export interface RetryConfig {
     readonly tlsVerify?: boolean | string
     readonly pushDisabled?: boolean
     readonly overrideAppVersion?: boolean
+    readonly loginRetry?: ThrottleRetryOptions
 }
 
 const configs = new WeakMap<IGClient, RetryConfig>()
@@ -46,6 +48,34 @@ const DEFAULT_RETRY_CONFIG: RetryConfig = {
 
 export const getRetryConfig = (client: IGClient): RetryConfig =>
     configs.get(client) ?? DEFAULT_RETRY_CONFIG
+
+/** Conservative default: two credential sends at most, with bounded backoff. */
+export const enableLoginThrottleRetry = (
+    client: IGClient,
+    options: Partial<ThrottleRetryOptions> = {}
+): ThrottleRetryOptions => {
+    const policy: ThrottleRetryOptions = {
+        maxAttempts: 2,
+        baseDelayMs: 1500,
+        maxDelayMs: 15000,
+        factor: 2,
+        jitter: 0.25,
+        respectRetryAfter: true,
+        ...options
+    }
+    client.setLoginThrottleRetry(policy)
+    configs.set(client, { ...getRetryConfig(client), loginRetry: policy })
+    return policy
+}
+
+export const disableLoginThrottleRetry = (client: IGClient): boolean => {
+    client.setLoginThrottleRetry(undefined)
+    configs.set(client, { ...getRetryConfig(client), loginRetry: undefined })
+    return true
+}
+
+export const getLoginThrottleRetry = (client: IGClient): ThrottleRetryOptions | undefined =>
+    client.getLoginThrottleRetry()
 
 /** Port of aiograpi's `set_retry_config`, stored for introspection at call sites. */
 export const setRetryConfig = (client: IGClient, config: RetryConfig): RetryConfig => {
@@ -91,7 +121,8 @@ export const getSettings = (client: IGClient): Record<string, unknown> => {
         publicTransportImpersonate: retry.publicTransportImpersonate,
         privateTransport: retry.privateTransport,
         tlsVerify: retry.tlsVerify,
-        pushDisabled: retry.pushDisabled
+        pushDisabled: retry.pushDisabled,
+        loginRetry: retry.loginRetry ?? null
     }
 }
 

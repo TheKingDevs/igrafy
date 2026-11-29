@@ -121,7 +121,13 @@ export const createIgrafyMcpTools = (client: IGClient): readonly McpTool[] => [
         execute: async (args) => {
             const sessionId = stringValue(args, 'sessionId')
             if (!sessionId) throw new Error('sessionId is required')
-            return client.loginBySessionId(sessionId)
+            // Never echo the credential back into the MCP result.
+            const result = await client.loginBySessionId(sessionId)
+            return {
+                ok: true,
+                userId: result?.userId ?? client.userId,
+                username: result?.username ?? null
+            }
         }
     }
 ]

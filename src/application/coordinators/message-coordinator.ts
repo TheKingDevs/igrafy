@@ -143,7 +143,9 @@ export class MessageCoordinator {
         url: string,
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
-        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         return this.send(
             to,
             {
@@ -174,7 +176,9 @@ export class MessageCoordinator {
         url: string,
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
-        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         return this.send(
             to,
             { type: 'image', media: media.data, ...pickMediaOptions(options) },
@@ -199,7 +203,9 @@ export class MessageCoordinator {
         url: string,
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
-        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         return this.send(
             to,
             { type: 'video', media: media.data, ...pickMediaOptions(options) },
@@ -292,7 +298,9 @@ export class MessageCoordinator {
         url: string,
         options: IGSendMessageOptions & CutoutStickerOptions = {}
     ): Promise<IGMessagePublishResult> {
-        const media = await resolveMedia(url, this.deps.context.fetchImpl)
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         const sticker = await this.uploadSticker(
             { data: media.data, mimeType: media.mimeType, filename: media.filename },
             options

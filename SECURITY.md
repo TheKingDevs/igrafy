@@ -2,7 +2,7 @@
 
 ## Reportar uma vulnerabilidade
 
-Não abra uma issue pública. Envie o relato para `security@thekingdevs.example` com:
+Não abra uma issue pública. Envie o relato para `thekingkodersdevs@gmail.com` com:
 
 - descrição do impacto e do cenário de exploração;
 - versão do pacote e versão do Node.js;

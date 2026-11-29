@@ -1,5 +1,6 @@
 /* Generated compatibility surface for reference-only names. Do not edit manually. */
 import { StoryBuilder } from '../reference/story.js'
+import { createNodeStoryRenderer } from '../reference/node-renderer.js'
 import type { IGClient } from '../client/IGClient.js'
 import { isCurrentOrNewerAppVersion } from '../infrastructure/config/constants.js'
 import { captchaResolve, setCaptchaHandler } from '../reference/captcha.js'
@@ -822,7 +823,13 @@ export class ReferenceExtras {
     /** Reference StoryBuilder entrypoint bound to this client context. */
     public buildMain(...args: unknown[]): unknown {
         const clip = args[0] as { path?: string }
-        const builder = new StoryBuilder(String(clip?.path ?? ''), String(args[1] ?? ''))
+        const builder = new StoryBuilder(
+            String(clip?.path ?? ''),
+            String(args[1] ?? ''),
+            [],
+            undefined,
+            createNodeStoryRenderer()
+        )
         return (builder.buildMain as (...values: unknown[]) => unknown)(...args)
     }
 }

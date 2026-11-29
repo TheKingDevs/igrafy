@@ -1,0 +1,48 @@
+# Segurança
+
+## Responsabilidade
+
+Use a biblioteca apenas com contas próprias ou explicitamente autorizadas. Respeite limites de requisição e termos de uso da plataforma. A automatização de login com senha pode ser bloqueada pelo Instagram; isso é tratado como limite externo, não como falha da biblioteca.
+
+## Credenciais e sessão
+
+- `IG_TEST_USER` e `IG_TEST_PASS` são lidos somente de variáveis de ambiente nos exemplos.
+- `IG_SESSION_ID` também deve vir do ambiente, nunca de literais no código.
+- O arquivo de sessão contém cookies e tokens. `.gitignore` já ignora `sessao.json`, `sessao.db` e `*.db`; restrinja permissões do arquivo (`chmod 600`).
+- Use `await client.logout()` ou `store.clear()` para descartar sessões.
+- `exportSettings()` devolve um objeto sensível: não o envie para logs, MCP ou serviços terceiros.
+
+## Limites de logging
+
+O logger (`ConsoleLogger`, `createNoopLogger`) recebe apenas metadados: método HTTP, endpoint, status e duração. Nunca cookies, `authorization`, `IG_TEST_PASS`, `#PWD_...`, `aac`, respostas de attestation ou corpos de mensagens.
+
+No MCP, `igrafy_estado` e `igrafy://cliente/estado` expõem somente `state`, `userId`, `locale` e `appVersion`. Ferramentas com falha retornam texto sanitizado por `sanitizeMcpText`. Em stdio, a stdout é reservada para JSON-RPC; use stderr para diagnósticos.
+
+## Transportes e proxy
+
+- Prefira `https` e mantenha verificação TLS ativa.
+- `setProxy()` com credenciais deve receber URLs de fontes confiáveis; o valor não deve ser logado.
+- `fetchImpl` permite injetar um transporte auditado ou um cofre de TLS corporativo.
+- `createNodeHttpTransport()` e `createFetchHttpTransport()` usam apenas builtins do Node; `setCurlOptions()` aceita opções conhecidas e reporta o que é nativo-only.
+
+## Adaptadores nativos
+
+`buildNativeLibrary`, `loadLibrary`, `nativeLibraryAsset`, `setVerify` e funções que exigem curl/uTLS não carregam nem executam código baixado. Elas lançam `UnsupportedError` quando não há adaptador injetado. A biblioteca não executa `.so`, `.dylib` ou binários externos automaticamente.
+
+`createFfmpegCliRenderer()` usa `spawn` com argumentos separados (sem shell) e exige `ffmpeg` no `PATH`; nenhuma credencial é passada ao processo. Renderizadores SVG/PNG são gerados localmente.
+
+## Validação de entrada
+
+- URLs de API e de mídia passam por `assertSafeHttpUrl`: apenas `http(s)`, sem credenciais na URL e sem hosts privados/reservados por padrão. Destinos fora de `instagram.com`, `ig.me` e domínios configurados nunca recebem `Cookie` ou `Authorization`.
+- `createHttpMcpTransport()` e `createSseMcpTransport()` exigem HTTPS e permitem `localhost` somente com `allowPrivateHosts: true`; linhas e eventos têm limite de tamanho.
+- `resolveMedia()` impõe limite de bytes, valida `content-type` e segue no máximo três redirecionamentos, validando cada destino. Helpers `...FromURL` não aceitam caminhos locais; use `...FromFile` para arquivos.
+- `safeMerge()` e `sanitizeRecord()` descartam `__proto__`, `prototype` e `constructor` em objetos vindos de rede ou de configuração.
+- `igrafy_entrar_com_sessao` devolve apenas `ok`, `userId` e `username`; o `sessionid` nunca volta no resultado do MCP.
+- `parseMcpMessage` valida frames antes de despachá-los.
+- `validateSendOptions` rejeita combinações inválidas de destinatário/conteúdo.
+- Extractors normalizam dados vindos da API e não confiam em formato de `payload`.
+- Stores em disco gravam apenas dados da sessão, sem execução de conteúdo: JSON é analisado como dados, não como código.
+
+## Reportar vulnerabilidades
+
+Não abra issue pública. Envie o relato para `thekingkodersdevs@gmail.com` conforme [`SECURITY.md`](../SECURITY.md), incluindo versão, passos de reprodução e impacto — sem anexar credenciais reais.

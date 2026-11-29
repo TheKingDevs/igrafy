@@ -141,7 +141,7 @@ export class StoriesCoordinator {
         ].filter((value): value is string => typeof value === 'string' && value.length > 0)
         const url = candidates[0]
         if (!url) throw new Error(`No downloadable media found for story ${String(storyPk)}`)
-        const media = await resolveMedia(url)
+        const media = await resolveMedia(url, fetch, { allowLocalPaths: false })
         await mkdir(folder, { recursive: true })
         const path = join(folder, `${mediaIdToPk(storyPk)}-${media.filename}`)
         await writeFile(path, media.data)

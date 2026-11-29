@@ -4,6 +4,7 @@ import type { SessionData } from '../../domain/types/session.js'
 import type { RequestContext } from '../../infrastructure/http/private-api.js'
 import type { Logger } from '../ports/logger.js'
 import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
+import { safeMerge } from '../../shared/url-guard.js'
 
 type JsonRecord = Record<string, unknown>
 
@@ -164,7 +165,7 @@ export class AuthExtraCoordinator {
                     withSessionDefaults(session, step.data),
                     step.options
                 )
-                Object.assign(result, isRecord(response) ? response : {})
+                safeMerge(result, isRecord(response) ? response : {})
             } catch (error) {
                 logger?.warn('pre-login step failed', {
                     endpoint: step.endpoint,
@@ -220,7 +221,7 @@ export class AuthExtraCoordinator {
         })
 
         if (email) {
-            Object.assign(data, {
+            safeMerge(data, {
                 email,
                 force_sign_up_code: code,
                 sn_nonce: '',

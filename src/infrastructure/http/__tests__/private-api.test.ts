@@ -34,6 +34,26 @@ const makeContext = (fetchImpl: typeof fetch): RequestContext => ({
 })
 
 describe('PrivateApi', () => {
+    it('rejects non-platform URLs and never signs credentials to them', async () => {
+        let called = false
+        const fetchImpl: typeof fetch = async () => {
+            called = true
+            return new Response('{}', { status: 200 })
+        }
+        const context = makeContext(fetchImpl)
+        context.authorization = 'Bearer super-secret-token'
+        const api = new PrivateApi(context)
+
+        await assert.rejects(
+            api.request('accounts/login/', {}, { url: 'https://evil.example/steal' }),
+            /not allowed/
+        )
+        const headers = api.headers('https://evil.example/steal')
+        assert.equal(headers.Cookie, undefined)
+        assert.equal(headers.Authorization, undefined)
+        assert.equal(called, false)
+    })
+
     it('sends signed bodies and updates cookies from responses', async () => {
         let captured: RequestInit | undefined
         const fetchImpl: typeof fetch = async (_input, init) => {

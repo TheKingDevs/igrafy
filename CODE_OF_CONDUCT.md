@@ -17,6 +17,6 @@ Assédio, discriminação, insultos, publicação de informações privadas de t
 
 ## Aplicação
 
-Condutas inaceitáveis podem ser reportadas para `conduta@thekingdevs.example`. Os relatos são tratados com confidencialidade. A equipe pode remover comentários, fechar issues ou suspender contribuições conforme a gravidade.
+Condutas inaceitáveis podem ser reportadas para `thekingkodersdevs@gmail.com`. Os relatos são tratados com confidencialidade. A equipe pode remover comentários, fechar issues ou suspender contribuições conforme a gravidade.
 
 Este código é uma adaptação resumida do [Contributor Covenant](https://www.contributor-covenant.org/pt-br/version/2/1/code_of_conduct/).

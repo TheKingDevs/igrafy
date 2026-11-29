@@ -3,6 +3,7 @@ import type { RequestContext } from './private-api.js'
 import { PrivateApi } from './private-api.js'
 import { errorFromResponse, InstagramError } from '../../domain/errors.js'
 import { asArray, asRecord, compactJson } from '../../utils/json.js'
+import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
 import {
     cookieHeader,
     fetchJsonRecord,
@@ -141,10 +142,10 @@ export class GraphQlApi {
         const friendlyName = payload.fb_api_req_friendly_name
         const headers: Record<string, string> = {
             'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            ...(typeof friendlyName === 'string' ? { 'X-FB-Friendly-Name': friendlyName } : {}),
-            ...options.headers,
-            ...options.extraHeaders
+            ...(typeof friendlyName === 'string' ? { 'X-FB-Friendly-Name': friendlyName } : {})
         }
+        safeMerge(headers, sanitizeRecord(options.headers ?? {}))
+        safeMerge(headers, sanitizeRecord(options.extraHeaders ?? {}))
         const domain = options.domain ?? this.context.domain
         const result = await this.api.request('/graphql', {
             data: payload,
@@ -171,6 +172,10 @@ export class GraphQlApi {
     ): Promise<Record<string, unknown>> {
         const domain = options.domain ?? WWW_DOMAIN
         const url = options.url ?? `https://${domain}/graphql_www`
+        assertSafeHttpUrl(url, {
+            allowedHosts: [domain, this.context.domain],
+            requireHttps: true
+        })
         const data = buildGraphQlData(friendlyName, variables, options.purpose)
         if (docId) data.client_doc_id = String(docId)
 
@@ -186,10 +191,10 @@ export class GraphQlApi {
             Origin: `https://${domain}`,
             Referer: `https://${domain}/`,
             ...(docId ? { 'X-Client-Doc-Id': String(docId) } : {}),
-            ...(lsd ? { 'X-FB-LSD': lsd } : {}),
-            ...options.headers,
-            ...options.extraHeaders
+            ...(lsd ? { 'X-FB-LSD': lsd } : {})
         }
+        safeMerge(headers, sanitizeRecord(options.headers ?? {}))
+        safeMerge(headers, sanitizeRecord(options.extraHeaders ?? {}))
         const cookie = cookieHeader(this.context.cookies)
         if (cookie) headers.Cookie = cookie
         const csrfToken = this.context.cookies.csrftoken

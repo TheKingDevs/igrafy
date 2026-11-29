@@ -3,444 +3,444 @@
 Gerado por `scripts/generate-parity-audit.py` a partir da AST do pacote de referência.
 A coluna IGRAFY usa o nome camelCase exposto pelo pacote (direto ou pela fachada de compatibilidade).
 
-Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
+Totais: 1251 já migrados, 0 portados nesta auditoria, 0 ausentes.
 
 | REFERÊNCIA | IGRAFY (camelCase) | SITUAÇÃO | AÇÃO | ARQUIVO ALVO |
 |---|---|---|---|---|
-| `ADDRESS_BOOK_DEFAULT_INCLUDE` | `ADDRESS_BOOK_DEFAULT_INCLUDE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `AIGM_UPDATE_ACCOUNT_LABEL_VISIBILITY_CLIENT_DOC_ID` | `AIGM_UPDATE_ACCOUNT_LABEL_VISIBILITY_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `API_DOMAIN` | `API_DOMAIN` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `APPS` | `APPS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `APP_SETTINGS` | `APP_SETTINGS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `AP_2SV_CODE_ENTRY` | `AP_2SV_CODE_ENTRY` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `AP_2SV_CODE_ENTRY_ASYNC` | `AP_2SV_CODE_ENTRY_ASYNC` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `AP_2SV_ENTRYPOINT` | `AP_2SV_ENTRYPOINT` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `ATTESTATION_KEYSTORE_ERROR` | `ATTESTATION_KEYSTORE_ERROR` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `About` | `About` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `AboutUsError` | `AboutUsError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `Account` | `Account` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `AccountContactPointRequired` | `AccountContactPointRequired` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AccountEditError` | `AccountEditError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AccountMixin` | `AccountMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `ADDRESS_BOOK_DEFAULT_INCLUDE` | `ADDRESS_BOOK_DEFAULT_INCLUDE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `AIGM_UPDATE_ACCOUNT_LABEL_VISIBILITY_CLIENT_DOC_ID` | `AIGM_UPDATE_ACCOUNT_LABEL_VISIBILITY_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `API_DOMAIN` | `API_DOMAIN` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `APPS` | `APPS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `APP_SETTINGS` | `APP_SETTINGS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `AP_2SV_CODE_ENTRY` | `AP_2SV_CODE_ENTRY` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `AP_2SV_CODE_ENTRY_ASYNC` | `AP_2SV_CODE_ENTRY_ASYNC` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `AP_2SV_ENTRYPOINT` | `AP_2SV_ENTRYPOINT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `ATTESTATION_KEYSTORE_ERROR` | `ATTESTATION_KEYSTORE_ERROR` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `About` | `About` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `AboutUsError` | `AboutUsError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `Account` | `Account` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `AccountContactPointRequired` | `AccountContactPointRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AccountEditError` | `AccountEditError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AccountMixin` | `AccountMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `AccountSuspended` | `AccountSuspended` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `AdditionalCandidates` | `AdditionalCandidates` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
+| `AdditionalCandidates` | `AdditionalCandidates` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
 | `AddressBookContact` | `AddressBookContact` | Presente | Nenhuma (já migrado) | `src/application/coordinators/relationships-coordinator.ts` |
 | `AddressBookEmail` | `AddressBookEmail` | Presente | Nenhuma (já migrado) | `src/application/coordinators/relationships-coordinator.ts` |
 | `AddressBookPhone` | `AddressBookPhone` | Presente | Nenhuma (já migrado) | `src/application/coordinators/relationships-coordinator.ts` |
-| `AgeEligibilityError` | `AgeEligibilityError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AlbumConfigureError` | `AlbumConfigureError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AlbumNotDownload` | `AlbumNotDownload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AlbumUnknownFormat` | `AlbumUnknownFormat` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `AudioReattributionInfo` | `AudioReattributionInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `AuthRequiredProxyError` | `AuthRequiredProxyError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `AgeEligibilityError` | `AgeEligibilityError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AlbumConfigureError` | `AlbumConfigureError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AlbumNotDownload` | `AlbumNotDownload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AlbumUnknownFormat` | `AlbumUnknownFormat` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `AudioReattributionInfo` | `AudioReattributionInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `AuthRequiredProxyError` | `AuthRequiredProxyError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `BINARY` | `BINARY` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `BLOKS_REDIRECT_ACTION` | `BLOKS_REDIRECT_ACTION` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `BLOKS_REDIRECT_ACTION` | `BLOKS_REDIRECT_ACTION` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `BOOLEAN` | `BOOLEAN` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `BOX` | `BOX` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `BOXES` | `BOXES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `BOX` | `BOX` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `BOXES` | `BOXES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `BYTE` | `BYTE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `BadCredentials` | `BadCredentials` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `BadPassword` | `BadPassword` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `BioLink` | `BioLink` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `BloksMixin` | `BloksMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `Broadcast` | `Broadcast` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `BrowserCurlAdapter` | `BrowserCurlAdapter` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CAA_API_DOMAIN` | `CAA_API_DOMAIN` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_CONTACTPOINT_APPS` | `CAA_REG_CONTACTPOINT_APPS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_CONTACTPOINT_DOC_ID` | `CAA_REG_CONTACTPOINT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_FLOW_INFO` | `CAA_REG_FLOW_INFO` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_GENERIC_REJECTION_RE` | `CAA_REG_GENERIC_REJECTION_RE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_GRAPHQL_DOC_ID` | `CAA_REG_GRAPHQL_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_LAYERED_HOMEPAGE_EXPERIMENT_GROUP` | `CAA_REG_LAYERED_HOMEPAGE_EXPERIMENT_GROUP` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_OFFLINE_EXPERIMENT_GROUP` | `CAA_REG_OFFLINE_EXPERIMENT_GROUP` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_REJECTION_MESSAGE_KEYWORDS` | `CAA_REG_REJECTION_MESSAGE_KEYWORDS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CAA_REG_VM_TOKEN_RE` | `CAA_REG_VM_TOKEN_RE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CET` | `CET` | Portado | Implementado/alias adicionado | `src/reference/zones.ts` |
-| `CHOICE_EMAIL` | `CHOICE_EMAIL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_CROSSPOSTING_SURFACES` | `CLIP_FB_CROSSPOSTING_SURFACES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_CROSSPOSTING_SURFACE_FALLBACKS` | `CLIP_FB_CROSSPOSTING_SURFACE_FALLBACKS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_FEED_CROSSPOSTING_SURFACE` | `CLIP_FB_FEED_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_REELS_CROSSPOSTING_SURFACE` | `CLIP_FB_REELS_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLIP_FB_STORY_CROSSPOSTING_SURFACE` | `CLIP_FB_STORY_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CLOSE_FRIENDS` | `CLOSE_FRIENDS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `COAUTHOR_EXTRA_DATA_KEYS` | `COAUTHOR_EXTRA_DATA_KEYS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CREATE_INBOX_TRAY_ITEM_CLIENT_DOC_ID` | `CREATE_INBOX_TRAY_ITEM_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CREATE_INBOX_TRAY_ITEM_FRIENDLY_NAME` | `CREATE_INBOX_TRAY_ITEM_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `CaptchaChallengeRequired` | `CaptchaChallengeRequired` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `CaptchaHandlerMixin` | `CaptchaHandlerMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ChallengeChoice` | `ChallengeChoice` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `BioLink` | `BioLink` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `BloksMixin` | `BloksMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `Broadcast` | `Broadcast` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `BrowserCurlAdapter` | `BrowserCurlAdapter` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CAA_API_DOMAIN` | `CAA_API_DOMAIN` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_CONTACTPOINT_APPS` | `CAA_REG_CONTACTPOINT_APPS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_CONTACTPOINT_DOC_ID` | `CAA_REG_CONTACTPOINT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_FLOW_INFO` | `CAA_REG_FLOW_INFO` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_GENERIC_REJECTION_RE` | `CAA_REG_GENERIC_REJECTION_RE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_GRAPHQL_DOC_ID` | `CAA_REG_GRAPHQL_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_LAYERED_HOMEPAGE_EXPERIMENT_GROUP` | `CAA_REG_LAYERED_HOMEPAGE_EXPERIMENT_GROUP` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_OFFLINE_EXPERIMENT_GROUP` | `CAA_REG_OFFLINE_EXPERIMENT_GROUP` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_REJECTION_MESSAGE_KEYWORDS` | `CAA_REG_REJECTION_MESSAGE_KEYWORDS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CAA_REG_VM_TOKEN_RE` | `CAA_REG_VM_TOKEN_RE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CET` | `CET` | Presente | Nenhuma (já migrado) | `src/reference/zones.ts` |
+| `CHOICE_EMAIL` | `CHOICE_EMAIL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_CROSSPOSTING_SURFACES` | `CLIP_FB_CROSSPOSTING_SURFACES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_CROSSPOSTING_SURFACE_FALLBACKS` | `CLIP_FB_CROSSPOSTING_SURFACE_FALLBACKS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | `CLIP_FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_FEED_CROSSPOSTING_SURFACE` | `CLIP_FB_FEED_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_REELS_CROSSPOSTING_SURFACE` | `CLIP_FB_REELS_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLIP_FB_STORY_CROSSPOSTING_SURFACE` | `CLIP_FB_STORY_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CLOSE_FRIENDS` | `CLOSE_FRIENDS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `COAUTHOR_EXTRA_DATA_KEYS` | `COAUTHOR_EXTRA_DATA_KEYS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CREATE_INBOX_TRAY_ITEM_CLIENT_DOC_ID` | `CREATE_INBOX_TRAY_ITEM_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CREATE_INBOX_TRAY_ITEM_FRIENDLY_NAME` | `CREATE_INBOX_TRAY_ITEM_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `CaptchaChallengeRequired` | `CaptchaChallengeRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `CaptchaHandlerMixin` | `CaptchaHandlerMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ChallengeChoice` | `ChallengeChoice` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `ChallengeError` | `ChallengeError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `ChallengeRedirection` | `ChallengeRedirection` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `ChallengeRedirection` | `ChallengeRedirection` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ChallengeRequired` | `ChallengeRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `ChallengeResolveMixin` | `ChallengeResolveMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ChallengeSelfieCaptcha` | `ChallengeSelfieCaptcha` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `ChallengeResolveMixin` | `ChallengeResolveMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ChallengeSelfieCaptcha` | `ChallengeSelfieCaptcha` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ChallengeUnknownStep` | `ChallengeUnknownStep` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `CheckpointRequired` | `CheckpointRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `Client` | `Client` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `Client` | `Client` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `ClientBadRequestError` | `ClientBadRequestError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientConnectionError` | `ClientConnectionError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientError` | `ClientError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientErrorWithTitle` | `ClientErrorWithTitle` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientForbiddenError` | `ClientForbiddenError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `ClientGraphqlError` | `ClientGraphqlError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ClientIncompleteReadError` | `ClientIncompleteReadError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `ClientGraphqlError` | `ClientGraphqlError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ClientIncompleteReadError` | `ClientIncompleteReadError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientJSONDecodeError` | `ClientJSONDecodeError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `ClientLoginRequired` | `ClientLoginRequired` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ClientMixin` | `ClientMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ClientNeedsUpgradeError` | `ClientNeedsUpgradeError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `ClientLoginRequired` | `ClientLoginRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ClientMixin` | `ClientMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ClientNeedsUpgradeError` | `ClientNeedsUpgradeError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientNotFoundError` | `ClientNotFoundError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientRequestTimeout` | `ClientRequestTimeout` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientStatusFail` | `ClientStatusFail` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientThrottledError` | `ClientThrottledError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientUnauthorizedError` | `ClientUnauthorizedError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ClientUnknownError` | `ClientUnknownError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `ClipConfigureError` | `ClipConfigureError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ClipMixin` | `ClipMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ClipNotUpload` | `ClipNotUpload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ClipsAchievementsInfo` | `ClipsAchievementsInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsAdditionalAudioInfo` | `ClipsAdditionalAudioInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsAudioRankingInfo` | `ClipsAudioRankingInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsBrandedContentTagInfo` | `ClipsBrandedContentTagInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsConsumptionInfo` | `ClipsConsumptionInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsContentAppreciationInfo` | `ClipsContentAppreciationInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsFbDownstreamUseXpostMetadata` | `ClipsFbDownstreamUseXpostMetadata` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsIgArtist` | `ClipsIgArtist` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsMashupInfo` | `ClipsMashupInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsMetadata` | `ClipsMetadata` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsMusicAttributionInfo` | `ClipsMusicAttributionInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsOriginalSoundInfo` | `ClipsOriginalSoundInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsReusableTextColor` | `ClipsReusableTextColor` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ClipsReusableTextInfo` | `ClipsReusableTextInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `Collection` | `Collection` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `CollectionError` | `CollectionError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `CollectionMixin` | `CollectionMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `ClipConfigureError` | `ClipConfigureError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ClipMixin` | `ClipMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ClipNotUpload` | `ClipNotUpload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ClipsAchievementsInfo` | `ClipsAchievementsInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsAdditionalAudioInfo` | `ClipsAdditionalAudioInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsAudioRankingInfo` | `ClipsAudioRankingInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsBrandedContentTagInfo` | `ClipsBrandedContentTagInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsConsumptionInfo` | `ClipsConsumptionInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsContentAppreciationInfo` | `ClipsContentAppreciationInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsFbDownstreamUseXpostMetadata` | `ClipsFbDownstreamUseXpostMetadata` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsIgArtist` | `ClipsIgArtist` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsMashupInfo` | `ClipsMashupInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsMetadata` | `ClipsMetadata` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsMusicAttributionInfo` | `ClipsMusicAttributionInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsOriginalSoundInfo` | `ClipsOriginalSoundInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsReusableTextColor` | `ClipsReusableTextColor` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ClipsReusableTextInfo` | `ClipsReusableTextInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `Collection` | `Collection` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `CollectionError` | `CollectionError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `CollectionMixin` | `CollectionMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `CollectionNotFound` | `CollectionNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `Comment` | `Comment` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `CommentMixin` | `CommentMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CommentNotFound` | `CommentNotFound` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `CommentUnavailable` | `CommentUnavailable` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `CommentsDisabled` | `CommentsDisabled` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ConnectProxyError` | `ConnectProxyError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `Comment` | `Comment` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `CommentMixin` | `CommentMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CommentNotFound` | `CommentNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `CommentUnavailable` | `CommentUnavailable` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `CommentsDisabled` | `CommentsDisabled` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ConnectProxyError` | `ConnectProxyError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ConsentRequired` | `ConsentRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `CrossPostingMixin` | `CrossPostingMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CrosspostingDestinationError` | `CrosspostingDestinationError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `CurlH2Transport` | `CurlH2Transport` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CurlPrivateSession` | `CurlPrivateSession` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CurlResponse` | `CurlResponse` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `CurlSession` | `CurlSession` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DATA_ORDERING` | `DATA_ORDERING` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DATA_ORDERS` | `DATA_ORDERS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DEFAULT_APP_VERSION` | `DEFAULT_APP_VERSION` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DEFAULT_LOGGER` | `DEFAULT_LOGGER` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DEFAULT_LOG_TEXT_LIMIT` | `DEFAULT_LOG_TEXT_LIMIT` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DEFAULT_TIMEOUT` | `DEFAULT_TIMEOUT` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DEVICE_SETTINGS` | `DEVICE_SETTINGS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `DOC_ID` | `DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `CrossPostingMixin` | `CrossPostingMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CrosspostingDestinationError` | `CrosspostingDestinationError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `CurlH2Transport` | `CurlH2Transport` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CurlPrivateSession` | `CurlPrivateSession` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CurlResponse` | `CurlResponse` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `CurlSession` | `CurlSession` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DATA_ORDERING` | `DATA_ORDERING` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DATA_ORDERS` | `DATA_ORDERS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DEFAULT_APP_VERSION` | `DEFAULT_APP_VERSION` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DEFAULT_LOGGER` | `DEFAULT_LOGGER` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DEFAULT_LOG_TEXT_LIMIT` | `DEFAULT_LOG_TEXT_LIMIT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DEFAULT_TIMEOUT` | `DEFAULT_TIMEOUT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DEVICE_SETTINGS` | `DEVICE_SETTINGS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `DOC_ID` | `DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `DecodedMQTToTPacket` | `DecodedMQTToTPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `DeviceAttestationMixin` | `DeviceAttestationMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `DeviceAttestationMixin` | `DeviceAttestationMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `DirectError` | `DirectError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `DirectMedia` | `DirectMedia` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DirectMessage` | `DirectMessage` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DirectMessageImageCandidate` | `DirectMessageImageCandidate` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DirectMessageImageVersions` | `DirectMessageImageVersions` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
+| `DirectMedia` | `DirectMedia` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DirectMessage` | `DirectMessage` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DirectMessageImageCandidate` | `DirectMessageImageCandidate` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DirectMessageImageVersions` | `DirectMessageImageVersions` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
 | `DirectMessageNotFound` | `DirectMessageNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `DirectMessageRequestsDisabled` | `DirectMessageRequestsDisabled` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `DirectMixin` | `DirectMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DirectResponse` | `DirectResponse` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DirectShortThread` | `DirectShortThread` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DirectThread` | `DirectThread` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
+| `DirectMixin` | `DirectMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DirectResponse` | `DirectResponse` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DirectShortThread` | `DirectShortThread` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DirectThread` | `DirectThread` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
 | `DirectThreadNotFound` | `DirectThreadNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `DisappearingMessagesSeenState` | `DisappearingMessagesSeenState` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `DownloadAlbumMixin` | `DownloadAlbumMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DownloadClipMixin` | `DownloadClipMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DownloadIGTVMixin` | `DownloadIGTVMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DownloadPhotoMixin` | `DownloadPhotoMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `DownloadVideoMixin` | `DownloadVideoMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `EMAIL` | `EMAIL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `ENCODING_CHARS` | `ENCODING_CHARS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `DisappearingMessagesSeenState` | `DisappearingMessagesSeenState` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `DownloadAlbumMixin` | `DownloadAlbumMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DownloadClipMixin` | `DownloadClipMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DownloadIGTVMixin` | `DownloadIGTVMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DownloadPhotoMixin` | `DownloadPhotoMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `DownloadVideoMixin` | `DownloadVideoMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `EMAIL` | `EMAIL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `ENCODING_CHARS` | `ENCODING_CHARS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `EXP_LOGGING` | `EXP_LOGGING` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `EmailInvalidError` | `EmailInvalidError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `EmailNotAvailableError` | `EmailNotAvailableError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `EmailVerificationSendError` | `EmailVerificationSendError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ExpiringMediaActionSummary` | `ExpiringMediaActionSummary` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ExploreMixin` | `ExploreMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `EmailInvalidError` | `EmailInvalidError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `EmailNotAvailableError` | `EmailNotAvailableError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `EmailVerificationSendError` | `EmailVerificationSendError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ExpiringMediaActionSummary` | `ExpiringMediaActionSummary` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ExploreMixin` | `ExploreMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `FALSE` | `FALSE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `FBNSTopics` | `FBNSTopics` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `FBNS_HOST` | `FBNS_HOST` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FBNS_PACKAGE_NAME` | `FBNS_PACKAGE_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FBNS_SUBSCRIBE_TOPICS` | `FBNS_SUBSCRIBE_TOPICS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CONNECTED_SERVICES_CLIENT_DOC_ID` | `FB_CONNECTED_SERVICES_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CONNECTED_SERVICES_FRIENDLY_NAME` | `FB_CONNECTED_SERVICES_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CONNECTED_SERVICES_ROOT_FIELD` | `FB_CONNECTED_SERVICES_ROOT_FIELD` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CROSSPOSTING_SURFACES` | `FB_CROSSPOSTING_SURFACES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | `FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | `FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | `FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_FEED_CROSSPOSTING_SURFACE` | `FB_FEED_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_REELS_CROSSPOSTING_SURFACE` | `FB_REELS_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FB_STORY_CROSSPOSTING_SURFACE` | `FB_STORY_CROSSPOSTING_SURFACE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FLOW` | `FLOW` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FOLLOWERS_ORDER` | `FOLLOWERS_ORDER` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `FOLLOWERS_ORDERS` | `FOLLOWERS_ORDERS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `FBNS_HOST` | `FBNS_HOST` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FBNS_PACKAGE_NAME` | `FBNS_PACKAGE_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FBNS_SUBSCRIBE_TOPICS` | `FBNS_SUBSCRIBE_TOPICS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CONNECTED_SERVICES_CLIENT_DOC_ID` | `FB_CONNECTED_SERVICES_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CONNECTED_SERVICES_FRIENDLY_NAME` | `FB_CONNECTED_SERVICES_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CONNECTED_SERVICES_ROOT_FIELD` | `FB_CONNECTED_SERVICES_ROOT_FIELD` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CROSSPOSTING_SURFACES` | `FB_CROSSPOSTING_SURFACES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | `FB_CROSSPOSTING_UNIFIED_CONFIG_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | `FB_CROSSPOSTING_UNIFIED_CONFIG_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | `FB_CROSSPOSTING_UNIFIED_CONFIG_ROOT_FIELD` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_FEED_CROSSPOSTING_SURFACE` | `FB_FEED_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_REELS_CROSSPOSTING_SURFACE` | `FB_REELS_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FB_STORY_CROSSPOSTING_SURFACE` | `FB_STORY_CROSSPOSTING_SURFACE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FLOW` | `FLOW` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FOLLOWERS_ORDER` | `FOLLOWERS_ORDER` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `FOLLOWERS_ORDERS` | `FOLLOWERS_ORDERS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `FOREGROUND_STATE` | `FOREGROUND_STATE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `FallbackUrl` | `FallbackUrl` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `FbSearchMixin` | `FbSearchMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `FallbackUrl` | `FallbackUrl` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `FbSearchMixin` | `FbSearchMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `FbnsClient` | `FbnsClient` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
 | `FbnsDeviceAuth` | `FbnsDeviceAuth` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
 | `FeedbackRequired` | `FeedbackRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `FriendshipStatus` | `FriendshipStatus` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `FundraiserMixin` | `FundraiserMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `GQL_STUFF` | `GQL_STUFF` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `GRAPHQL_API_URL` | `GRAPHQL_API_URL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `GRAPHQL_PUBLIC_API_URL` | `GRAPHQL_PUBLIC_API_URL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `GRAPHQL_PUBLIC_WEB_API_URL` | `GRAPHQL_PUBLIC_WEB_API_URL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `GenericRequestError` | `GenericRequestError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `FriendshipStatus` | `FriendshipStatus` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `FundraiserMixin` | `FundraiserMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `GQL_STUFF` | `GQL_STUFF` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `GRAPHQL_API_URL` | `GRAPHQL_API_URL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `GRAPHQL_PUBLIC_API_URL` | `GRAPHQL_PUBLIC_API_URL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `GRAPHQL_PUBLIC_WEB_API_URL` | `GRAPHQL_PUBLIC_WEB_API_URL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `GenericRequestError` | `GenericRequestError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `GeoBlockRequired` | `GeoBlockRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `GraphQLRequestMixin` | `GraphQLRequestMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `Guide` | `Guide` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `Hashtag` | `Hashtag` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `HashtagError` | `HashtagError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `HashtagMixin` | `HashtagMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `GraphQLRequestMixin` | `GraphQLRequestMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `Guide` | `Guide` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `Hashtag` | `Hashtag` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `HashtagError` | `HashtagError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `HashtagMixin` | `HashtagMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `HashtagNotFound` | `HashtagNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `HashtagPageWarning` | `HashtagPageWarning` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `Highlight` | `Highlight` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `HighlightMixin` | `HighlightMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `HighlightNotFound` | `HighlightNotFound` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `IGTVConfigureError` | `IGTVConfigureError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `IGTVNotUpload` | `IGTVNotUpload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `IG_FBNS_APP_ID` | `IG_FBNS_APP_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `IG_PROFILE_TIMELINE_DOC_ID` | `IG_PROFILE_TIMELINE_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `IG_REALTIME_APP_ID` | `IG_REALTIME_APP_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `INBOX_TRAY_CLIENT_DOC_ID` | `INBOX_TRAY_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `INBOX_TRAY_FRIENDLY_NAME` | `INBOX_TRAY_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `INBOX_TRAY_ROOT_FIELD` | `INBOX_TRAY_ROOT_FIELD` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `INFO_FROM_MODULE` | `INFO_FROM_MODULE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `INFO_FROM_MODULES` | `INFO_FROM_MODULES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `HashtagPageWarning` | `HashtagPageWarning` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `Highlight` | `Highlight` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `HighlightMixin` | `HighlightMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `HighlightNotFound` | `HighlightNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `IGTVConfigureError` | `IGTVConfigureError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `IGTVNotUpload` | `IGTVNotUpload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `IG_FBNS_APP_ID` | `IG_FBNS_APP_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `IG_PROFILE_TIMELINE_DOC_ID` | `IG_PROFILE_TIMELINE_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `IG_REALTIME_APP_ID` | `IG_REALTIME_APP_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `INBOX_TRAY_CLIENT_DOC_ID` | `INBOX_TRAY_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `INBOX_TRAY_FRIENDLY_NAME` | `INBOX_TRAY_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `INBOX_TRAY_ROOT_FIELD` | `INBOX_TRAY_ROOT_FIELD` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `INFO_FROM_MODULE` | `INFO_FROM_MODULE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `INFO_FROM_MODULES` | `INFO_FROM_MODULES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `INT_16` | `INT_16` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `INT_32` | `INT_32` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `INT_64` | `INT_64` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `IRIS_SUB` | `IRIS_SUB` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `IRIS_SUB_RESPONSE` | `IRIS_SUB_RESPONSE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `InsightsMixin` | `InsightsMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `InstagramIdCodec` | `InstagramIdCodec` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `InstagrapiJSONEncoder` | `InstagrapiJSONEncoder` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `InvalidMediaId` | `InvalidMediaId` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `InvalidNonce` | `InvalidNonce` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `InvalidTargetUser` | `InvalidTargetUser` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `IsRegulatedC18Error` | `IsRegulatedC18Error` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `LEGACY_SIGNUP_WARNING` | `LEGACY_SIGNUP_WARNING` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `InsightsMixin` | `InsightsMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `InstagramIdCodec` | `InstagramIdCodec` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `InstagrapiJSONEncoder` | `InstagrapiJSONEncoder` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `InvalidMediaId` | `InvalidMediaId` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `InvalidNonce` | `InvalidNonce` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `InvalidTargetUser` | `InvalidTargetUser` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `IsRegulatedC18Error` | `IsRegulatedC18Error` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `LEGACY_SIGNUP_WARNING` | `LEGACY_SIGNUP_WARNING` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `LIST` | `LIST` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `LIST_BINARY` | `LIST_BINARY` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `LIST_INT_32` | `LIST_INT_32` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `LOGIN_EXPERIMENTS` | `LOGIN_EXPERIMENTS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `LastSeenInfo` | `LastSeenInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `LegacyForceSetNewPasswordForm` | `LegacyForceSetNewPasswordForm` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `LinkContext` | `LinkContext` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `Location` | `Location` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `LocationError` | `LocationError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `LocationMixin` | `LocationMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `LOGIN_EXPERIMENTS` | `LOGIN_EXPERIMENTS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `LastSeenInfo` | `LastSeenInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `LegacyForceSetNewPasswordForm` | `LegacyForceSetNewPasswordForm` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `LinkContext` | `LinkContext` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `Location` | `Location` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `LocationError` | `LocationError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `LocationMixin` | `LocationMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `LocationNotFound` | `LocationNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `LoginMixin` | `LoginMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `LoginMixin` | `LoginMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `LoginRequired` | `LoginRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `MAP` | `MAP` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `MAP_BINARY_BINARY` | `MAP_BINARY_BINARY` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `MAX_USER_COUNT` | `MAX_USER_COUNT` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MEDIA_COMMENTS_DOC_ID` | `MEDIA_COMMENTS_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MEDIA_INFO_DOC_ID` | `MEDIA_INFO_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MEDIA_TYPES_GQL` | `MEDIA_TYPES_GQL` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
+| `MAX_USER_COUNT` | `MAX_USER_COUNT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MEDIA_COMMENTS_DOC_ID` | `MEDIA_COMMENTS_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MEDIA_INFO_DOC_ID` | `MEDIA_INFO_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MEDIA_TYPES_GQL` | `MEDIA_TYPES_GQL` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
 | `MESSAGE` | `MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `MESSAGE_SYNC` | `MESSAGE_SYNC` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `METADATA_FFMPEG_MESSAGE` | `METADATA_FFMPEG_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `MOVIEPY_2_FFMPEG_MESSAGE` | `MOVIEPY_2_FFMPEG_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `MOVIEPY_2_INSTALL_MESSAGE` | `MOVIEPY_2_INSTALL_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
+| `METADATA_FFMPEG_MESSAGE` | `METADATA_FFMPEG_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `MOVIEPY_2_FFMPEG_MESSAGE` | `MOVIEPY_2_FFMPEG_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `MOVIEPY_2_INSTALL_MESSAGE` | `MOVIEPY_2_INSTALL_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
 | `MQTToTConnection` | `MQTToTConnection` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
 | `MQTToTTopics` | `MQTToTTopics` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `MUSIC_PRODUCT` | `MUSIC_PRODUCT` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MUTE_ALL` | `MUTE_ALL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MUTE_ALL_ITEMS` | `MUTE_ALL_ITEMS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `MUTUAL_FOLLOWERS` | `MUTUAL_FOLLOWERS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `Media` | `Media` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MediaCommentsPreview` | `MediaCommentsPreview` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MediaDashInfo` | `MediaDashInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MediaDimensions` | `MediaDimensions` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MediaError` | `MediaError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `MediaInlineComment` | `MediaInlineComment` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MediaMixin` | `MediaMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `MUSIC_PRODUCT` | `MUSIC_PRODUCT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MUTE_ALL` | `MUTE_ALL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MUTE_ALL_ITEMS` | `MUTE_ALL_ITEMS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `MUTUAL_FOLLOWERS` | `MUTUAL_FOLLOWERS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `Media` | `Media` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MediaCommentsPreview` | `MediaCommentsPreview` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MediaDashInfo` | `MediaDashInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MediaDimensions` | `MediaDimensions` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MediaError` | `MediaError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `MediaInlineComment` | `MediaInlineComment` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MediaMixin` | `MediaMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `MediaNotFound` | `MediaNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `MediaOembed` | `MediaOembed` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
+| `MediaOembed` | `MediaOembed` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
 | `MediaUnavailable` | `MediaUnavailable` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `MediaXma` | `MediaXma` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MessageLink` | `MessageLink` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MessageReaction` | `MessageReaction` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MessageReactions` | `MessageReactions` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `MultipleAccountsMixin` | `MultipleAccountsMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `NATIVE_ABI` | `NATIVE_ABI` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `NativeLibraryAsset` | `NativeLibraryAsset` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `NotFoundError` | `NotFoundError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `Note` | `Note` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `NoteAudience` | `NoteAudience` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `NoteMixin` | `NoteMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `MediaXma` | `MediaXma` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MessageLink` | `MessageLink` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MessageReaction` | `MessageReaction` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MessageReactions` | `MessageReactions` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `MultipleAccountsMixin` | `MultipleAccountsMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `NATIVE_ABI` | `NATIVE_ABI` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `NativeLibraryAsset` | `NativeLibraryAsset` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `NotFoundError` | `NotFoundError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `Note` | `Note` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `NoteAudience` | `NoteAudience` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `NoteMixin` | `NoteMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `NoteNotFound` | `NoteNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `NotificationMixin` | `NotificationMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `POST_TYPE` | `POST_TYPE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `POST_TYPES` | `POST_TYPES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `NotificationMixin` | `NotificationMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `POST_TYPE` | `POST_TYPE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `POST_TYPES` | `POST_TYPES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `PP` | `PP` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `PRIVATE_GRAPHQL_QUERY_URL` | `PRIVATE_GRAPHQL_QUERY_URL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `PRIVATE_GRAPHQL_WWW_DOMAIN` | `PRIVATE_GRAPHQL_WWW_DOMAIN` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `PUBLIC_API_URL` | `PUBLIC_API_URL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `PUBLIC_WEB_APP_ID` | `PUBLIC_WEB_APP_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `PUBLIC_WEB_ASBD_ID` | `PUBLIC_WEB_ASBD_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `PRIVATE_GRAPHQL_QUERY_URL` | `PRIVATE_GRAPHQL_QUERY_URL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `PRIVATE_GRAPHQL_WWW_DOMAIN` | `PRIVATE_GRAPHQL_WWW_DOMAIN` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `PUBLIC_API_URL` | `PUBLIC_API_URL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `PUBLIC_WEB_APP_ID` | `PUBLIC_WEB_APP_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `PUBLIC_WEB_ASBD_ID` | `PUBLIC_WEB_ASBD_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `PUBSUB` | `PUBSUB` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `PasswordMixin` | `PasswordMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `PhotoConfigureError` | `PhotoConfigureError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `PhotoConfigureStoryError` | `PhotoConfigureStoryError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `PhotoNotUpload` | `PhotoNotUpload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `PasswordMixin` | `PasswordMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `PhotoConfigureError` | `PhotoConfigureError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `PhotoConfigureStoryError` | `PhotoConfigureStoryError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `PhotoNotUpload` | `PhotoNotUpload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `PleaseWaitFewMinutes` | `PleaseWaitFewMinutes` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `PostLoginFlowMixin` | `PostLoginFlowMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `PreLoginFlowMixin` | `PreLoginFlowMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `PostLoginFlowMixin` | `PostLoginFlowMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `PreLoginFlowMixin` | `PreLoginFlowMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `PreLoginRequired` | `PreLoginRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `PrivateAccount` | `PrivateAccount` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `PrivateError` | `PrivateError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `PrivateRequestMixin` | `PrivateRequestMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ProfilePublicMixin` | `ProfilePublicMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `ProxyAddressIsBlocked` | `ProxyAddressIsBlocked` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ProxyError` | `ProxyError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `PublicRequestMixin` | `PublicRequestMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `REALTIME_HOST` | `REALTIME_HOST` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `PrivateRequestMixin` | `PrivateRequestMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ProfilePublicMixin` | `ProfilePublicMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `ProxyAddressIsBlocked` | `ProxyAddressIsBlocked` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ProxyError` | `ProxyError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `PublicRequestMixin` | `PublicRequestMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `REALTIME_HOST` | `REALTIME_HOST` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `REALTIME_SUB` | `REALTIME_SUB` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `REALTIME_SUBSCRIBE_TOPICS` | `REALTIME_SUBSCRIBE_TOPICS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `REELS_TRAY_REASON` | `REELS_TRAY_REASON` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `REALTIME_SUBSCRIBE_TOPICS` | `REALTIME_SUBSCRIBE_TOPICS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `REELS_TRAY_REASON` | `REELS_TRAY_REASON` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `REGION_HINT` | `REGION_HINT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `REG_REQUEST` | `REG_REQUEST` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `REG_RESPONSE` | `REG_RESPONSE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `RateLimitError` | `RateLimitError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `RealtimeClient` | `RealtimeClient` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `RealtimeMixin` | `RealtimeMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `RecaptchaChallengeForm` | `RecaptchaChallengeForm` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ReelsMixin` | `ReelsMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `RelatedProfileRequired` | `RelatedProfileRequired` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `Relationship` | `Relationship` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `RelationshipShort` | `RelationshipShort` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ReloginAttemptExceeded` | `ReloginAttemptExceeded` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ReplyMessage` | `ReplyMessage` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ResetPasswordError` | `ResetPasswordError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `Resource` | `Resource` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SEARCH_MODE` | `SEARCH_MODE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SEARCH_MODES` | `SEARCH_MODES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SELECTED_FILTER` | `SELECTED_FILTER` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SELECTED_FILTERS` | `SELECTED_FILTERS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SEND_ATTRIBUTE` | `SEND_ATTRIBUTE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SEND_ATTRIBUTES` | `SEND_ATTRIBUTES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SEND_ATTRIBUTES_MEDIA` | `SEND_ATTRIBUTES_MEDIA` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SEND_ATTRIBUTE_MEDIA` | `SEND_ATTRIBUTE_MEDIA` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `RealtimeClient` | `RealtimeClient` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `RealtimeMixin` | `RealtimeMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `RecaptchaChallengeForm` | `RecaptchaChallengeForm` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ReelsMixin` | `ReelsMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `RelatedProfileRequired` | `RelatedProfileRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `Relationship` | `Relationship` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `RelationshipShort` | `RelationshipShort` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ReloginAttemptExceeded` | `ReloginAttemptExceeded` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ReplyMessage` | `ReplyMessage` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ResetPasswordError` | `ResetPasswordError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `Resource` | `Resource` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SEARCH_MODE` | `SEARCH_MODE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SEARCH_MODES` | `SEARCH_MODES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SELECTED_FILTER` | `SELECTED_FILTER` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SELECTED_FILTERS` | `SELECTED_FILTERS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SEND_ATTRIBUTE` | `SEND_ATTRIBUTE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SEND_ATTRIBUTES` | `SEND_ATTRIBUTES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SEND_ATTRIBUTES_MEDIA` | `SEND_ATTRIBUTES_MEDIA` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SEND_ATTRIBUTE_MEDIA` | `SEND_ATTRIBUTE_MEDIA` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `SEND_MESSAGE` | `SEND_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `SEND_MESSAGE_RESPONSE` | `SEND_MESSAGE_RESPONSE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `SETTING_VALUE` | `SETTING_VALUE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SETTING_VALUE_ITEMS` | `SETTING_VALUE_ITEMS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SMS` | `SMS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `SOFTWARE` | `SOFTWARE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
+| `SETTING_VALUE` | `SETTING_VALUE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SETTING_VALUE_ITEMS` | `SETTING_VALUE_ITEMS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SMS` | `SMS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `SOFTWARE` | `SOFTWARE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
 | `STOP` | `STOP` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `STORY_BUILDER_PILLOW_MESSAGE` | `STORY_BUILDER_PILLOW_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/story.ts` |
-| `STORY_BUILDER_VIDEO_EXTRA_MESSAGE` | `STORY_BUILDER_VIDEO_EXTRA_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/story.ts` |
+| `STORY_BUILDER_PILLOW_MESSAGE` | `STORY_BUILDER_PILLOW_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
+| `STORY_BUILDER_VIDEO_EXTRA_MESSAGE` | `STORY_BUILDER_VIDEO_EXTRA_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
 | `STRUCT` | `STRUCT` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `SUPPORTED_CAPABILITIES` | `SUPPORTED_CAPABILITIES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `ScrubberSpritesheetInfo` | `ScrubberSpritesheetInfo` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ScrubberSpritesheetInfoCandidates` | `ScrubberSpritesheetInfoCandidates` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SecondaryAccount` | `SecondaryAccount` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SecondaryAccountError` | `SecondaryAccountError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `SelectContactPointRecoveryForm` | `SelectContactPointRecoveryForm` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `SUPPORTED_CAPABILITIES` | `SUPPORTED_CAPABILITIES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `ScrubberSpritesheetInfo` | `ScrubberSpritesheetInfo` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ScrubberSpritesheetInfoCandidates` | `ScrubberSpritesheetInfoCandidates` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SecondaryAccount` | `SecondaryAccount` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SecondaryAccountError` | `SecondaryAccountError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `SelectContactPointRecoveryForm` | `SelectContactPointRecoveryForm` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `SentryBlock` | `SentryBlock` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `Session` | `Session` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `Share` | `Share` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `ShareDecodeError` | `ShareDecodeError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `ShareMixin` | `ShareMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `SharedMediaImageCandidate` | `SharedMediaImageCandidate` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SharedMediaImageVersions` | `SharedMediaImageVersions` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SignUpMixin` | `SignUpMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `SignupSpamError` | `SignupSpamError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `SocketMQTToTTransport` | `SocketMQTToTTransport` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `Story` | `Story` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryArchiveDay` | `StoryArchiveDay` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryBuild` | `StoryBuild` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryBuilder` | `StoryBuilder` | Portado | Implementado/alias adicionado | `src/reference/story.ts` |
-| `StoryHashtag` | `StoryHashtag` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryLink` | `StoryLink` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryLocation` | `StoryLocation` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryMedia` | `StoryMedia` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryMention` | `StoryMention` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryMixin` | `StoryMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `Session` | `Session` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `Share` | `Share` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `ShareDecodeError` | `ShareDecodeError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `ShareMixin` | `ShareMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `SharedMediaImageCandidate` | `SharedMediaImageCandidate` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SharedMediaImageVersions` | `SharedMediaImageVersions` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SignUpMixin` | `SignUpMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `SignupSpamError` | `SignupSpamError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `SocketMQTToTTransport` | `SocketMQTToTTransport` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `Story` | `Story` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryArchiveDay` | `StoryArchiveDay` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryBuild` | `StoryBuild` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryBuilder` | `StoryBuilder` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
+| `StoryHashtag` | `StoryHashtag` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryLink` | `StoryLink` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryLocation` | `StoryLocation` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryMedia` | `StoryMedia` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryMention` | `StoryMention` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryMixin` | `StoryMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `StoryNotFound` | `StoryNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `StoryPoll` | `StoryPoll` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StorySticker` | `StorySticker` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `StoryStickerLink` | `StoryStickerLink` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `SubmitPhoneNumberForm` | `SubmitPhoneNumberForm` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `T` | `T` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `THREADS_LINKED_PROFILE_CLIENT_DOC_ID` | `THREADS_LINKED_PROFILE_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `THREADS_LINKED_PROFILE_FRIENDLY_NAME` | `THREADS_LINKED_PROFILE_FRIENDLY_NAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `THREADS_LINKED_PROFILE_ROOT_FIELD` | `THREADS_LINKED_PROFILE_ROOT_FIELD` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `THUMBNAIL_FFMPEG_MESSAGE` | `THUMBNAIL_FFMPEG_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `TIMELINE_FEED_REASON` | `TIMELINE_FEED_REASON` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `TIME_FRAME` | `TIME_FRAME` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `TIME_FRAMES` | `TIME_FRAMES` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `TOTP` | `TOTP` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `TOTPMixin` | `TOTPMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `StoryPoll` | `StoryPoll` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StorySticker` | `StorySticker` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `StoryStickerLink` | `StoryStickerLink` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `SubmitPhoneNumberForm` | `SubmitPhoneNumberForm` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `T` | `T` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `THREADS_LINKED_PROFILE_CLIENT_DOC_ID` | `THREADS_LINKED_PROFILE_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `THREADS_LINKED_PROFILE_FRIENDLY_NAME` | `THREADS_LINKED_PROFILE_FRIENDLY_NAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `THREADS_LINKED_PROFILE_ROOT_FIELD` | `THREADS_LINKED_PROFILE_ROOT_FIELD` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `THUMBNAIL_FFMPEG_MESSAGE` | `THUMBNAIL_FFMPEG_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `TIMELINE_FEED_REASON` | `TIMELINE_FEED_REASON` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `TIME_FRAME` | `TIME_FRAME` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `TIME_FRAMES` | `TIME_FRAMES` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `TOTP` | `TOTP` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `TOTPMixin` | `TOTPMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `TRUE` | `TRUE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
-| `TermsAccept` | `TermsAccept` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `TermsUnblock` | `TermsUnblock` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `TermsAccept` | `TermsAccept` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `TermsUnblock` | `TermsUnblock` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `ThriftDescriptor` | `ThriftDescriptor` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `ThriftTypes` | `ThriftTypes` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `TopSearchesPublicMixin` | `TopSearchesPublicMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `Track` | `Track` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `TrackMixin` | `TrackMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `TrackNotFound` | `TrackNotFound` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
+| `TopSearchesPublicMixin` | `TopSearchesPublicMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `Track` | `Track` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `TrackMixin` | `TrackMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `TrackNotFound` | `TrackNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
 | `TwoFactorRequired` | `TwoFactorRequired` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `TypesBaseModel` | `TypesBaseModel` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `USDID_REFRESH_MARGIN` | `USDID_REFRESH_MARGIN` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USDID_REGISTRATION_CLIENT_DOC_ID` | `USDID_REGISTRATION_CLIENT_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USDID_TOKEN_TTL` | `USDID_TOKEN_TTL` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_AGENT_BASE` | `USER_AGENT_BASE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_INFO_BY_USERNAME_V2_DOC_ID` | `USER_INFO_BY_USERNAME_V2_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_INFO_V2_DOC_ID` | `USER_INFO_V2_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_REPORT_REASON` | `USER_REPORT_REASON` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_REPORT_REASONS` | `USER_REPORT_REASONS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `USER_WEB_PROFILE_DOC_ID` | `USER_WEB_PROFILE_DOC_ID` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `UTC` | `UTC` | Portado | Implementado/alias adicionado | `src/reference/zones.ts` |
+| `TypesBaseModel` | `TypesBaseModel` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `USDID_REFRESH_MARGIN` | `USDID_REFRESH_MARGIN` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USDID_REGISTRATION_CLIENT_DOC_ID` | `USDID_REGISTRATION_CLIENT_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USDID_TOKEN_TTL` | `USDID_TOKEN_TTL` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_AGENT_BASE` | `USER_AGENT_BASE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_INFO_BY_USERNAME_V2_DOC_ID` | `USER_INFO_BY_USERNAME_V2_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_INFO_V2_DOC_ID` | `USER_INFO_V2_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_REPORT_REASON` | `USER_REPORT_REASON` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_REPORT_REASONS` | `USER_REPORT_REASONS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `USER_WEB_PROFILE_DOC_ID` | `USER_WEB_PROFILE_DOC_ID` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `UTC` | `UTC` | Presente | Nenhuma (já migrado) | `src/reference/zones.ts` |
 | `UnknownError` | `UnknownError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `UnsupportedError` | `UnsupportedError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `UnsupportedSettingValue` | `UnsupportedSettingValue` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `UploadAlbumMixin` | `UploadAlbumMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `UploadClipMixin` | `UploadClipMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `UploadIGTVMixin` | `UploadIGTVMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `UploadPhotoMixin` | `UploadPhotoMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `UploadVideoMixin` | `UploadVideoMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `User` | `User` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `UserError` | `UserError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `UserMixin` | `UserMixin` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `UnsupportedError` | `UnsupportedError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `UnsupportedSettingValue` | `UnsupportedSettingValue` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `UploadAlbumMixin` | `UploadAlbumMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `UploadClipMixin` | `UploadClipMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `UploadIGTVMixin` | `UploadIGTVMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `UploadPhotoMixin` | `UploadPhotoMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `UploadVideoMixin` | `UploadVideoMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `User` | `User` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `UserError` | `UserError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `UserMixin` | `UserMixin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `UserNotFound` | `UserNotFound` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
-| `UserShort` | `UserShort` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `Usertag` | `Usertag` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `UtlsH2Transport` | `UtlsH2Transport` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `UtlsPrivateSession` | `UtlsPrivateSession` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
-| `VIDEO_EXTRA_MESSAGE` | `VIDEO_EXTRA_MESSAGE` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `ValidationError` | `ValidationError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoConfigureError` | `VideoConfigureError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoConfigureStoryError` | `VideoConfigureStoryError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoMetadata` | `VideoMetadata` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `VideoNotDownload` | `VideoNotDownload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoNotUpload` | `VideoNotUpload` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoTooLongException` | `VideoTooLongException` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `VideoVersion` | `VideoVersion` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `Viewer` | `Viewer` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `VisualMedia` | `VisualMedia` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `VisualMediaContent` | `VisualMediaContent` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `VisualMediaUser` | `VisualMediaUser` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `WAIT_SECONDS` | `WAIT_SECONDS` | Portado | Implementado/alias adicionado | `src/reference/reference-constants.ts` |
-| `WrongCursorError` | `WrongCursorError` | Portado | Implementado/alias adicionado | `src/domain/errors.ts` |
-| `XDT_MEDIA_TYPES_GQL` | `XDT_MEDIA_TYPES_GQL` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `ZstdDecoder` | `ZstdDecoder` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `UserShort` | `UserShort` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `Usertag` | `Usertag` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `UtlsH2Transport` | `UtlsH2Transport` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `UtlsPrivateSession` | `UtlsPrivateSession` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
+| `VIDEO_EXTRA_MESSAGE` | `VIDEO_EXTRA_MESSAGE` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `ValidationError` | `ValidationError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoConfigureError` | `VideoConfigureError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoConfigureStoryError` | `VideoConfigureStoryError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoMetadata` | `VideoMetadata` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `VideoNotDownload` | `VideoNotDownload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoNotUpload` | `VideoNotUpload` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoTooLongException` | `VideoTooLongException` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `VideoVersion` | `VideoVersion` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `Viewer` | `Viewer` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `VisualMedia` | `VisualMedia` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `VisualMediaContent` | `VisualMediaContent` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `VisualMediaUser` | `VisualMediaUser` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `WAIT_SECONDS` | `WAIT_SECONDS` | Presente | Nenhuma (já migrado) | `src/reference/reference-constants.ts` |
+| `WrongCursorError` | `WrongCursorError` | Presente | Nenhuma (já migrado) | `src/domain/errors.ts` |
+| `XDT_MEDIA_TYPES_GQL` | `XDT_MEDIA_TYPES_GQL` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `ZstdDecoder` | `ZstdDecoder` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `account_change_picture` | `accountChangePicture` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `account_convert_to_business` | `accountConvertToBusiness` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `account_convert_to_creator` | `accountConvertToCreator` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -453,7 +453,7 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `account_set_private` | `accountSetPrivate` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `account_set_public` | `accountSetPublic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `accounts_create` | `accountsCreate` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `aclose` | `aclose` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `aclose` | `aclose` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `address_book_link` | `addressBookLink` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `address_book_unlink` | `addressBookUnlink` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `album_configure` | `albumConfigure` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -462,9 +462,9 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `album_download_origin` | `albumDownloadOrigin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `album_upload` | `albumUpload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `album_upload_with_music` | `albumUploadWithMusic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `analyze_video` | `analyzeVideo` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `analyze_video_for_upload` | `analyzeVideoForUpload` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `apply_settings` | `applySettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `analyze_video` | `analyzeVideo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `analyze_video_for_upload` | `analyzeVideoForUpload` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `apply_settings` | `applySettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `archive_medias` | `archiveMedias` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `archive_medias_paginated_v1` | `archiveMediasPaginatedV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `archive_medias_v1` | `archiveMediasV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -474,18 +474,18 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `archive_story_days_paginated_v1` | `archiveStoryDaysPaginatedV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `archive_story_days_v1` | `archiveStoryDaysV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `attestation_create_android_keystore` | `attestationCreateAndroidKeystore` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `attestation_params` | `attestationParams` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `authorization` | `authorization` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `base_headers` | `baseHeaders` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `attestation_params` | `attestationParams` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `authorization` | `authorization` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `base_headers` | `baseHeaders` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `bloks_action` | `bloksAction` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_ap_two_step_verification_code_entry` | `bloksApTwoStepVerificationCodeEntry` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_ap_two_step_verification_entrypoint` | `bloksApTwoStepVerificationEntrypoint` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_ap_two_step_verification_submit_code` | `bloksApTwoStepVerificationSubmitCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_app` | `bloksApp` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `bloks_apply_login_response` | `bloksApplyLoginResponse` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `bloks_apply_login_response` | `bloksApplyLoginResponse` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `bloks_async_action` | `bloksAsyncAction` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_caa_login` | `bloksCaaLogin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `bloks_caa_login_needs_two_step` | `bloksCaaLoginNeedsTwoStep` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `bloks_caa_login_needs_two_step` | `bloksCaaLoginNeedsTwoStep` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `bloks_caa_login_oauth_token_fetch` | `bloksCaaLoginOauthTokenFetch` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_caa_login_prepare` | `bloksCaaLoginPrepare` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_caa_login_process_client_data` | `bloksCaaLoginProcessClientData` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -493,10 +493,10 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `bloks_caa_resolve_two_step_verification` | `bloksCaaResolveTwoStepVerification` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_challenge_take_challenge` | `bloksChallengeTakeChallenge` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_change_password` | `bloksChangePassword` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `bloks_extract_aac` | `bloksExtractAac` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `bloks_extract_context_data` | `bloksExtractContextData` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `bloks_extract_login_response` | `bloksExtractLoginResponse` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `bloks_extract_two_step_verification_context` | `bloksExtractTwoStepVerificationContext` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `bloks_extract_aac` | `bloksExtractAac` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `bloks_extract_context_data` | `bloksExtractContextData` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `bloks_extract_login_response` | `bloksExtractLoginResponse` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `bloks_extract_two_step_verification_context` | `bloksExtractTwoStepVerificationContext` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `bloks_fxcal_link_reels_share` | `bloksFxcalLinkReelsShare` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_graphql_app` | `bloksGraphqlApp` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `bloks_two_step_verification_enter_backup_code` | `bloksTwoStepVerificationEnterBackupCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -507,14 +507,14 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `bloks_two_step_verification_verify_code` | `bloksTwoStepVerificationVerifyCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `budget` | `budget` | Presente | Nenhuma (já migrado) | `src/application/coordinators/relationships-coordinator.ts` |
 | `build_connection` | `buildConnection` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
-| `build_main` | `buildMain` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `build_native_library` | `buildNativeLibrary` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `byte_secret` | `byteSecret` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `build_main` | `buildMain` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `build_native_library` | `buildNativeLibrary` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `byte_secret` | `byteSecret` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `caa_reg_async_action` | `caaRegAsyncAction` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `caa_reg_graphql` | `caaRegGraphql` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `calc_crop` | `calcCrop` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `calc_resize` | `calcResize` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `captcha_resolve` | `captchaResolve` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `calc_crop` | `calcCrop` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `calc_resize` | `calcResize` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `captcha_resolve` | `captchaResolve` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `chaining` | `chaining` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_api` | `challengeApi` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_bloks_redirect_dismiss` | `challengeBloksRedirectDismiss` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -523,7 +523,7 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `challenge_flow` | `challengeFlow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_resolve` | `challengeResolve` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_resolve_contact_form` | `challengeResolveContactForm` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `challenge_resolve_new_password_form` | `challengeResolveNewPasswordForm` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `challenge_resolve_new_password_form` | `challengeResolveNewPasswordForm` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `challenge_resolve_simple` | `challengeResolveSimple` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_submit_phone_number` | `challengeSubmitPhoneNumber` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `challenge_verify_sms_captcha` | `challengeVerifySmsCaptcha` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -534,14 +534,14 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `check_phone_number` | `checkPhoneNumber` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `check_username` | `checkUsername` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `client` | `client` | Presente | Nenhuma (já migrado) | `src/client/helpers.ts` |
-| `client_app_version` | `clientAppVersion` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `client_app_version` | `clientAppVersion` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `clip_configure` | `clipConfigure` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_download` | `clipDownload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_download_by_url` | `clipDownloadByUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_info_for_creation` | `clipInfoForCreation` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_interest_topics` | `clipInterestTopics` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_mashup_info` | `clipMashupInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `clip_music_extra_data` | `clipMusicExtraData` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `clip_music_extra_data` | `clipMusicExtraData` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `clip_pin` | `clipPin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_seen` | `clipSeen` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_share_to_fb_config` | `clipShareToFbConfig` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -555,7 +555,7 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `clip_upload_as_reel_with_music` | `clipUploadAsReelWithMusic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `clip_upload_with_music` | `clipUploadWithMusic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `close` | `close` | Presente | Nenhuma (já migrado) | `src/mcp/server.ts` |
-| `close_all` | `closeAll` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `close_all` | `closeAll` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `close_friend_add` | `closeFriendAdd` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `close_friend_remove` | `closeFriendRemove` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `code` | `code` | Presente | Nenhuma (já migrado) | `src/mcp/json-rpc.ts` |
@@ -580,20 +580,20 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `connect` | `connect` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `connect_packet` | `connectPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
 | `content` | `content` | Presente | Nenhuma (já migrado) | `src/client/helpers.ts` |
-| `continuation` | `continuation` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `cookie_dict` | `cookieDict` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `continuation` | `continuation` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `cookie_dict` | `cookieDict` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `cookies` | `cookies` | Presente | Nenhuma (já migrado) | `src/reference/client-helpers.ts` |
-| `cookies_dict` | `cookiesDict` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `cookies_dict` | `cookiesDict` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `create_music_note` | `createMusicNote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `create_note` | `createNote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `create_secondary_account` | `createSecondaryAccount` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `creator_info` | `creatorInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `crop_thumbnail` | `cropThumbnail` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `date_time_original` | `dateTimeOriginal` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `decode` | `decode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `crop_thumbnail` | `cropThumbnail` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `date_time_original` | `dateTimeOriginal` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `decode` | `decode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `decode_packet` | `decodePacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `default` | `default` | Portado | Implementado/alias adicionado | `src/domain/types/reference-models.ts` |
-| `default_settings` | `defaultSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `default` | `default` | Presente | Nenhuma (já migrado) | `src/domain/types/reference-models.ts` |
+| `default_settings` | `defaultSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `delete_note` | `deleteNote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `device` | `device` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `direct_active_presence` | `directActivePresence` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -659,67 +659,67 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `disable_videos_notifications` | `disableVideosNotifications` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `disconnect` | `disconnect` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `discover_recommended_accounts_for_category_v1` | `discoverRecommendedAccountsForCategoryV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `dispatch_direct_realtime_event` | `dispatchDirectRealtimeEvent` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `dispatch_direct_realtime_payload` | `dispatchDirectRealtimePayload` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `dispatch_direct_realtime_event` | `dispatchDirectRealtimeEvent` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `dispatch_direct_realtime_payload` | `dispatchDirectRealtimePayload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `dispatch_fbns_message` | `dispatchFbnsMessage` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
-| `dispatch_message_sync` | `dispatchMessageSync` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `dispatch_message_sync` | `dispatchMessageSync` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `dispatch_packet` | `dispatchPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
-| `dispatch_realtime_sub` | `dispatchRealtimeSub` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `dst` | `dst` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `dump_instaman` | `dumpInstaman` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `dump_settings` | `dumpSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `dumps` | `dumps` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `dispatch_realtime_sub` | `dispatchRealtimeSub` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `dst` | `dst` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `dump_instaman` | `dumpInstaman` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `dump_settings` | `dumpSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `dumps` | `dumps` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `emit` | `emit` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/__tests__/reconnect.test.ts` |
 | `enable_posts_notifications` | `enablePostsNotifications` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `enable_reels_notifications` | `enableReelsNotifications` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `enable_stories_notifications` | `enableStoriesNotifications` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `enable_videos_notifications` | `enableVideosNotifications` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `encode` | `encode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `encode` | `encode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `explore_page` | `explorePage` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `explore_page_media_info` | `explorePageMediaInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `explore_reels` | `exploreReels` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `expose` | `expose` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `extract_about_v1` | `extractAboutV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_account` | `extractAccount` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_broadcast_channel` | `extractBroadcastChannel` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_collection` | `extractCollection` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_comment` | `extractComment` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_comment_gql` | `extractCommentGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_direct_media` | `extractDirectMedia` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_direct_message` | `extractDirectMessage` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_direct_response` | `extractDirectResponse` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_direct_short_thread` | `extractDirectShortThread` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_direct_thread` | `extractDirectThread` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `extract_guide_v1` | `extractGuideV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_hashtag_gql` | `extractHashtagGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_hashtag_v1` | `extractHashtagV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_highlight_v1` | `extractHighlightV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_location` | `extractLocation` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_media_comments_preview_gql` | `extractMediaCommentsPreviewGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_media_gql` | `extractMediaGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_media_inline_comment_gql` | `extractMediaInlineCommentGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_media_oembed` | `extractMediaOembed` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_media_v1` | `extractMediaV1` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `extract_media_v1_xma` | `extractMediaV1Xma` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_messages` | `extractMessages` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `extract_reply_message` | `extractReplyMessage` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_resource_gql` | `extractResourceGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_resource_v1` | `extractResourceV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_story_archive_day` | `extractStoryArchiveDay` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_story_gql` | `extractStoryGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_story_v1` | `extractStoryV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_story_web` | `extractStoryWeb` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_track` | `extractTrack` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_user_gql` | `extractUserGql` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_user_short` | `extractUserShort` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_user_v1` | `extractUserV1` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_usertag` | `extractUsertag` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
-| `extract_viewer` | `extractViewer` | Portado | Implementado/alias adicionado | `src/reference/extractors.ts` |
+| `extract_about_v1` | `extractAboutV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_account` | `extractAccount` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_broadcast_channel` | `extractBroadcastChannel` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_collection` | `extractCollection` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_comment` | `extractComment` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_comment_gql` | `extractCommentGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_direct_media` | `extractDirectMedia` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_direct_message` | `extractDirectMessage` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_direct_response` | `extractDirectResponse` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_direct_short_thread` | `extractDirectShortThread` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_direct_thread` | `extractDirectThread` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `extract_guide_v1` | `extractGuideV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_hashtag_gql` | `extractHashtagGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_hashtag_v1` | `extractHashtagV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_highlight_v1` | `extractHighlightV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_location` | `extractLocation` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_media_comments_preview_gql` | `extractMediaCommentsPreviewGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_media_gql` | `extractMediaGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_media_inline_comment_gql` | `extractMediaInlineCommentGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_media_oembed` | `extractMediaOembed` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_media_v1` | `extractMediaV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `extract_media_v1_xma` | `extractMediaV1Xma` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_messages` | `extractMessages` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `extract_reply_message` | `extractReplyMessage` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_resource_gql` | `extractResourceGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_resource_v1` | `extractResourceV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_story_archive_day` | `extractStoryArchiveDay` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_story_gql` | `extractStoryGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_story_v1` | `extractStoryV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_story_web` | `extractStoryWeb` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_track` | `extractTrack` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_user_gql` | `extractUserGql` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_user_short` | `extractUserShort` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_user_v1` | `extractUserV1` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_usertag` | `extractUsertag` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
+| `extract_viewer` | `extractViewer` | Presente | Nenhuma (já migrado) | `src/reference/extractors.ts` |
 | `fb_dtsg` | `fbDtsg` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `fbns_client` | `fbnsClient` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `fbns_client` | `fbnsClient` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `fbns_connect` | `fbnsConnect` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `fbns_disconnect` | `fbnsDisconnect` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `fbns_on` | `fbnsOn` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `fbns_on` | `fbnsOn` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `fbns_ping` | `fbnsPing` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `fbns_read_once` | `fbnsReadOnce` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `fbsearch_accounts_v2` | `fbsearchAccountsV2` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -738,38 +738,38 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `fetch_fb_dtsg` | `fetchFbDtsg` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `fetch_page` | `fetchPage` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
 | `fetch_suggestion_details` | `fetchSuggestionDetails` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `finish` | `finish` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `flush` | `flush` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `finish` | `finish` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `flush` | `flush` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `foreground_state_descriptors` | `foregroundStateDescriptors` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `friends_reels` | `friendsReels` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `from_client` | `fromClient` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `gen` | `gen` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `gen_password` | `genPassword` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `gen_token` | `genToken` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `gen_user_breadcrumb` | `genUserBreadcrumb` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `from_client` | `fromClient` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `gen` | `gen` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `gen_password` | `genPassword` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `gen_token` | `genToken` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `gen_user_breadcrumb` | `genUserBreadcrumb` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `generate_android_device_id` | `generateAndroidDeviceId` | Presente | Nenhuma (já migrado) | `src/utils/random.ts` |
 | `generate_jazoest` | `generateJazoest` | Presente | Nenhuma (já migrado) | `src/utils/random.ts` |
-| `generate_mutation_token` | `generateMutationToken` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `generate_otp` | `generateOtp` | Portado | Implementado/alias adicionado | `src/reference/client-helpers.ts` |
-| `generate_signature` | `generateSignature` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `generate_mutation_token` | `generateMutationToken` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `generate_otp` | `generateOtp` | Presente | Nenhuma (já migrado) | `src/reference/client-helpers.ts` |
+| `generate_signature` | `generateSignature` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `generate_uuid` | `generateUuid` | Presente | Nenhuma (já migrado) | `src/utils/random.ts` |
-| `generate_video_thumbnail` | `generateVideoThumbnail` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
+| `generate_video_thumbnail` | `generateVideoThumbnail` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
 | `get` | `get` | Presente | Nenhuma (já migrado) | `src/application/coordinators/content-shared.ts` |
 | `get_account_family_v1` | `getAccountFamilyV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `get_comments` | `getComments` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `get_note_by_user` | `getNoteByUser` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `get_note_text_by_user` | `getNoteTextByUser` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `get_comments` | `getComments` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `get_note_by_user` | `getNoteByUser` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `get_note_text_by_user` | `getNoteTextByUser` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `get_notes` | `getNotes` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `get_prefill_candidates` | `getPrefillCandidates` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `get_reels_tray_feed` | `getReelsTrayFeed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `get_settings` | `getSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `get_settings` | `getSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `get_signup_config` | `getSignupConfig` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `get_timeline_feed` | `getTimelineFeed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `get_usdid_settings` | `getUsdidSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `get_usdid_settings` | `getUsdidSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `graph_ql_subscribe` | `graphQlSubscribe` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
 | `graphql_request` | `graphqlRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `handle_async_request` | `handleAsyncRequest` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `handle_challenge_result` | `handleChallengeResult` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `handle_async_request` | `handleAsyncRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `handle_challenge_result` | `handleChallengeResult` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `hashtag_follow` | `hashtagFollow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `hashtag_following` | `hashtagFollowing` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `hashtag_info` | `hashtagInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -796,33 +796,33 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `highlight_edit` | `highlightEdit` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `highlight_info` | `highlightInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `highlight_info_v1` | `highlightInfoV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `highlight_pk_from_url` | `highlightPkFromUrl` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `highlight_pk_from_url` | `highlightPkFromUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `highlight_remove_stories` | `highlightRemoveStories` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `igtv_configure` | `igtvConfigure` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `igtv_download` | `igtvDownload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `igtv_download_by_url` | `igtvDownloadByUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `igtv_upload` | `igtvUpload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `init` | `init` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `inject_sessionid_to_public` | `injectSessionidToPublic` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `inject_sessionid_to_public` | `injectSessionidToPublic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `insights_account` | `insightsAccount` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `insights_media` | `insightsMedia` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `insights_media_feed_all` | `insightsMediaFeedAll` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `int_to_bytestring` | `intToBytestring` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `int_to_bytestring` | `intToBytestring` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `iris_subscribe` | `irisSubscribe` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
-| `is_current_or_newer_app_version` | `isCurrentOrNewerAppVersion` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `is_remote` | `isRemote` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `is_seen` | `isSeen` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `iter_hashtag_medias` | `iterHashtagMedias` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `iter_paginated` | `iterPaginated` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `iter_user_followers_v1` | `iterUserFollowersV1` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `iter_user_following_v1` | `iterUserFollowingV1` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `iter_user_medias` | `iterUserMedias` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `is_current_or_newer_app_version` | `isCurrentOrNewerAppVersion` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `is_remote` | `isRemote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `is_seen` | `isSeen` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `iter_hashtag_medias` | `iterHashtagMedias` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `iter_paginated` | `iterPaginated` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `iter_user_followers_v1` | `iterUserFollowersV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `iter_user_following_v1` | `iterUserFollowingV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `iter_user_medias` | `iterUserMedias` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `json` | `json` | Presente | Nenhuma (já migrado) | `src/infrastructure/http/public-api.ts` |
-| `json_value` | `jsonValue` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
+| `json_value` | `jsonValue` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
 | `last_seen_update_note` | `lastSeenUpdateNote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `liked_medias` | `likedMedias` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `load_library` | `loadLibrary` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `load_settings` | `loadSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `load_library` | `loadLibrary` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `load_settings` | `loadSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `location_build` | `locationBuild` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `location_complete` | `locationComplete` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `location_feed` | `locationFeed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -838,18 +838,18 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `location_search` | `locationSearch` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `location_search_name` | `locationSearchName` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `location_search_pk` | `locationSearchPk` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `location_story_sticker_id` | `locationStoryStickerId` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `location_story_sticker_id` | `locationStoryStickerId` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `login` | `login` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `login_by_sessionid` | `loginBySessionid` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `login_flow` | `loginFlow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `login_legacy` | `loginLegacy` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `logout` | `logout` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `manual_change_password` | `manualChangePassword` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `manual_input_code` | `manualInputCode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `manual_change_password` | `manualChangePassword` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `manual_input_code` | `manualInputCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `media_archive` | `mediaArchive` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_check_offensive_comment` | `mediaCheckOffensiveComment` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_check_offensive_comment_v2` | `mediaCheckOffensiveCommentV2` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `media_code_from_pk` | `mediaCodeFromPk` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `media_code_from_pk` | `mediaCodeFromPk` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `media_comment` | `mediaComment` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_comment_infos` | `mediaCommentInfos` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_comment_replies` | `mediaCommentReplies` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -886,8 +886,8 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `media_note_delete` | `mediaNoteDelete` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_oembed` | `mediaOembed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_pin` | `mediaPin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `media_pk` | `mediaPk` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `media_pk_from_code` | `mediaPkFromCode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `media_pk` | `mediaPk` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `media_pk_from_code` | `mediaPkFromCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `media_pk_from_url` | `mediaPkFromUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_save` | `mediaSave` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `media_search` | `mediaSearch` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -923,8 +923,8 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `music_verify_original_audio_title` | `musicVerifyOriginalAudioTitle` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `mute_posts_from_follow` | `mutePostsFromFollow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `mute_stories_from_follow` | `muteStoriesFromFollow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `native_library_asset` | `nativeLibraryAsset` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `new_client_context` | `newClientContext` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `native_library_asset` | `nativeLibraryAsset` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `new_client_context` | `newClientContext` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `new_feed_exist` | `newFeedExist` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `news_inbox_v1` | `newsInboxV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `notes_music_browser` | `notesMusicBrowser` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -957,12 +957,12 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `notification_view_count` | `notificationViewCount` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `on` | `on` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `one_tap_app_login` | `oneTapAppLogin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `parse_authorization` | `parseAuthorization` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `parse_authorization` | `parseAuthorization` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `parse_json_payload` | `parseJsonPayload` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `parse_packet_payload` | `parsePacketPayload` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `parse_packet_payload` | `parsePacketPayload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `password_encrypt` | `passwordEncrypt` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `password_publickeys` | `passwordPublickeys` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `photo` | `photo` | Portado | Implementado/alias adicionado | `src/reference/story.ts` |
+| `photo` | `photo` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
 | `photo_configure` | `photoConfigure` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `photo_configure_to_story` | `photoConfigureToStory` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `photo_download` | `photoDownload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -974,14 +974,14 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `photo_upload_to_story` | `photoUploadToStory` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `photo_upload_to_story_with_music` | `photoUploadToStoryWithMusic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `photo_upload_with_music` | `photoUploadWithMusic` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `pick_by_seed` | `pickBySeed` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `pick_by_seed` | `pickBySeed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `ping` | `ping` | Presente | Nenhuma (já migrado) | `src/mcp/client.ts` |
 | `post` | `post` | Presente | Nenhuma (já migrado) | `src/application/coordinators/content-shared.ts` |
 | `pre_login_flow` | `preLoginFlow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `prepare_image` | `prepareImage` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `prepare_story_image_fit` | `prepareStoryImageFit` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `prepare_video` | `prepareVideo` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `print_vid_info` | `printVidInfo` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
+| `prepare_image` | `prepareImage` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `prepare_story_image_fit` | `prepareStoryImageFit` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `prepare_video` | `prepareVideo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `print_vid_info` | `printVidInfo` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
 | `private_graphql_clips_profile` | `privateGraphqlClipsProfile` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `private_graphql_followers_list` | `privateGraphqlFollowersList` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `private_graphql_following_list` | `privateGraphqlFollowingList` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -993,39 +993,39 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `private_graphql_top_audio_trends_eligible_categories` | `privateGraphqlTopAudioTrendsEligibleCategories` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `private_graphql_update_inbox_tray_last_seen` | `privateGraphqlUpdateInboxTrayLastSeen` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `private_graphql_www_request` | `privateGraphqlWwwRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `private_headers` | `privateHeaders` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `private_lookup` | `privateLookup` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `private_headers` | `privateHeaders` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `private_lookup` | `privateLookup` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `private_request` | `privateRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `profile_related_info` | `profileRelatedInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `proxy` | `proxy` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `public_doc_id_graphql_request` | `publicDocIdGraphqlRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `public_graphql_request` | `publicGraphqlRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `public_head` | `publicHead` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `public_lookup` | `publicLookup` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `public_lookup` | `publicLookup` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `public_request` | `publicRequest` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `publish_json` | `publishJson` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
 | `push_struct` | `pushStruct` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `raise_for_status` | `raiseForStatus` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `raise_for_status` | `raiseForStatus` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `random_delay` | `randomDelay` | Presente | Nenhuma (já migrado) | `src/utils/time.ts` |
-| `rank_token` | `rankToken` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `rank_token` | `rankToken` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `read` | `read` | Presente | Nenhuma (já migrado) | `src/mcp/types.ts` |
-| `read_byte` | `readByte` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_bytes` | `readBytes` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_field` | `readField` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_list` | `readList` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_map` | `readMap` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `read_byte` | `readByte` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_bytes` | `readBytes` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_field` | `readField` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_list` | `readList` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_map` | `readMap` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `read_once` | `readOnce` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
 | `read_struct` | `readStruct` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `read_thrift_object` | `readThriftObject` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `read_value` | `readValue` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_varint` | `readVarint` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_video_metadata` | `readVideoMetadata` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `read_video_metadata_with_fallback` | `readVideoMetadataWithFallback` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `read_video_metadata_with_moviepy` | `readVideoMetadataWithMoviepy` | Portado | Implementado/alias adicionado | `src/reference/utils.ts` |
-| `realtime_client` | `realtimeClient` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `read_value` | `readValue` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_varint` | `readVarint` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_video_metadata` | `readVideoMetadata` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `read_video_metadata_with_fallback` | `readVideoMetadataWithFallback` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `read_video_metadata_with_moviepy` | `readVideoMetadataWithMoviepy` | Presente | Nenhuma (já migrado) | `src/reference/utils.ts` |
+| `realtime_client` | `realtimeClient` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `realtime_connect` | `realtimeConnect` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `realtime_disconnect` | `realtimeDisconnect` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `realtime_on` | `realtimeOn` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `realtime_on` | `realtimeOn` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `realtime_ping` | `realtimePing` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `realtime_read_once` | `realtimeReadOnce` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `recv_packet` | `recvPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/transport.ts` |
@@ -1033,14 +1033,14 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `reels_timeline_media` | `reelsTimelineMedia` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `register_push_token` | `registerPushToken` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
 | `register_token` | `registerToken` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
-| `registration` | `registration` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `registration` | `registration` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `relogin` | `relogin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `remove_bio_links` | `removeBioLinks` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `report_explore_media` | `reportExploreMedia` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `request` | `request` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `request_log` | `requestLog` | Portado | Implementado/alias adicionado | `src/reference/client-helpers.ts` |
+| `request_log` | `requestLog` | Presente | Nenhuma (já migrado) | `src/reference/client-helpers.ts` |
 | `reset_password` | `resetPassword` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `resolve` | `resolve` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `resolve` | `resolve` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `save` | `save` | Presente | Nenhuma (já migrado) | `src/infrastructure/session/session-store.ts` |
 | `search_followers` | `searchFollowers` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `search_followers_v1` | `searchFollowersV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1057,40 +1057,40 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `send_password_reset` | `sendPasswordReset` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `send_signup_sms_code` | `sendSignupSmsCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `send_verify_email` | `sendVerifyEmail` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `sessionid` | `sessionid` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_app` | `setApp` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_captcha_handler` | `setCaptchaHandler` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `sessionid` | `sessionid` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_app` | `setApp` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_captcha_handler` | `setCaptchaHandler` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `set_contact_point_prefill` | `setContactPointPrefill` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `set_cookies` | `setCookies` | Portado | Implementado/alias adicionado | `src/compatibility/reference-mixins.ts` |
+| `set_cookies` | `setCookies` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-mixins.ts` |
 | `set_country` | `setCountry` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `set_country_code` | `setCountryCode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_curl_options` | `setCurlOptions` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `set_country_code` | `setCountryCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_curl_options` | `setCurlOptions` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `set_device` | `setDevice` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `set_external_url` | `setExternalUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `set_ig_u_rur` | `setIgURur` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_ig_www_claim` | `setIgWwwClaim` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `set_ig_u_rur` | `setIgURur` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_ig_www_claim` | `setIgWwwClaim` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `set_locale` | `setLocale` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `set_proxy` | `setProxy` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `set_public_user_agent` | `setPublicUserAgent` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_push_disabled` | `setPushDisabled` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_retry_config` | `setRetryConfig` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_settings` | `setSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_timezone_name` | `setTimezoneName` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `set_public_user_agent` | `setPublicUserAgent` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_push_disabled` | `setPushDisabled` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_retry_config` | `setRetryConfig` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_settings` | `setSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_timezone_name` | `setTimezoneName` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `set_timezone_offset` | `setTimezoneOffset` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `set_tls_verify` | `setTlsVerify` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_usdid_settings` | `setUsdidSettings` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `set_user_agent` | `setUserAgent` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `set_tls_verify` | `setTlsVerify` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_usdid_settings` | `setUsdidSettings` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `set_user_agent` | `setUserAgent` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `set_uuids` | `setUuids` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
-| `set_verify` | `setVerify` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `share_code_from_url` | `shareCodeFromUrl` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `share_info` | `shareInfo` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `share_info_by_url` | `shareInfoByUrl` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `set_verify` | `setVerify` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `share_code_from_url` | `shareCodeFromUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `share_info` | `shareInfo` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `share_info_by_url` | `shareInfoByUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `signup` | `signup` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `signup_caa_email` | `signupCaaEmail` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `skywalker_subscribe` | `skywalkerSubscribe` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/realtime-client.ts` |
 | `small_delay` | `smallDelay` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `standalone_fundraiser_info_v1` | `standaloneFundraiserInfoV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `status_code` | `statusCode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `status_code` | `statusCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `sticker_tray` | `stickerTray` | Presente | Nenhuma (já migrado) | `src/client/IGClient.ts` |
 | `story_delete` | `storyDelete` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `story_download` | `storyDownload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1100,8 +1100,8 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `story_like` | `storyLike` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `story_likers` | `storyLikers` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `story_likers_chunk` | `storyLikersChunk` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `story_music_extra_data` | `storyMusicExtraData` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `story_pk_from_url` | `storyPkFromUrl` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `story_music_extra_data` | `storyMusicExtraData` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `story_pk_from_url` | `storyPkFromUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `story_poll_vote` | `storyPollVote` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `story_seen` | `storySeen` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `story_unlike` | `storyUnlike` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1111,30 +1111,30 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `sync_device_features` | `syncDeviceFeatures` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `sync_launcher` | `syncLauncher` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `text` | `text` | Presente | Nenhuma (já migrado) | `src/client/helpers.ts` |
-| `thread_id_from_message_sync_path` | `threadIdFromMessageSyncPath` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `thrift_descriptors` | `thriftDescriptors` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `thread_id_from_message_sync_path` | `threadIdFromMessageSyncPath` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `thrift_descriptors` | `thriftDescriptors` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `to_settings` | `toSettings` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/fbns-client.ts` |
-| `to_thrift` | `toThrift` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `to_thrift` | `toThrift` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `token` | `token` | Presente | Nenhuma (já migrado) | `src/reference/client-helpers.ts` |
 | `top_search` | `topSearch` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `totp_disable` | `totpDisable` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `totp_enable` | `totpEnable` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `totp_generate_code` | `totpGenerateCode` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `totp_generate_code` | `totpGenerateCode` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `totp_generate_seed` | `totpGenerateSeed` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `track_download_by_url` | `trackDownloadByUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `track_info_by_canonical_id` | `trackInfoByCanonicalId` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `track_info_by_id` | `trackInfoById` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `track_stream_info_by_id` | `trackStreamInfoById` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `truncate_log_text` | `truncateLogText` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `truncate_log_text` | `truncateLogText` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `try_decompress_payload` | `tryDecompressPayload` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
 | `unmute_posts_from_follow` | `unmutePostsFromFollow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `unmute_stories_from_follow` | `unmuteStoriesFromFollow` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `url` | `url` | Presente | Nenhuma (já migrado) | `src/client/helpers.ts` |
-| `usdid_generate` | `usdidGenerate` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `usdid_header` | `usdidHeader` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `usdid_public_key_der` | `usdidPublicKeyDer` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `usdid_generate` | `usdidGenerate` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `usdid_header` | `usdidHeader` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `usdid_public_key_der` | `usdidPublicKeyDer` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `usdid_register` | `usdidRegister` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `usdid_registration_token` | `usdidRegistrationToken` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `usdid_registration_token` | `usdidRegistrationToken` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `user_about_v1` | `userAboutV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `user_block` | `userBlock` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `user_clips` | `userClips` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1217,10 +1217,10 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `usertag_medias_paginated_v1` | `usertagMediasPaginatedV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `usertag_medias_v1` | `usertagMediasV1` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `usertag_medias_v1_chunk` | `usertagMediasV1Chunk` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `utcoffset` | `utcoffset` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `validate_external_url` | `validateExternalUrl` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `validate_url_fields` | `validateUrlFields` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
-| `vassert` | `vassert` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `utcoffset` | `utcoffset` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `validate_external_url` | `validateExternalUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `validate_url_fields` | `validateUrlFields` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
+| `vassert` | `vassert` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `very_small_delay` | `verySmallDelay` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `video` | `video` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
 | `video_configure` | `videoConfigure` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1228,7 +1228,7 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `video_download` | `videoDownload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `video_download_by_url` | `videoDownloadByUrl` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `video_download_by_url_origin` | `videoDownloadByUrlOrigin` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
-| `video_fit` | `videoFit` | Portado | Implementado/alias adicionado | `src/reference/story.ts` |
+| `video_fit` | `videoFit` | Presente | Nenhuma (já migrado) | `src/reference/story.ts` |
 | `video_refresh_resources` | `videoRefreshResources` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `video_rupload` | `videoRupload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `video_upload` | `videoUpload` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
@@ -1240,21 +1240,21 @@ Totais: 711 já migrados, 540 portados nesta auditoria, 0 ausentes.
 | `web_search_topsearch_hashtags` | `webSearchTopsearchHashtags` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `web_search_users` | `webSearchUsers` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-client.ts` |
 | `with_action_data` | `withActionData` | Presente | Nenhuma (já migrado) | `src/application/ports/private-api.ts` |
-| `with_coauthor_user_ids` | `withCoauthorUserIds` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `with_coauthor_user_ids` | `withCoauthorUserIds` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `with_default_data` | `withDefaultData` | Presente | Nenhuma (já migrado) | `src/application/ports/private-api.ts` |
-| `with_extra_data` | `withExtraData` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `with_extra_data` | `withExtraData` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `with_query_params` | `withQueryParams` | Presente | Nenhuma (já migrado) | `src/application/ports/private-api.ts` |
 | `write_bool` | `writeBool` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `write_connect_packet` | `writeConnectPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
-| `write_disconnect_packet` | `writeDisconnectPacket` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `write_disconnect_packet` | `writeDisconnectPacket` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `write_field` | `writeField` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `write_int` | `writeInt` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `write_pingreq_packet` | `writePingreqPacket` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `write_pingreq_packet` | `writePingreqPacket` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `write_publish_packet` | `writePublishPacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
 | `write_stop` | `writeStop` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `write_string` | `writeString` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `write_string` | `writeString` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `write_string_direct` | `writeStringDirect` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
 | `write_subscribe_packet` | `writeSubscribePacket` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/packets.ts` |
 | `write_thrift_object` | `writeThriftObject` | Presente | Nenhuma (já migrado) | `src/infrastructure/realtime/thrift.ts` |
-| `write_varbigint` | `writeVarbigint` | Portado | Implementado/alias adicionado | `src/compatibility/reference-extras.ts` |
+| `write_varbigint` | `writeVarbigint` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |
 | `write_varint` | `writeVarint` | Presente | Nenhuma (já migrado) | `src/compatibility/reference-extras.ts` |

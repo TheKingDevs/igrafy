@@ -1,3 +1,4 @@
+import type { ThrottleRetryOptions } from '../../core/retry.js'
 import type { DeviceSettings } from './device.js'
 import type { SessionStore, SessionStoreKind } from './session.js'
 
@@ -46,4 +47,6 @@ export interface IGClientOptions {
     readonly retryDelayMs?: number
     readonly ackTimeoutMs?: number
     readonly realtime?: IGRealtimeOptions
+    /** Opt-in bounded retry for HTTP 429 on credential-sending login requests. */
+    readonly loginThrottleRetry?: ThrottleRetryOptions
 }

@@ -19,6 +19,17 @@ import {
     IG_ANDROID_SHBTS,
     IG_API_CONSTANTS
 } from '../config/constants.js'
+import {
+    redactThrottleContext,
+    throttleDelayMs,
+    type ThrottleRetryOptions
+} from '../../core/retry.js'
+import {
+    assertSafeHttpUrl,
+    isAllowedInstagramHost,
+    redactUrl,
+    sanitizeRecord
+} from '../../shared/url-guard.js'
 
 export interface RequestContext {
     domain: string
@@ -47,6 +58,8 @@ export interface RequestContext {
     retries: number
     /** Minimum spacing between login requests; mirrors the client's small delay. */
     loginRequestIntervalMs?: number
+    /** Opt-in throttle retry policy for credential-sending login requests. */
+    loginThrottleRetry?: ThrottleRetryOptions
     navChain?: string
     lastJson: Record<string, unknown>
     lastResponse?: Response
@@ -122,12 +135,18 @@ export class PrivateApi {
         return headers
     }
 
-    /** Full private headers (device, cookies, authorization) for direct uploads. */
+    /** Full private headers; credentials are only attached to platform origins. */
     public headers(url: string): Record<string, string> {
         const ctx = this.context
+        const parsed = new URL(url)
         const headers: Record<string, string> = {
             ...this.baseHeaders(),
-            Host: new URL(url).host
+            Host: parsed.host
+        }
+        delete headers.Cookie
+        if (!isAllowedInstagramHost(parsed.hostname, [ctx.domain])) {
+            ctx.logger?.warn('Dropped credentials for non-platform URL', { url: redactUrl(url) })
+            return headers
         }
         const cookieHeader = Object.entries(ctx.cookies)
             .filter(([, value]) => Boolean(value))
@@ -199,10 +218,14 @@ export class PrivateApi {
         }
 
         const domain = options.domain ?? ctx.domain ?? IG_API_CONSTANTS.apiDomain
+        if (!isAllowedInstagramHost(domain, [ctx.domain])) {
+            throw new TypeError(`Domain is not allowed: ${domain}`)
+        }
         const url = options.url ?? `https://${domain}/api${PrivateApi.endpointPath(endpoint)}`
+        assertSafeHttpUrl(url, { allowedHosts: [ctx.domain, domain], requireHttps: true })
         const headers: Record<string, string> = {
             ...this.headers(url),
-            ...(options.headers ?? {})
+            ...(sanitizeRecord(options.headers ?? {}) as Record<string, string>)
         }
 
         const params = options.params
@@ -232,6 +255,14 @@ export class PrivateApi {
         // Login endpoints have side effects and must not be replayed by the
         // transport retry budget; callers own retry decisions for those flows.
         const retries = options.login ? 0 : ctx.retries
+        const credentialSend =
+            endpoint.includes('send_login_request') || endpoint === 'accounts/login/'
+        const throttle: ThrottleRetryOptions | undefined =
+            options.login && credentialSend && options.throttleRetry !== false
+                ? (options.throttleRetry ?? ctx.loginThrottleRetry)
+                : undefined
+        const maxThrottleAttempts = Math.max(1, throttle?.maxAttempts ?? 1)
+        let throttleAttempts = 0
         let attempt = 0
         for (;;) {
             if (options.login) {
@@ -266,7 +297,7 @@ export class PrivateApi {
             ctx.lastJson = json
             ctx.logger.debug('private api request', {
                 method,
-                url: requestUrl,
+                url: redactUrl(requestUrl),
                 status: response.status
             })
 
@@ -285,6 +316,27 @@ export class PrivateApi {
             ctx.onSessionChanged?.()
 
             if (!response.ok) {
+                if (
+                    response.status === 429 &&
+                    throttle &&
+                    throttleAttempts + 1 < maxThrottleAttempts
+                ) {
+                    const retryAfter = response.headers.get('retry-after')
+                    const delayMs = throttleDelayMs(throttleAttempts + 1, throttle, retryAfter)
+                    throttleAttempts += 1
+                    ctx.logger.warn(
+                        'Login throttled; retrying with bounded backoff',
+                        redactThrottleContext({
+                            status: response.status,
+                            endpoint,
+                            attempt: throttleAttempts,
+                            delayMs,
+                            retryAfter
+                        })
+                    )
+                    await (throttle.delay ?? sleep)(delayMs)
+                    continue
+                }
                 if ([429, 500, 502, 503, 504].includes(response.status) && attempt++ < retries)
                     continue
                 throw errorFromResponse(response.status, json, response)

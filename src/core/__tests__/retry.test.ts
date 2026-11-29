@@ -1,47 +1,69 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { retryOperation } from '../retry.js'
+import { ClientThrottledError } from '../../domain/errors.js'
+import {
+    isThrottledError,
+    parseRetryAfterMs,
+    redactThrottleContext,
+    retryOnThrottle,
+    throttleDelayMs
+} from '../retry.js'
 
-describe('retryOperation', () => {
-    it('retries transient failures with linear backoff', async () => {
-        let attempts = 0
+describe('throttle retry helpers', () => {
+    it('parses numeric and date Retry-After values', () => {
+        const now = Date.parse('2026-01-01T00:00:00Z')
+        assert.equal(parseRetryAfterMs('2', now), 2000)
+        assert.equal(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:59 GMT', now), 59000)
+        assert.equal(parseRetryAfterMs('invalid', now), undefined)
+    })
+
+    it('computes bounded delays with a fixed random source', () => {
+        assert.equal(throttleDelayMs(1, { random: () => 0, jitter: 0 }, null), 1500)
+        assert.equal(throttleDelayMs(1, { random: () => 1, jitter: 0 }, null), 1500)
+        assert.equal(
+            throttleDelayMs(1, { random: () => 0, jitter: 0, respectRetryAfter: false }, '5'),
+            1500
+        )
+        assert.equal(throttleDelayMs(1, { random: () => 0, jitter: 0 }, '3'), 3000)
+    })
+
+    it('retries only throttled errors and redacts diagnostics', async () => {
         const delays: number[] = []
-        const onRetry: number[] = []
-
-        const value = await retryOperation(
+        let calls = 0
+        const error = new ClientThrottledError('Too many requests')
+        const result = await retryOnThrottle(
             async () => {
-                attempts += 1
-                if (attempts < 3) throw new Error('socket closed')
+                calls += 1
+                if (calls === 1) throw error
                 return 'ok'
             },
             {
-                maxAttempts: 4,
-                retryDelayMs: 25,
-                isRetryable: (error) => String(error).includes('socket'),
-                onRetry: (_error, attempt) => {
-                    onRetry.push(attempt)
-                },
+                maxAttempts: 2,
                 delay: async (ms) => {
                     delays.push(ms)
-                }
+                },
+                random: () => 0.5
             }
         )
-
-        assert.equal(value, 'ok')
-        assert.equal(attempts, 3)
-        assert.deepEqual(onRetry, [1, 2])
-        assert.deepEqual(delays, [25, 50])
-    })
-
-    it('stops immediately on a non-retryable error', async () => {
+        assert.equal(result, 'ok')
+        assert.equal(delays.length, 1)
+        assert.equal(isThrottledError(error), true)
+        assert.deepEqual(
+            redactThrottleContext({
+                status: 429,
+                endpoint: 'send_login_request',
+                password: 'secret'
+            }),
+            { status: 429, endpoint: 'send_login_request' }
+        )
         await assert.rejects(
-            retryOperation(
+            retryOnThrottle(
                 async () => {
-                    throw new Error('invalid payload')
+                    throw new Error('other')
                 },
-                { maxAttempts: 3 }
+                { maxAttempts: 3, delay: async () => undefined }
             ),
-            /invalid payload/
+            /other/
         )
     })
 })
