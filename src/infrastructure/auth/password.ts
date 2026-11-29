@@ -41,7 +41,7 @@ export const passwordPublicKeys = async (api: PasswordApi): Promise<PasswordPubl
         })
     } catch {
         // Instagram often answers with a non-200 body while still sending the
-        // encryption headers. aiograpi inspects the raw response too.
+        // encryption headers. reference implementation inspects the raw response too.
     }
 
     const headers = api.context.lastHeaders
@@ -67,7 +67,7 @@ const importRsaKey = (encoded: string): KeyObject => {
 }
 
 /**
- * Instagram password encryption v4, ported from aiograpi `password_encrypt`:
+ * Instagram password encryption v4, ported from reference implementation `password_encrypt`:
  * `#PWD_INSTAGRAM:4:<timestamp>:<base64(blob)>`.
  */
 export const encryptPassword = async (api: PasswordApi, password: string): Promise<string> => {

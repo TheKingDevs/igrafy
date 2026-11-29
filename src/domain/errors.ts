@@ -1,4 +1,4 @@
-/** Error hierarchy mirroring aiograpi exceptions with raw payload retention. */
+/** Error hierarchy mirroring reference implementation exceptions with raw payload retention. */
 export interface ErrorData {
     message?: string
     error_type?: string
@@ -173,7 +173,7 @@ export class ValidationError extends Error {
     }
 }
 
-/** Map a failed private-API response to the closest aiograpi exception. */
+/** Map a failed private-API response to the closest reference implementation exception. */
 export const errorFromResponse = (
     status: number,
     data: ErrorData,

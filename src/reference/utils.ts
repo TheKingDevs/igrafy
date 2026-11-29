@@ -10,7 +10,7 @@ import {
 } from '../infrastructure/media/media.js'
 import { writePngPoster } from '../infrastructure/media/png.js'
 
-/** Direct ports of aiograpi/utils/*.py helpers. */
+/** Direct ports of reference implementation/utils/*.py helpers. */
 export const generateSignature = (data: string | Record<string, unknown>): string =>
     `signed_body=SIGNATURE.${encodeURIComponent(typeof data === 'string' ? data : compactJson(data))}`
 
@@ -106,7 +106,7 @@ export interface PaginatedPage<T> {
 
 export type PageFetcher<T> = (cursor: string | null, amount: number) => Promise<PaginatedPage<T>>
 
-/** Lazy async iterator with deduplication, matching aiograpi's iter_paginated. */
+/** Lazy async iterator with deduplication, matching the reference implementation's iter_paginated. */
 export async function* iterPaginated<T>(
     fetchPage: PageFetcher<T>,
     amount = 0,

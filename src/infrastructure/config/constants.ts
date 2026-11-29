@@ -1,6 +1,6 @@
 import type { DeviceSettings } from '../../domain/types/device.js'
 
-/** Static Instagram private-API constants, ported from aiograpi/config.py. */
+/** Static Instagram private-API constants, ported from the reference config.py. */
 export const IG_API_CONSTANTS = Object.freeze({
     apiDomain: 'i.instagram.com',
     appId: '567067343352427',
@@ -153,14 +153,14 @@ export const buildSoftware = (device: DeviceSettings): string =>
         device.androidRelease
     )
 
-/** Resolve an aiograpi app version to its version code and Bloks id. */
+/** Resolve an reference implementation app version to its version code and Bloks id. */
 export const resolveAppSettings = (appVersion: string): DeviceSettings => ({
     ...IG_DEFAULT_DEVICE,
     ...(IG_APP_SETTINGS[appVersion as keyof typeof IG_APP_SETTINGS] ?? {}),
     appVersion
 })
 
-/** Semantic comparison used by aiograpi's `is_current_or_newer_app_version`. */
+/** Semantic comparison used by the reference implementation's `is_current_or_newer_app_version`. */
 export const isCurrentOrNewerAppVersion = (version: string): boolean => {
     const parts = (value: string): number[] =>
         value.split('.').map((part) => {

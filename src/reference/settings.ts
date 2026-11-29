@@ -77,7 +77,7 @@ export const disableLoginThrottleRetry = (client: IGClient): boolean => {
 export const getLoginThrottleRetry = (client: IGClient): ThrottleRetryOptions | undefined =>
     client.getLoginThrottleRetry()
 
-/** Port of aiograpi's `set_retry_config`, stored for introspection at call sites. */
+/** Port of the reference implementation's `set_retry_config`, stored for introspection at call sites. */
 export const setRetryConfig = (client: IGClient, config: RetryConfig): RetryConfig => {
     const merged: RetryConfig = { ...getRetryConfig(client), ...config }
     configs.set(client, merged)
@@ -199,7 +199,7 @@ export const applySettings = (
     return result
 }
 
-/** Set or hydrate an app profile, matching aiograpi's `set_app` rules. */
+/** Set or hydrate an app profile, matching the reference implementation's `set_app` rules. */
 export const setApp = (
     client: IGClient,
     app?: string | Partial<DeviceSettings> | Record<string, unknown>,

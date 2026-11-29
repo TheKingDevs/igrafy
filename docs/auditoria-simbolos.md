@@ -1,6 +1,6 @@
 # Anexo — inventário símbolo a símbolo
 
-Gerado por `scripts/generate-parity-audit.py` a partir da AST do pacote de referência.
+Anexo histórico gerado a partir da AST do pacote de referência; o gerador foi removido.
 A coluna IGRAFY usa o nome camelCase exposto pelo pacote (direto ou pela fachada de compatibilidade).
 
 Totais: 1251 já migrados, 0 portados nesta auditoria, 0 ausentes.

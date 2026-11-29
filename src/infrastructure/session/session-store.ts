@@ -19,7 +19,7 @@ export class MemorySessionStore implements SessionStore {
     }
 }
 
-/** JSON file store, equivalent to aiograpi `dump_settings`/`load_settings`. */
+/** JSON file store, equivalent to reference implementation `dump_settings`/`load_settings`. */
 export class FileSessionStore implements SessionStore {
     public constructor(private readonly path: string) {}
 

@@ -1,4 +1,4 @@
-/** Compact JSON, equivalent to aiograpi's `dumps()`. */
+/** Compact JSON, equivalent to the reference implementation's `dumps()`. */
 export const compactJson = (value: unknown): string => JSON.stringify(value)
 
 /** `signed_body=SIGNATURE.<url-encoded json>` for Instagram's private API. */
@@ -15,7 +15,7 @@ export const asRecord = (value: unknown): Record<string, unknown> =>
 
 export const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
-/** `Bearer IGT:2:<base64(compact json)>` from aiograpi `authorization_data`. */
+/** `Bearer IGT:2:<base64(compact json)>` from reference implementation `authorization_data`. */
 export const buildAuthorizationHeader = (data: Record<string, unknown>): string =>
     `Bearer IGT:2:${Buffer.from(compactJson(data)).toString('base64')}`
 

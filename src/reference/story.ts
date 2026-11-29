@@ -42,7 +42,7 @@ export const STORY_BUILDER_VIDEO_EXTRA_MESSAGE =
 export const STORY_BUILDER_PILLOW_MESSAGE =
     'StoryBuilder photo rendering requires an injected image renderer.'
 
-/** Port of aiograpi/story.py; rendering is delegated to an injected adapter. */
+/** Port of reference implementation/story.py; rendering is delegated to an injected adapter. */
 export class StoryBuilder {
     public static readonly width = 720
     public static readonly height = 1280

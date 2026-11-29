@@ -2,7 +2,7 @@ import { resolveMedia, type MediaSource, sniffMimeType } from '../infrastructure
 import { analyzeVideoForUpload, type AnalyzedVideo, type VideoRenderer } from './utils.js'
 import { createNodeVideoRenderer } from './node-renderer.js'
 
-/** Geometry and media-preparation helpers ported from aiograpi/image_util.py. */
+/** Geometry and media-preparation helpers ported from the reference image_util.py. */
 export type Size = readonly [width: number, height: number]
 export type AspectRatio = number | readonly [min: number, max: number]
 

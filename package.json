@@ -175,8 +175,7 @@
         "format:check": "prettier --check src scripts examples",
         "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
         "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
-        "example": "tsx",
-        "generate:compat": "node scripts/generate-compat.cjs"
+        "example": "tsx"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

@@ -43,7 +43,7 @@ const REQUEST_OPTION_KEYS: ReadonlySet<string> = new Set([
     'signal'
 ])
 
-/** Support both `request(endpoint, options)` and aiograpi's `request(endpoint, data, options)`. */
+/** Support both `request(endpoint, options)` and the reference implementation's `request(endpoint, data, options)`. */
 export const normalizeRequestOptions = (
     optionsOrData: PrivateRequestOptions | Record<string, unknown> = {},
     extra: PrivateRequestOptions = {}

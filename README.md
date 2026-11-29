@@ -255,7 +255,7 @@ await client.graphql.queryRequest('ProfileQuery', 'user', {}, 'doc-id')
 
 Corpos POST são assinados como `signed_body=SIGNATURE.<json codificado>` por padrão. Use `{ signed: false }` quando o endpoint exigir corpo JSON puro.
 
-O helper geral `expose()` (equivalente ao `qe/expose/` do aiograpi) também está disponível:
+O helper geral `expose()` (equivalente ao `qe/expose/` do referência) também está disponível:
 
 ```ts
 await client.expose()
@@ -316,7 +316,7 @@ shareCodeFromUrl('https://www.instagram.com/reel/ABC/?igsh=x') // 'ABC'
 DEFAULT_APP_VERSION // '449.0.0.52.84'
 ```
 
-O inventário completo, lado a lado com a árvore de referência, está em [`docs/auditoria-aiograpi-igrafy.md`](./docs/auditoria-aiograpi-igrafy.md), com anexos por módulo e por símbolo.
+O inventário completo, lado a lado com a árvore de referência, está em [`docs/auditoria-de-paridade.md`](./docs/auditoria-de-paridade.md), com anexos por módulo e por símbolo.
 
 ## Autenticação complementar e upload de mídia
 
@@ -416,10 +416,9 @@ npm run typecheck
 npm test
 npm run format
 npm run build
-npm run generate:compat
 ```
 
-O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. A metodologia e o resultado da auditoria de paridade estão em [`docs/paridade-aiograpi.md`](./docs/paridade-aiograpi.md).
+O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. A metodologia e o resultado da auditoria de paridade estão em [`docs/paridade.md`](./docs/paridade.md).
 
 ## Convenções de contribuição
 

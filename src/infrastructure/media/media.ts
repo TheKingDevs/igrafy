@@ -326,7 +326,7 @@ export async function readVideoCoverArt(
     return parseMp4CoverArt(data)
 }
 
-/** aiograpi-compatible fallback waveform for voice clips without decoded PCM. */
+/** reference-compatible fallback waveform for voice clips without decoded PCM. */
 export function defaultWaveform(size = 70): number[] {
     return Array.from({ length: size }, () => Number((0.2 + Math.random() * 0.75).toFixed(3)))
 }

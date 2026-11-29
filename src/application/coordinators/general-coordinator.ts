@@ -12,7 +12,7 @@ export interface GeneralCoordinatorDependencies {
 export class GeneralCoordinator {
     public constructor(private readonly deps: GeneralCoordinatorDependencies) {}
 
-    /** Boosts the profile-contextual-feed experiment, matching aiograpi's `expose()`. */
+    /** Boosts the profile-contextual-feed experiment, matching the reference implementation's `expose()`. */
     public expose(): Promise<Record<string, unknown>> {
         const { api, session } = this.deps
         return api.request(

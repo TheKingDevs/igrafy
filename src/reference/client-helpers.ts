@@ -228,7 +228,7 @@ export const highlightPkFromUrl = (url: string): string => {
 }
 
 /**
- * Adapt an eager coordinator collection to aiograpi's lazy iterator.
+ * Adapt an eager coordinator collection to the reference implementation's lazy iterator.
  * The page fetcher is replaced by one bounded fetch because the typed
  * coordinators already perform internal pagination.
  */
@@ -600,7 +600,7 @@ export const validateUrlFields = (data: ReferenceJsonRecord): ReferenceJsonRecor
     return result
 }
 
-/** Continuation/registration helpers exposed by aiograpi/secondary.py. */
+/** Continuation/registration helpers exposed by reference implementation/secondary.py. */
 export const continuation = async (
     client: IGClient,
     endpoint: string,

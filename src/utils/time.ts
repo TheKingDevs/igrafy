@@ -16,7 +16,7 @@ export const fromMicroseconds = (value: unknown): Date | null => {
     return new Date(Math.floor(Number(value) / 1000))
 }
 
-/** Delay bounds expressed in seconds, matching aiograpi `delay_range`. */
+/** Delay bounds expressed in seconds, matching reference implementation `delay_range`. */
 export const normalizeDelayRange = (
     range: readonly [number, number] | undefined
 ): readonly [number, number] | undefined => {

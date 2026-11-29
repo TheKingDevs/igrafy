@@ -48,7 +48,7 @@ const EMPTY_AUTH: FbnsAuthState = Object.freeze({
     raw: {}
 })
 
-/** Mutable auth holder mirroring aiograpi `FbnsDeviceAuth`. */
+/** Mutable auth holder mirroring reference implementation `FbnsDeviceAuth`. */
 export class FbnsDeviceAuth {
     public clientId = ''
     public userId = 0

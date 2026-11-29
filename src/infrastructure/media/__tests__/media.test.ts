@@ -101,7 +101,7 @@ describe('media helpers', () => {
         assert.deepEqual([...(cover?.data ?? [])], [...jpeg])
     })
 
-    it('reads mp4 metadata and builds aiograpi-style waveforms', () => {
+    it('reads mp4 metadata and builds reference-style waveforms', () => {
         const metadata = parseMp4Metadata(Buffer.alloc(32))
         assert.deepEqual(metadata, {})
         assert.equal(defaultWaveform().length, 70)

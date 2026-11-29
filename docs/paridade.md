@@ -1,19 +1,19 @@
-# Paridade com aiograpi
+# Paridade com referência
 
-Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no branch `feat/mcp-integration`.
+Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no branch `main`.
 
 ## Resumo
 
 | Métrica | Resultado |
 | --- | ---: |
-| Métodos públicos `async` inventariados no aiograpi | 548 |
+| Métodos públicos `async` inventariados na referência | 548 |
 | Correspondência nominal (camelCase exato) | 548 (100%) |
 | Correspondência funcional ajustada | 548 (100%) |
 | Nomes públicos exclusivos por AST (funções, classes, constantes) | 1251 |
 | Nomes públicos localizados no igrafy | 1251 (100%) |
 | Gaps funcionais | 0 |
 
-A auditoria ampliada está em [`auditoria-aiograpi-igrafy.md`](./auditoria-aiograpi-igrafy.md), com os anexos [`auditoria-modulos.md`](./auditoria-modulos.md) (68 arquivos Python) e [`auditoria-simbolos.md`](./auditoria-simbolos.md) (1.251 nomes, lado a lado).
+A auditoria ampliada está em [`auditoria-de-paridade.md`](./auditoria-de-paridade.md), com os anexos [`auditoria-modulos.md`](./auditoria-modulos.md) (68 arquivos Python) e [`auditoria-simbolos.md`](./auditoria-simbolos.md) (1.251 nomes, lado a lado).
 
 A paridade nominal passou a ser completa com `ReferenceClient`, uma fachada que expõe os 548 nomes da referência em `camelCase` e delega para os coordenadores modernos. A API recomendada continua sendo a dos coordenadores (`user.infoByUsername()`, `posts.info()`, `message.sendImageFromFile()` etc.); a fachada existe para reduzir o custo de migração de código existente. Cada método gerado tem TSDoc com o nome original, o coordenador responsável, os argumentos da assinatura de referência e flags de modo injetadas quando o equivalente moderno usa um parâmetro booleano. A métrica funcional considera cada método da referência coberto quando existe um equivalente no cliente, seja pelo mesmo nome, por alias documentado ou por fluxo agrupado. Nenhuma das duas métricas garante identidade de assinatura ou de comportamento em produção.
 
@@ -74,7 +74,7 @@ Todos são exportados de forma nomeada pelo barrel `igrafy/coordinators` e pelo 
 
 `ReferenceClient` (exportado por `igrafy` e `igrafy/compatibility`) mantém os 548 nomes da referência em `camelCase` com TSDoc e os delega para o coordenador que implementa a operação. Exemplos: `userInfoByUsername()` → `users.infoByUsername()`, `mediaInfo()` → `posts.info()`, `notificationLikes()` → `notifications.set('likes', ...)`. Os argumentos são posicionais e seguem a ordem da assinatura de referência; os testes cobrem delegação, injeção de flags e falha quando um alvo não existe.
 
-O arquivo `src/compatibility/reference-client.ts` é gerado por `scripts/generate-compat.cjs` a partir de `scripts/compat-aliases.json`. A regeneração lê a árvore de mixins da implementação de referência e pode ser apontada com `AIOGRAPI_MIXINS`; o resultado gerado é commitado, então build e testes não dependem dessa árvore.
+O arquivo `src/compatibility/reference-client.ts` foi gerado a partir de `scripts/compat-aliases.json` e está versionado. Os geradores que liam a árvore externa foram removidos; build, testes e consumo do pacote não dependem dessa árvore.
 
 ## Login: alinhamento com a implementação de referência
 
@@ -93,7 +93,7 @@ O preflight `process_client_data_and_redirect` mantém `logged_out_user` vazio, 
 
 Também foram alinhados a extração de `IG-U-RUR`, `X-IG-WWW-Claim`, cookies e autorização do payload CAA, a persistência das chaves USDID/attestation na sessão e o envio de `X-Meta-Usdid` nas requisições privadas subsequentes.
 
-`recognigEffect` não entra na lista: não existe no aiograpi em working tree, branches, tags nem no histórico de commits. O envio de áudio real está coberto por `sendAudioFromFile()`/`sendAudioFromURL()` (voice attachment com waveform), sem campo de efeito/reconhecimento.
+`recognigEffect` não entra na lista: não existe na referência em working tree, branches, tags nem no histórico de commits. O envio de áudio real está coberto por `sendAudioFromFile()`/`sendAudioFromURL()` (voice attachment com waveform), sem campo de efeito/reconhecimento.
 
 ## Validação funcional
 

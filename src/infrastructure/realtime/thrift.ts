@@ -1,5 +1,5 @@
 /**
- * Minimal port of aiograpi's compact-Thrift dialect used by MQTToT.
+ * Minimal port of the reference implementation's compact-Thrift dialect used by MQTToT.
  *
  * This is *not* the Apache compact protocol: booleans use the 0x01/0x02 field
  * types, containers encode their item type in the high byte of the descriptor,

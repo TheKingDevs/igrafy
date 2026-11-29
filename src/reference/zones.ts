@@ -1,4 +1,4 @@
-/** Timezone helpers ported from aiograpi/zones.py (offsets are minutes, like timedelta). */
+/** Timezone helpers ported from the reference zones.py (offsets are minutes, like timedelta). */
 
 export const CET = Object.freeze({
     name: 'CET',

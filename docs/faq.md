@@ -33,7 +33,7 @@ O entrypoint é `dist/mcp/stdio-server.js`. A stdout é reservada para frames JS
 
 ## Falta um método da implementação antiga
 
-Use `ReferenceClient` ou `ReferenceExtras`. A auditoria cobre 1.251 nomes públicos exclusivos e está em [`auditoria-aiograpi-igrafy.md`](./auditoria-aiograpi-igrafy.md). Nomes que exigem binários nativos lançam `UnsupportedError` de forma explícita.
+Use `ReferenceClient` ou `ReferenceExtras`. A auditoria cobre 1.251 nomes públicos exclusivos e está em [`auditoria-de-paridade.md`](./auditoria-de-paridade.md). Nomes que exigem binários nativos lançam `UnsupportedError` de forma explícita.
 
 ## Como executar os exemplos?
 

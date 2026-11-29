@@ -1,6 +1,6 @@
-# Auditoria de paridade: aiograpi → igrafy
+# Auditoria de paridade: referência → igrafy
 
-Data: 29/11/2026. Branch local: `feat/mcp-integration`. Nenhuma alteração foi feita na árvore de referência (`/home/runner/workspace/aiograpi/`).
+Data: 29/11/2026. Branch local: `main`. Nenhuma alteração foi feita na árvore de referência (`árvore de referência externa`).
 
 ## O que foi comparado
 
@@ -19,7 +19,7 @@ Isso resulta em `1.389` ocorrências e `1.251` nomes públicos exclusivos. Cada 
 | `exceptions.py` (110 exceções) | `src/domain/errors.ts` | 110/110 | Completo | Hierarquia e mensagens exatas preservadas; `errorFromResponse` mapeia status HTTP. |
 | `config.py` (constantes e perfis) | `src/infrastructure/config/constants.ts` | 8/8 | Completo | Seis perfis em `IG_APP_SETTINGS`, `LOGIN_EXPERIMENTS`, `SUPPORTED_CAPABILITIES`, `SOFTWARE`. |
 | Constantes públicas dos demais módulos | `src/reference/reference-constants.ts` | 153/153 | Completo | Gerado por AST; nomes já exportados pela camada manual foram ignorados para evitar exports duplicados. |
-| `types.py` | `src/domain/types/reference-models.ts` | 83 interfaces + 1 type alias | Completo | Gerado por `scripts/generate-reference-types.py`; colisões renomeadas com prefixo `Reference`. |
+| `types.py` | `src/domain/types/reference-models.ts` | 83 interfaces + 1 type alias | Completo | Anexo histórico gerado a partir da AST; colisões renomeadas com prefixo `Reference`. |
 | `extractors.py` | `src/reference/extractors.ts` | 37/37 | Completo | 35 `extract_*` diretos e 2 aliases na fachada. |
 | 40 mixins do `Client` (548 métodos) | `src/compatibility/reference-client.ts` | 548/548 | Completo | Fachada gerada; delega para os coordenadores existentes. |
 | Helpers de Bloks, TOTP, USDID, realtime etc. | `src/compatibility/reference-extras.ts` | 161/161 | Completo | `ReferenceExtras` também expõe `buildMain` do StoryBuilder. |
@@ -37,17 +37,7 @@ Isso resulta em `1.389` ocorrências e `1.251` nomes públicos exclusivos. Cada 
 - [`docs/auditoria-modulos.md`](./auditoria-modulos.md): 68 linhas, uma por arquivo Python, com a quantidade de símbolos e todos os arquivos TypeScript de destino.
 - [`docs/auditoria-simbolos.md`](./auditoria-simbolos.md): 1.251 linhas, uma por nome público, no formato **REFERÊNCIA | IGRAFY | SITUAÇÃO | AÇÃO | ARQUIVO ALVO**.
 
-Ambos são regeneráveis:
-
-```bash
-python3 scripts/generate-parity-audit.py
-python3 scripts/generate-reference-types.py
-python3 scripts/generate-reference-constants.py
-npm run generate:compat
-python3 scripts/generate-reference-extras.py
-```
-
-Os arquivos gerados são versionados; build, testes e consumo do pacote não dependem da árvore de referência nem de Python.
+Os geradores que liam a árvore externa foram removidos. Os anexos permanecem versionados como registro histórico; build, testes e consumo do pacote não dependem da árvore de referência nem de Python.
 
 ## Como os nomes foram trazidos
 
@@ -72,4 +62,4 @@ Os arquivos gerados são versionados; build, testes e consumo do pacote não dep
 
 ## Validação
 
-Executada em Node 20.20.0 com `format:check`, `typecheck`, `lint`, `test`, `build`, smoke CJS/ESM, smoke stdio do MCP e `npm pack --dry-run`. Resultado consolidado no final de [`docs/paridade-aiograpi.md`](./paridade-aiograpi.md).
+Executada em Node 20.20.0 com `format:check`, `typecheck`, `lint`, `test`, `build`, smoke CJS/ESM, smoke stdio do MCP e `npm pack --dry-run`. Resultado consolidado no final de [`docs/paridade.md`](./paridade.md).

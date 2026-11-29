@@ -1,6 +1,6 @@
 import { ShareDecodeError } from '../domain/errors.js'
 
-/** Port of aiograpi/mixins/share.py. */
+/** Port of reference implementation/mixins/share.py. */
 export interface ShareInfo {
     readonly type: string
     readonly pk: string

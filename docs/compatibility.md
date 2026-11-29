@@ -27,7 +27,7 @@ await ref.userInfoByUsername('usuario')
 await ref.mediaInfo('123456789_456')
 ```
 
-A fachada é gerada por `npm run generate:compat` a partir de `scripts/compat-aliases.json`. Não edite `src/compatibility/reference-client.ts` manualmente.
+A fachada foi gerada a partir de `scripts/compat-aliases.json` e está versionada. Os geradores externos foram removidos; altere `src/compatibility/reference-client.ts` diretamente quando necessário.
 
 ## `ReferenceExtras`
 
@@ -59,10 +59,10 @@ extras.shareInfoByUrl('https://www.instagram.com/reel/ABC/')
 ## Diferenças importantes
 
 - **Argumentos:** a fachada segue a ordem posicional da referência. Coordenadores podem agrupar opções em objetos.
-- **Transportes:** funções que exigem curl/uTLS nativo permanecem como adaptadores explícitos; veja [Segurança](./security.md) e [`auditoria-aiograpi-igrafy.md`](./auditoria-aiograpi-igrafy.md).
+- **Transportes:** funções que exigem curl/uTLS nativo permanecem como adaptadores explícitos; veja [Segurança](./security.md) e [`auditoria-de-paridade.md`](./auditoria-de-paridade.md).
 - **Renderização:** `prepareVideo` e StoryBuilder aceitam renderizadores injetados; o fallback padrão usa recursos do Node quando disponível.
 - **Constantes:** 153 constantes públicas e 83 interfaces geradas estão em `igrafy/reference` e `igrafy/types`.
 
 ## Inventário
 
-O relatório completo está em [`auditoria-aiograpi-igrafy.md`](./auditoria-aiograpi-igrafy.md), com [anexo por módulo](./auditoria-modulos.md) e [anexo por símbolo](./auditoria-simbolos.md). A coluna `AUSENTE` está vazia: 1.251 nomes públicos exclusivos foram localizados.
+O relatório completo está em [`auditoria-de-paridade.md`](./auditoria-de-paridade.md), com [anexo por módulo](./auditoria-modulos.md) e [anexo por símbolo](./auditoria-simbolos.md). A coluna `AUSENTE` está vazia: 1.251 nomes públicos exclusivos foram localizados.

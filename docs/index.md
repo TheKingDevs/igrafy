@@ -23,10 +23,10 @@ Cliente TypeScript para a API privada do Instagram, com realtime MQTToT/FBNS, MC
 
 ## Auditoria de paridade
 
-- [Resumo lado a lado](./auditoria-aiograpi-igrafy.md)
+- [Resumo lado a lado](./auditoria-de-paridade.md)
 - [Inventário por módulo](./auditoria-modulos.md)
 - [Inventário por símbolo](./auditoria-simbolos.md)
-- [Relatório de migração e validação](./paridade-aiograpi.md)
+- [Relatório de migração e validação](./paridade.md)
 
 ## Convenções
 

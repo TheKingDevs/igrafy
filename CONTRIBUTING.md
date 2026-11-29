@@ -20,15 +20,13 @@ Obrigado por contribuir com o `igrafy`. Este documento descreve o fluxo de traba
 
 ## Arquivos gerados
 
-Os seguintes arquivos são versionados e gerados por scripts; altere o gerador, nunca o arquivo diretamente:
+Os arquivos abaixo são artefatos históricos versionados. Os geradores que liam a árvore de referência externa foram removidos; edite os arquivos diretamente e mantenha os testes de paridade:
 
-| Arquivo | Gerador |
-|---|---|
-| `src/compatibility/reference-client.ts` | `npm run generate:compat` |
-| `src/compatibility/reference-extras.ts` | `python3 scripts/generate-reference-extras.py` |
-| `src/domain/types/reference-models.ts` | `python3 scripts/generate-reference-types.py` |
-| `src/reference/reference-constants.ts` | `python3 scripts/generate-reference-constants.py` |
-| `docs/auditoria-modulos.md`, `docs/auditoria-simbolos.md` | `python3 scripts/generate-parity-audit.py` |
+- `src/compatibility/reference-client.ts`
+- `src/compatibility/reference-extras.ts`
+- `src/domain/types/reference-models.ts`
+- `src/reference/reference-constants.ts`
+- `docs/auditoria-modulos.md`, `docs/auditoria-simbolos.md`
 
 ## Validação
 

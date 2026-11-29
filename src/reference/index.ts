@@ -1,4 +1,4 @@
-/** Public surface of the aiograpi parity layer. */
+/** Public surface of the reference implementation parity layer. */
 export * from './extractors.js'
 export * from './utils.js'
 export * from './share.js'

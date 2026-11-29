@@ -2,7 +2,7 @@ import { decodeShortcode, encodeShortcode } from '../utils/id.js'
 import { asArray, asRecord, isPlainObject } from '../utils/json.js'
 import { fromMicroseconds } from '../utils/time.js'
 
-/** Port of aiograpi/extractors.py. Output is a plain normalized record. */
+/** Port of reference implementation/extractors.py. Output is a plain normalized record. */
 export type NormalizedRecord = Record<string, unknown>
 
 export const MEDIA_TYPES_GQL = Object.freeze({

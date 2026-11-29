@@ -1,6 +1,6 @@
 import { CaptchaChallengeRequired, ClientError } from '../domain/errors.js'
 
-/** Port of aiograpi/mixins/captcha.py with an injected solver. */
+/** Port of reference implementation/mixins/captcha.py with an injected solver. */
 export type CaptchaHandler = (details: CaptchaDetails) => string | Promise<string>
 
 export interface CaptchaDetails {
