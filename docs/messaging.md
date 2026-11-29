@@ -17,41 +17,41 @@ await client.send(threadId, { type: 'revoke', target: 'msg-123' })
 
 ## Destinatários (`IGRecipient`)
 
-| Forma | Exemplo |
-|---|---|
-| Thread id | `'123456'` ou `123456` |
-| Usuário | `{ userId: '123' }` |
-| Vários usuários | `{ userIds: ['1', '2'] }` |
+| Forma               | Exemplo                                                  |
+| ------------------- | -------------------------------------------------------- |
+| Thread id           | `'123456'` ou `123456`                                   |
+| Usuário             | `{ userId: '123' }`                                      |
+| Vários usuários     | `{ userIds: ['1', '2'] }`                                |
 | Thread com contexto | `{ id: 'msg-1', threadId: '123', clientContext: 'ctx' }` |
 
 Se não houver thread, o cliente cria uma conversa com os usuários informados.
 
 ## Conteúdo (`IGSendMessageContent`)
 
-| `type` | Campos | Descrição |
-|---|---|---|
-| `text` | `text` | Texto simples |
-| `reply` | `text`, `quote` | Resposta a mensagem/id/`client_context` |
-| `image`, `video`, `audio`, `document` | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
-| `reaction` | `emoji`, `target`, `action` | Reação criada ou removida |
-| `revoke` | `target` | Desfazer envio |
-| `media_share`, `story_share`, `profile_share` | `target`, `mediaType` | Compartilhamento de conteúdo |
-| `sticker` | `stickerPk` | Sticker do tray |
+| `type`                                        | Campos                                                                                                     | Descrição                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `text`                                        | `text`                                                                                                     | Texto simples                                         |
+| `reply`                                       | `text`, `quote`                                                                                            | Resposta a mensagem/id/`client_context`               |
+| `image`, `video`, `audio`, `document`         | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
+| `reaction`                                    | `emoji`, `target`, `action`                                                                                | Reação criada ou removida                             |
+| `revoke`                                      | `target`                                                                                                   | Desfazer envio                                        |
+| `media_share`, `story_share`, `profile_share` | `target`, `mediaType`                                                                                      | Compartilhamento de conteúdo                          |
+| `sticker`                                     | `stickerPk`                                                                                                | Sticker do tray                                       |
 
 `IGMediaInput` aceita `Uint8Array`, `ArrayBuffer`, `Readable`, caminho local ou URL.
 
 ## Opções
 
-| Opção | Default | Finalidade |
-|---|---|---|
-| `clientContext` / `id` | gerado | Chave de idempotência |
-| `navChain` | interno | Cadeia de navegação do Direct |
-| `sendAttribute` | `message_button` | Origem do envio |
-| `quiet` | `false` | Envio silencioso |
-| `ackTimeoutMs` | interno | Tempo limite do ACK |
-| `maxAttempts`, `retryDelayMs` | internos | Tentativas de envio |
-| `signal` | — | Abortamento |
-| `mentions`, `quote` | — | Menções e contexto de resposta |
+| Opção                         | Default          | Finalidade                     |
+| ----------------------------- | ---------------- | ------------------------------ |
+| `clientContext` / `id`        | gerado           | Chave de idempotência          |
+| `navChain`                    | interno          | Cadeia de navegação do Direct  |
+| `sendAttribute`               | `message_button` | Origem do envio                |
+| `quiet`                       | `false`          | Envio silencioso               |
+| `ackTimeoutMs`                | interno          | Tempo limite do ACK            |
+| `maxAttempts`, `retryDelayMs` | internos         | Tentativas de envio            |
+| `signal`                      | —                | Abortamento                    |
+| `mentions`, `quote`           | —                | Menções e contexto de resposta |
 
 ```ts
 const result = await client.send(
@@ -75,36 +75,58 @@ await client.sendCutoutSticker(threadId, './sticker.png')
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).
 
-## Efeito de gravação (`recordingEffect`)
+## Efeitos de voz (`recordingEffect` / `voiceEffect`)
 
-O envio de áudio aceita `recordingEffect` para transformar o arquivo **localmente antes do upload**.
-Não é o efeito nativo do aplicativo do Instagram: é processamento de áudio feito pelo seu código,
-com o resultado enviado como o attachment de voz.
+O envio de áudio transforma o arquivo **localmente antes do upload**. `voiceEffect` é um alias
+ergonômico de `recordingEffect`; ambos aceitam um nome ou um adaptador injetado.
 
-Efeitos embutidos (`chipmunk`, `deep`, `robot`, `underwater`, `echo`) operam em WAV PCM de 16 bits.
-Para M4A/AAC, MP3 ou outros formatos comprimidos, use o adaptador com ffmpeg: ele decodifica, aplica
-o efeito e recodifica em AAC/M4A. O ffmpeg é opcional e precisa estar instalado no ambiente.
+Os nomes exibidos no gravador do Direct (`chipmunk`, `demon`, `alien`, `robot`, `underwater`,
+`stadium`, `wobble`, `fishbowl`, `goal`, `pirate`, `autotune`, `whisper`, `grandpa`, `grandma` e
+`princess`) são aceitos como **aproximações locais**. `deep` e `echo` permanecem disponíveis por
+compatibilidade. A Meta não documenta um campo de efeito na Graph API nem na API privada, e a busca
+em código, histórico e documentação não encontrou um identificador confirmado; portanto a igrafy
+**não afirma aplicar o efeito nativo**. O destinatário não verá o rótulo nem o botão de reutilização
+do efeito do aplicativo.
 
 ```ts
 import { createFfmpegRecordingEffect, IGClient } from 'igrafy'
 
 const client = new IGClient({ sessionPath: './sessao.json' })
-const efeito = createFfmpegRecordingEffect({ effect: 'robot' })
 
-await client.sendAudioFromFile('123456', './voz.m4a', { recordingEffect: efeito })
+// M4A/AAC: o adaptador decodifica, aplica o efeito e recodifica em AAC.
+const efeito = createFfmpegRecordingEffect({ effect: 'robot' })
+await client.sendAudioFromFile('123456', './voz.m4a', { voiceEffect: efeito })
+
+// WAV PCM 16 bits: basta o nome da UI.
+await client.send(
+    '123456',
+    { type: 'audio', media: './voz.wav' },
+    {
+        voiceEffect: 'chipmunk'
+    }
+)
 ```
 
-Para WAV já decodificado, basta o nome do efeito:
+Se você obtiver o campo privado real por captura autorizada do aplicativo, injete um mapper em vez
+de processar o áudio localmente. O mapper recebe `effect`, `threadId`, `attachmentFbid` e `uploadId`,
+e os campos retornados são mesclados no payload de `voice_attachment/`. Nenhum campo é inventado
+pela biblioteca; combinar mapper com efeito local gera `TypeError`.
 
 ```ts
-await client.send('123456', { type: 'audio', media: './voz.wav' }, {
-    recordingEffect: 'chipmunk'
+await client.sendAudioFromFile('123456', './voz.m4a', {
+    nativeVoiceEffect: {
+        effect: 'robot',
+        mapper: {
+            map: ({ effect }) => ({ campo_privado_confirmado: effect })
+        }
+    }
 })
 ```
 
 Um adaptador próprio pode ser injetado com `apply({ data, mimeType, effect })` e deve retornar
 `{ data, mimeType?, fileName? }`. O waveform é calculado sobre o áudio **já processado**, a menos que
-você informe `waveform` explicitamente.
+você informe `waveform` explicitamente. Veja também [eventos](./events.md) e
+[mídia de visualização única](./view-once.md).
 
 ## Entidades
 

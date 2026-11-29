@@ -75,17 +75,23 @@ A forma recomendada é o `send` unificado, com conteúdo discriminado por `type`
 ```ts
 await client.send({ threadId: 17895501382073904 }, { type: 'text', text: 'Oi!' })
 
-await client.send({ userId: 123456789 }, {
-    type: 'reply',
-    text: 'Resposta',
-    quote: { id: '18012345678901234', clientContext: 'ctx-anterior' }
-})
+await client.send(
+    { userId: 123456789 },
+    {
+        type: 'reply',
+        text: 'Resposta',
+        quote: { id: '18012345678901234', clientContext: 'ctx-anterior' }
+    }
+)
 
-await client.send({ threadId: 17895501382073904 }, {
-    type: 'image',
-    media: './foto.jpg',
-    caption: 'legenda opcional'
-})
+await client.send(
+    { threadId: 17895501382073904 },
+    {
+        type: 'image',
+        media: './foto.jpg',
+        caption: 'legenda opcional'
+    }
+)
 ```
 
 Também há helpers explícitos para os casos mais comuns:
@@ -135,13 +141,17 @@ Por padrão, `uploadSticker` usa `manualBox: [0, 0, 1, 1]` (bypassa a detecção
 Opções de envio:
 
 ```ts
-await client.send(to, { type: 'text', text: 'Oi' }, {
-    clientContext: 'idempotency-key',
-    ackTimeoutMs: 15_000,
-    maxAttempts: 3,
-    retryDelayMs: 500,
-    quiet: false
-})
+await client.send(
+    to,
+    { type: 'text', text: 'Oi' },
+    {
+        clientContext: 'idempotency-key',
+        ackTimeoutMs: 15_000,
+        maxAttempts: 3,
+        retryDelayMs: 500,
+        quiet: false
+    }
+)
 ```
 
 O cliente emite `message_send` com o resultado publicado, a menos que `quiet: true` seja usado.
@@ -205,7 +215,7 @@ client.on('reconnected', (event) => console.log('reconectado', event.attempt))
 client.on('disconnected', (event) => console.log('desconectado', event.reason))
 ```
 
-Eventos usam `snake_case` e namespaces por coordenador. A interface `IGClient<TPluginEvents>` permite estender o mapa de eventos com eventos de plugins.
+Eventos usam `snake_case` e namespaces por coordenador. Além de `message_send`, o cliente emite `revoke_message`, `message_reaction`, `message_seen`, `typing_start`/`typing_stop`, `media_upload` e os eventos sanitizados `raw_request`/`raw_response` para atuação de baixo nível. O catálogo completo está em [`docs/events.md`](./docs/events.md). A interface `IGClient<TPluginEvents>` permite estender o mapa de eventos com eventos de plugins.
 
 ## Presença, digitação e efeitos
 
@@ -222,7 +232,7 @@ await client.typingEffect(threadId, { durationMs: 0 })
 await client.stopTypingEffect(threadId)
 ```
 
-Não existe comando de "reconhecimento/efeito de áudio" na API privada; o fluxo de voz é o upload de mídia com waveform descrito acima. O efeito visual disponível no Direct é a reação com emoji:
+Não existe campo nativo confirmado para efeitos de voz na API privada. A igrafy aceita os nomes da interface do Direct como aproximações locais via `voiceEffect` e permite injetar um mapper caso o campo privado seja confirmado; veja [`docs/messaging.md`](./docs/messaging.md). O efeito visual disponível no Direct é a reação com emoji:
 
 ```ts
 await client.reactionEffect(threadId, '18012345678901234', '🔥')
@@ -354,12 +364,7 @@ As classes também estão disponíveis nos subpaths `igrafy/auth-extra` e `igraf
 A camada `src/mcp/` expõe ferramentas, recursos e prompts MCP **sem dependências de runtime**: transportes injetados (memória, streams ou stdio), JSON-RPC 2.0 validado e delegação integral para o `IGClient` tipado. O protocolo negociado é `2025-06-18`.
 
 ```ts
-import {
-    createInMemoryMcpTransports,
-    IGClient,
-    IgrafyMcpClient,
-    IgrafyMcpServer
-} from 'igrafy/mcp'
+import { createInMemoryMcpTransports, IGClient, IgrafyMcpClient, IgrafyMcpServer } from 'igrafy/mcp'
 
 const igrafy = new IGClient({ sessionStore: 'memory', realtime: { autoConnect: false } })
 const transports = createInMemoryMcpTransports()
