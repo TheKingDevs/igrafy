@@ -278,7 +278,7 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.equal(typeof (session as JsonRecord).caaWaterfallId, 'string')
 
         const clientData = parseParams(calls[1]!)
-        assert.equal(clientData.logged_out_user, 'user@example.com')
+        assert.equal(clientData.logged_out_user, '')
         assert.equal(clientData.offline_experiment_group, 'caa_iteration_v3_perf_ig_4')
         assert.equal(
             new URLSearchParams(String(calls[2]?.options.body)).get('app_scoped_device_id'),

@@ -229,6 +229,9 @@ export class PrivateApi {
         if (ctx.proxyAgent)
             (init as RequestInit & { dispatcher?: unknown }).dispatcher = ctx.proxyAgent
 
+        // Login endpoints have side effects and must not be replayed by the
+        // transport retry budget; callers own retry decisions for those flows.
+        const retries = options.login ? 0 : ctx.retries
         let attempt = 0
         for (;;) {
             if (options.login) {
@@ -244,7 +247,7 @@ export class PrivateApi {
                 this.lastRequestAt = Date.now()
                 response = await ctx.fetchImpl(requestUrl, init)
             } catch (error) {
-                if (attempt++ < ctx.retries) continue
+                if (attempt++ < retries) continue
                 throw error
             }
 
@@ -282,7 +285,7 @@ export class PrivateApi {
             ctx.onSessionChanged?.()
 
             if (!response.ok) {
-                if ([429, 500, 502, 503, 504].includes(response.status) && attempt++ < ctx.retries)
+                if ([429, 500, 502, 503, 504].includes(response.status) && attempt++ < retries)
                     continue
                 throw errorFromResponse(response.status, json, response)
             }

@@ -468,7 +468,7 @@ export class AuthFlowCoordinator {
             this.deps.logger?.warn('CAA preflight: device registration failed')
             return false
         }
-        await this.caaProcessClientData({ logged_out_user: email })
+        await this.caaProcessClientData()
         this.setSessionValue('attestationChallengeNonce', '')
         this.setSessionValue('attestationKeyNonce', '')
         if (!this.aac()) return false

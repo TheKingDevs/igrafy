@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createNoopLogger } from '../../../application/ports/logger.js'
+import { ClientThrottledError } from '../../../domain/errors.js'
 import type { RequestContext } from '../private-api.js'
 import { PrivateApi } from '../private-api.js'
 import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
@@ -81,6 +82,38 @@ describe('PrivateApi', () => {
         await api.request('direct_v2/inbox/', { params: { limit: 10 } })
 
         assert.equal(urls[0], 'https://i.instagram.com/api/v1/direct_v2/inbox/?limit=10')
+    })
+
+    it('does not replay login requests on throttling', async () => {
+        let calls = 0
+        const fetchImpl: typeof fetch = async () => {
+            calls += 1
+            return new Response('', { status: 429 })
+        }
+        const api = new PrivateApi({ ...makeContext(fetchImpl), retries: 2 })
+
+        await assert.rejects(
+            () => api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true }),
+            ClientThrottledError
+        )
+        assert.equal(calls, 1)
+    })
+
+    it('keeps the transport retry budget for non-login requests', async () => {
+        let calls = 0
+        const fetchImpl: typeof fetch = async () => {
+            calls += 1
+            return calls === 1
+                ? new Response('', { status: 429 })
+                : new Response(JSON.stringify({ status: 'ok' }), {
+                      status: 200,
+                      headers: { 'content-type': 'application/json' }
+                  })
+        }
+        const api = new PrivateApi({ ...makeContext(fetchImpl), retries: 2 })
+
+        assert.deepEqual(await api.request('direct_v2/inbox/'), { status: 'ok' })
+        assert.equal(calls, 2)
     })
 
     it('keeps request options separate from payload data', async () => {
