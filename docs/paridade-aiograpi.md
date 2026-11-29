@@ -1,6 +1,6 @@
 # Paridade com aiograpi
 
-Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no branch `feat/igrafy-aiograpi-parity`.
+Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no branch `feat/mcp-integration`.
 
 ## Resumo
 
@@ -9,7 +9,11 @@ Relatório de migração atualizado em 29/11/2026 para a árvore `igrafy` no bra
 | Métodos públicos `async` inventariados no aiograpi | 548 |
 | Correspondência nominal (camelCase exato) | 548 (100%) |
 | Correspondência funcional ajustada | 548 (100%) |
+| Nomes públicos exclusivos por AST (funções, classes, constantes) | 1251 |
+| Nomes públicos localizados no igrafy | 1251 (100%) |
 | Gaps funcionais | 0 |
+
+A auditoria ampliada está em [`auditoria-aiograpi-igrafy.md`](./auditoria-aiograpi-igrafy.md), com os anexos [`auditoria-modulos.md`](./auditoria-modulos.md) (68 arquivos Python) e [`auditoria-simbolos.md`](./auditoria-simbolos.md) (1.251 nomes, lado a lado).
 
 A paridade nominal passou a ser completa com `ReferenceClient`, uma fachada que expõe os 548 nomes da referência em `camelCase` e delega para os coordenadores modernos. A API recomendada continua sendo a dos coordenadores (`user.infoByUsername()`, `posts.info()`, `message.sendImageFromFile()` etc.); a fachada existe para reduzir o custo de migração de código existente. Cada método gerado tem TSDoc com o nome original, o coordenador responsável, os argumentos da assinatura de referência e flags de modo injetadas quando o equivalente moderno usa um parâmetro booleano. A métrica funcional considera cada método da referência coberto quando existe um equivalente no cliente, seja pelo mesmo nome, por alias documentado ou por fluxo agrupado. Nenhuma das duas métricas garante identidade de assinatura ou de comportamento em produção.
 
@@ -98,10 +102,11 @@ Executada com Node 20.20.0:
 ```text
 npm run format:check  ok
 npm run typecheck     ok
-npm test              178 testes / 44 suítes / 0 falhas
+npm test              201 testes / 48 suítes / 0 falhas
 npm run build         ok (CJS, ESM, declarações)
 smoke CJS             ok
 smoke ESM             ok
+smoke MCP stdio       ok
 npm pack --dry-run    ok
 auditoria de termos proibidos  nenhum resultado
 ```

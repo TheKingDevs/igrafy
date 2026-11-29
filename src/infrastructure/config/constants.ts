@@ -4,6 +4,7 @@ import type { DeviceSettings } from '../../domain/types/device.js'
 export const IG_API_CONSTANTS = Object.freeze({
     apiDomain: 'i.instagram.com',
     appId: '567067343352427',
+    publicWebAppId: '936619743392459',
     capabilities: '3brTv10=',
     defaultNavChain:
         '9MV:self_profile:2,ProfileMediaTabFragment:self_profile:3,9Xf:self_following:4',
@@ -15,18 +16,100 @@ export const IG_USER_AGENT_BASE =
     'Instagram {appVersion} Android ({androidVersion}/{androidRelease}; {dpi}; {resolution}; ' +
     '{manufacturer}; {model}; {device}; {cpu}; {locale}; {versionCode})'
 
-export const IG_DEFAULT_DEVICE: Readonly<DeviceSettings> = Object.freeze({
+export const IG_SOFTWARE_TEMPLATE =
+    '{model}-user+{android_release}+OPR1.170623.032+V10.2.3.0.OAGMIXM+release-keys'
+
+export const IG_DEVICE_SETTINGS = Object.freeze({
     androidVersion: 34,
     androidRelease: '14',
     dpi: '480dpi',
     resolution: '1344x2992',
     manufacturer: 'Google/google',
-    model: 'Pixel 8 Pro',
     device: 'husky',
-    cpu: 'husky',
-    appVersion: '449.0.0.52.84',
-    versionCode: '1079242191',
-    bloksVersioningId: '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
+    model: 'Pixel 8 Pro',
+    cpu: 'husky'
+} as const)
+
+export const IG_DEFAULT_APP_VERSION = '449.0.0.52.84'
+
+export const IG_APP_SETTINGS = Object.freeze({
+    '449.0.0.52.84': {
+        appVersion: '449.0.0.52.84',
+        versionCode: '1079242191',
+        bloksVersioningId: '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
+    },
+    '448.0.0.0.20': {
+        appVersion: '448.0.0.0.20',
+        versionCode: '1065560286',
+        bloksVersioningId: '0bc46a03e177bfc9bc8d611918815acf248fa9c77754d807d6a5951dc9ce9432'
+    },
+    '446.0.0.49.77': {
+        appVersion: '446.0.0.49.77',
+        versionCode: '385211303',
+        bloksVersioningId: '935a519904e9017324cdedb64a283a3c2c1a3d5b0bbc698b451f5aef72cc11df'
+    },
+    '428.0.0.47.67': {
+        appVersion: '428.0.0.47.67',
+        versionCode: '961145276',
+        bloksVersioningId: '7189b949425f9bf80ea8bd880cf5a3080b292d9b1c4b38a18d112f7c4b71e7a8'
+    },
+    '364.0.0.35.86': {
+        appVersion: '364.0.0.35.86',
+        versionCode: '374010953',
+        bloksVersioningId: '8ccf54aad76788a6ca03ddfc33afcdcf692f2f5a3ba814ea73d5facba7fa2c2d'
+    },
+    '385.0.0.47.74': {
+        appVersion: '385.0.0.47.74',
+        versionCode: '378906843',
+        bloksVersioningId: 'a8973d49a9cc6a6f65a4997c10216ce2a06f65a517010e64885e92029bb19221'
+    }
+} as const)
+
+export const IG_LOGIN_EXPERIMENTS = [
+    'ig_android_reg_nux_headers_cleanup_universe',
+    'ig_android_device_detection_info_upload',
+    'ig_android_nux_add_email_device',
+    'ig_android_gmail_oauth_in_reg',
+    'ig_android_device_info_foreground_reporting',
+    'ig_android_device_verification_fb_signup',
+    'ig_android_direct_main_tab_universe_v2',
+    'ig_android_passwordless_account_password_creation_universe',
+    'ig_android_direct_add_direct_to_android_native_photo_share_sheet',
+    'ig_growth_android_profile_pic_prefill_with_fb_pic_2',
+    'ig_account_identity_logged_out_signals_global_holdout_universe',
+    'ig_android_quickcapture_keep_screen_on',
+    'ig_android_device_based_country_verification',
+    'ig_android_login_identifier_fuzzy_match',
+    'ig_android_reg_modularization_universe',
+    'ig_android_security_intent_switchoff',
+    'ig_android_device_verification_separate_endpoint',
+    'ig_android_suma_landing_page',
+    'ig_android_sim_info_upload',
+    'ig_android_smartlock_hints_universe',
+    'ig_android_fb_account_linking_sampling_freq_universe',
+    'ig_android_retry_create_account_universe',
+    'ig_android_caption_typeahead_fix_on_o_universe'
+] as const
+
+export const IG_SUPPORTED_CAPABILITIES = Object.freeze([
+    {
+        name: 'SUPPORTED_SDK_VERSIONS',
+        value:
+            '119.0,120.0,121.0,122.0,123.0,124.0,125.0,126.0,127.0,128.0,129.0,130.0,' +
+            '131.0,132.0,133.0,134.0,135.0,136.0,137.0,138.0,139.0,140.0,141.0,142.0'
+    },
+    { name: 'FACE_TRACKER_VERSION', value: '14' },
+    { name: 'COMPRESSION', value: 'ETC2_COMPRESSION' },
+    { name: 'gyroscope', value: 'gyroscope_enabled' }
+] as const)
+
+export const IG_DEFAULT_TIMEZONE_OFFSET = -14400
+
+export const IG_DEFAULT_DEVICE: Readonly<DeviceSettings> = Object.freeze({
+    ...IG_DEVICE_SETTINGS,
+    appVersion: IG_DEFAULT_APP_VERSION,
+    versionCode: IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION].versionCode,
+    bloksVersioningId: IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION].bloksVersioningId
 })
 
 export const IG_ANDROID_REGION_HINT =
@@ -63,3 +146,34 @@ export const buildUserAgent = (device: DeviceSettings, locale = 'en_US'): string
         .replace('{cpu}', device.cpu)
         .replace('{locale}', locale)
         .replace('{versionCode}', device.versionCode)
+
+export const buildSoftware = (device: DeviceSettings): string =>
+    IG_SOFTWARE_TEMPLATE.replace('{model}', device.model).replace(
+        '{android_release}',
+        device.androidRelease
+    )
+
+/** Resolve an aiograpi app version to its version code and Bloks id. */
+export const resolveAppSettings = (appVersion: string): DeviceSettings => ({
+    ...IG_DEFAULT_DEVICE,
+    ...(IG_APP_SETTINGS[appVersion as keyof typeof IG_APP_SETTINGS] ?? {}),
+    appVersion
+})
+
+/** Semantic comparison used by aiograpi's `is_current_or_newer_app_version`. */
+export const isCurrentOrNewerAppVersion = (version: string): boolean => {
+    const parts = (value: string): number[] =>
+        value.split('.').map((part) => {
+            const parsed = Number.parseInt(part, 10)
+            return Number.isFinite(parsed) ? parsed : 0
+        })
+    const current = parts(version)
+    const reference = parts(IG_DEFAULT_APP_VERSION)
+    for (let index = 0; index < Math.max(current.length, reference.length); index += 1) {
+        const left = current[index] ?? 0
+        const right = reference[index] ?? 0
+        if (left > right) return true
+        if (left < right) return false
+    }
+    return true
+}

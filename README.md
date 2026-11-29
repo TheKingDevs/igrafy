@@ -305,6 +305,19 @@ await ref.mediaInfo('123456789_456')
 await ref.notificationLikes('off')
 ```
 
+Helpers que não são métodos do cliente, constantes, modelos e adaptadores da referência ficam no subpath `igrafy/reference` e em `ReferenceExtras`:
+
+```ts
+import { DEFAULT_APP_VERSION, IGClient, ReferenceExtras, shareCodeFromUrl } from 'igrafy'
+
+const extras = new ReferenceExtras(client)
+await extras.totpGenerateCode('segredo_base32')
+shareCodeFromUrl('https://www.instagram.com/reel/ABC/?igsh=x') // 'ABC'
+DEFAULT_APP_VERSION // '449.0.0.52.84'
+```
+
+O inventário completo, lado a lado com a árvore de referência, está em [`docs/auditoria-aiograpi-igrafy.md`](./docs/auditoria-aiograpi-igrafy.md), com anexos por módulo e por símbolo.
+
 ## Autenticação complementar e upload de mídia
 
 `AuthExtraCoordinator` cobre fluxos que ficam fora do login principal: pré-login, TOTP, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado. O TOTP é puro (RFC 6238) e não depende de relógio quando o timestamp é informado:
@@ -391,6 +404,7 @@ Os exemplos executáveis estão em [`examples/`](./examples), separados por áre
 - `stickers/exemplos/sticker.ts`: upload e envio de cutout stickers
 - `sessao/exemplos/reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
 - `compatibilidade/exemplos/alias-de-referencia.ts`: nomes da referência via `ReferenceClient`
+- `paridade/exemplos/fachada-e-constantes.ts`: `ReferenceExtras`, constantes e valores enum-like da referência
 - `autenticacao/exemplos/login-caa.ts`: etapas do login CAA com TSDoc
 - `mcp/exemplos/servidor-stdio.ts`: servidor MCP via stdio com sessão do ambiente
 - `mcp/exemplos/cliente-em-memoria.ts`: cliente e servidor MCP conectados em memória

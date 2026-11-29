@@ -35,6 +35,11 @@
             "require": "./dist/compatibility/index.js",
             "import": "./dist/esm/compatibility/index.js"
         },
+        "./reference": {
+            "types": "./dist/reference/index.d.ts",
+            "require": "./dist/reference/index.js",
+            "import": "./dist/esm/reference/index.js"
+        },
         "./mcp": {
             "types": "./dist/mcp/index.d.ts",
             "require": "./dist/mcp/index.js",
@@ -141,7 +146,11 @@
         "docs",
         "scripts/check-node-version.cjs",
         "README.md",
-        "LICENSE"
+        "LICENSE",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md"
     ],
     "keywords": [
         "instagram",

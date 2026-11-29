@@ -14,7 +14,7 @@ const threadId = Number(process.env.IG_THREAD_ID ?? 0)
 
 async function main(): Promise<void> {
     if (!sessionId || !threadId) {
-        throw new Error('Set IG_SESSION_ID and IG_THREAD_ID before running this example')
+        throw new Error('Defina IG_SESSION_ID e IG_THREAD_ID antes de executar este exemplo')
     }
 
     await client.loginBySessionId(sessionId)

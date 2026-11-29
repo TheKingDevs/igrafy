@@ -11,7 +11,7 @@ async function main(): Promise<void> {
     const sessionId = process.env.IG_SESSION_ID
     const username = process.env.IG_TARGET_USER
     if (!sessionId || !username) {
-        throw new Error('Set IG_SESSION_ID and IG_TARGET_USER before running this example')
+        throw new Error('Defina IG_SESSION_ID e IG_TARGET_USER antes de executar este exemplo')
     }
 
     await client.loginBySessionId(sessionId)
