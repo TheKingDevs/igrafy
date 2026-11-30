@@ -534,6 +534,11 @@ export class MessageCoordinator {
     ): Promise<PreparedSend> {
         const resolved =
             typeof content === 'string' ? { type: 'text' as const, text: content } : content
+        if (options.mentions?.length) {
+            throw new TypeError(
+                'Direct mentions are not supported by the current typed send flow; include mentions in message text when appropriate'
+            )
+        }
         const clientContext = options.clientContext ?? options.id ?? generateUuidLike()
         const navChain = options.navChain ?? IG_API_CONSTANTS.defaultDirectNavChain
         const sendAttribute = options.sendAttribute ?? defaultSendAttribute(resolved.type)
@@ -604,14 +609,19 @@ export class MessageCoordinator {
             }
         }
 
-        if (resolved.type === 'text' || resolved.type === 'reply') {
-            const links = resolved.text.match(/https?:\/\/[^\s]+/g)
+        if (resolved.type === 'text' || resolved.type === 'reply' || resolved.type === 'link') {
+            const text = resolved.text
+            const explicitLinks =
+                resolved.type === 'link' ? (resolved.links?.map(String) ?? []) : []
+            const links = explicitLinks.length
+                ? explicitLinks
+                : (text.match(/https?:\/\/[^\s]+/g) ?? [])
             const data: Record<string, unknown> = { ...base }
-            if (links?.length) {
-                data.link_text = resolved.text
+            if (links.length) {
+                data.link_text = text
                 data.link_urls = JSON.stringify(links)
             } else {
-                data.text = resolved.text
+                data.text = text
             }
             if (resolved.type === 'reply') {
                 const quote = this.normalizeQuote(resolved.quote)
@@ -620,7 +630,7 @@ export class MessageCoordinator {
                 data.replied_to_client_context = quote?.clientContext ?? ''
             }
             return {
-                endpoint: `direct_v2/threads/broadcast/${links?.length ? 'link' : 'text'}/`,
+                endpoint: `direct_v2/threads/broadcast/${links.length ? 'link' : 'text'}/`,
                 data,
                 signed: false,
                 clientContext,
@@ -652,6 +662,11 @@ export class MessageCoordinator {
         const media = await resolveMedia(content.media, this.deps.context.fetchImpl)
         if (content.mimetype) media.mimeType = content.mimetype
         if (content.fileName) media.filename = content.fileName
+        if (content.type === 'document') {
+            throw new TypeError(
+                'Direct document/file attachments are not supported by the current private API flow; use image, video, or audio'
+            )
+        }
         const kind = mediaTypeFromMime(media.mimeType)
         const nativeEffect = options.nativeVoiceEffect ?? content.nativeVoiceEffect
         if (nativeEffect && kind !== 'audio') {

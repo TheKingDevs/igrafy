@@ -24,6 +24,7 @@ import {
     GeneralCoordinator,
     HighlightsCoordinator,
     InsightsCoordinator,
+    InstantsCoordinator,
     MediaExtrasCoordinator,
     MediaUploadCoordinator,
     MessageCoordinator,
@@ -131,6 +132,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public readonly notes: NotesCoordinator
     public readonly stories: StoriesCoordinator
     public readonly highlights: HighlightsCoordinator
+    public readonly instants: InstantsCoordinator
     public readonly discovery: DiscoveryCoordinator
     public readonly notifications: NotificationsCoordinator
     public readonly insights: InsightsCoordinator
@@ -233,6 +235,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.notes = new NotesCoordinator({ api: this.api, session })
         this.stories = new StoriesCoordinator({ api: this.api, session })
         this.highlights = new HighlightsCoordinator({ api: this.api, session })
+        this.instants = new InstantsCoordinator({ api: this.api, session, context })
         this.discovery = new DiscoveryCoordinator({ api: this.api, session })
         this.notifications = new NotificationsCoordinator({ api: this.api, session })
         this.insights = new InsightsCoordinator({ api: this.api, session })
@@ -738,6 +741,31 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public stickerTray(): Promise<Record<string, unknown>> {
         return this.message.stickerTray()
+    }
+
+    public sendReaction(
+        threadId: string | number,
+        messageId: string | number,
+        emoji = '❤',
+        action: 'created' | 'deleted' = 'created'
+    ): Promise<boolean> {
+        return this.message.react(threadId, messageId, emoji, action)
+    }
+
+    public unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
+        return this.message.unsend(threadId, messageId)
+    }
+
+    public sendSeen(
+        threadId: string | number,
+        messageId: string | number,
+        options: IGSendMessageOptions = {}
+    ): Promise<boolean> {
+        return this.message.sendSeen(threadId, messageId, options)
+    }
+
+    public markUnread(threadId: string | number): Promise<boolean> {
+        return this.message.markUnread(threadId)
     }
 
     public markOnline(options: MarkOnlineOptions = {}): Promise<MarkOnlineResult> {
