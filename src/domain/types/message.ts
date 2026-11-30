@@ -113,6 +113,10 @@ export interface IGSendMessageOptions extends IGMessageContextInfo {
     readonly voiceEffect?: IGRecordingEffect
     /** Native effect with an injected mapper for the private wire field. */
     readonly nativeVoiceEffect?: IGNativeVoiceEffect
+    /** Send image/video as a one-time view. Equivalent to viewMode: 'once'. */
+    readonly viewOnce?: boolean
+    /** Private raven view mode. Defaults to 'permanent'. */
+    readonly viewMode?: IGMediaViewMode
     readonly ackTimeoutMs?: number
     readonly maxAttempts?: number
     readonly retryDelayMs?: number
@@ -156,6 +160,10 @@ export interface IGSendMediaMessage {
     readonly recordingEffect?: IGRecordingEffect
     readonly voiceEffect?: IGRecordingEffect
     readonly nativeVoiceEffect?: IGNativeVoiceEffect
+    /** Send image/video as a one-time view. Equivalent to viewMode: 'once'. */
+    readonly viewOnce?: boolean
+    /** Private raven view mode. Defaults to 'permanent'. */
+    readonly viewMode?: IGMediaViewMode
 }
 
 export interface IGSendReactionMessage {
@@ -222,3 +230,7 @@ export interface IGMediaUploadResult {
 
 export type IGDirectMediaType = 'photo' | 'video'
 export type IGSendAttribute = 'message_button' | 'inbox_search' | 'inbox'
+
+/** Disappearing Direct media modes supported by the private raven endpoint. */
+export type IGDisappearingViewMode = 'once' | 'replayable'
+export type IGMediaViewMode = 'permanent' | IGDisappearingViewMode

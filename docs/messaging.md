@@ -32,7 +32,7 @@ Se não houver thread, o cliente cria uma conversa com os usuários informados.
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `text`                                        | `text`                                                                                                     | Texto simples                                         |
 | `reply`                                       | `text`, `quote`                                                                                            | Resposta a mensagem/id/`client_context`               |
-| `image`, `video`, `audio`, `document`         | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
+| `image`, `video`, `audio`, `document`         | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect`, `viewOnce`, `viewMode` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
 | `reaction`                                    | `emoji`, `target`, `action`                                                                                | Reação criada ou removida                             |
 | `revoke`                                      | `target`                                                                                                   | Desfazer envio                                        |
 | `media_share`, `story_share`, `profile_share` | `target`, `mediaType`                                                                                      | Compartilhamento de conteúdo                          |
@@ -74,6 +74,17 @@ await client.sendCutoutSticker(threadId, './sticker.png')
 ```
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).
+
+## Mídia de visualização única (`viewOnce`)
+
+Para imagens e vídeos, use `viewOnce: true` ou `viewMode: 'once' | 'replayable'`. O padrão é `permanent`.
+
+```ts
+await client.sendImageFromFile(threadId, './foto.jpg', { viewOnce: true })
+await client.sendVideoFromFile(threadId, './clip.mp4', { viewMode: 'replayable' })
+```
+
+Áudio não suporta modo efêmero e gera `TypeError`. Veja [mídia de visualização única](./view-once.md).
 
 ## Efeitos de voz (`recordingEffect` / `voiceEffect`)
 

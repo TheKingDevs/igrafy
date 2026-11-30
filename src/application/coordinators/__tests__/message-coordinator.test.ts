@@ -22,6 +22,7 @@ const makeDependencies = () => {
         size: number
         mimeType?: string
         data: Uint8Array
+        ephemeralMediaViewMode?: string
     }> = []
     const stickerUploads: unknown[] = []
 
@@ -43,14 +44,15 @@ const makeDependencies = () => {
             kind: string,
             data: Uint8Array,
             entityName: string,
-            options?: { mimeType?: string }
+            options?: { mimeType?: string; ephemeralMediaViewMode?: string }
         ) => {
             uploads.push({
                 kind,
                 entityName,
                 size: data.length,
                 mimeType: options?.mimeType,
-                data
+                data,
+                ephemeralMediaViewMode: options?.ephemeralMediaViewMode
             })
             return 'attachment-1'
         }
@@ -158,6 +160,65 @@ describe('MessageCoordinator', () => {
         assert.equal(data.attachment_fbid, 'attachment-1')
         assert.equal(data.waveform_sampling_frequency_hz, '10')
         assert.equal(data.waveform, '[0.1,0.2]')
+    })
+
+    it('sends view-once images through raven_attachment with once mode', async () => {
+        const { calls, deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'image', media: Buffer.from([1, 2, 3]), mimetype: 'image/jpeg' },
+            { viewOnce: true }
+        )
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/raven_attachment/')
+        assert.equal(calls[0].options.data?.view_mode, 'once')
+        assert.equal(calls[0].options.data?.original_media_type, '1')
+        assert.equal(uploads[0].ephemeralMediaViewMode, '0')
+    })
+
+    it('sends replayable videos through raven_attachment with replayable mode', async () => {
+        const { calls, deps, uploads } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'video', media: Buffer.from([1, 2, 3]), mimetype: 'video/mp4' },
+            { viewMode: 'replayable' }
+        )
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/raven_attachment/?video=1')
+        assert.equal(calls[0].options.data?.view_mode, 'replayable')
+        assert.equal(uploads[0].ephemeralMediaViewMode, '1')
+    })
+
+    it('rejects conflicting viewOnce and viewMode options', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.send(
+                { threadId: 123 },
+                { type: 'image', media: Buffer.from([1, 2, 3]), mimetype: 'image/jpeg' },
+                { viewOnce: true, viewMode: 'replayable' }
+            ),
+            /viewOnce conflicts with viewMode/
+        )
+    })
+
+    it('rejects disappearing view modes for audio', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.send(
+                { threadId: 123 },
+                { type: 'audio', media: Buffer.from([1, 2]), mimetype: 'audio/mp4' },
+                { viewOnce: true }
+            ),
+            /only supported for image and video/
+        )
     })
 
     it('emits a sanitized media_upload event for explicit uploads', async () => {

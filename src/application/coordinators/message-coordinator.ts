@@ -14,7 +14,8 @@ import type {
     IGNativeVoiceEffectContext,
     IGRecipient,
     IGRecordingEffect,
-    IGStickerUploadResult
+    IGStickerUploadResult,
+    IGMediaViewMode
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
 import { retryOperation } from '../../core/retry.js'
@@ -77,6 +78,13 @@ export class MessageCoordinator {
         }
     }
 
+    /**
+     * Sends a Direct message with the unified content contract.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { IGSendMessageContent } content - Message content to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public async send(
         to: IGRecipient,
         content: IGSendMessageContent,
@@ -122,6 +130,13 @@ export class MessageCoordinator {
         return result
     }
 
+    /**
+     * Sends a plain text Direct message.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } text - Text to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public sendText(
         to: IGRecipient,
         text: string,
@@ -130,6 +145,14 @@ export class MessageCoordinator {
         return this.send(to, { type: 'text', text }, options)
     }
 
+    /**
+     * Sends a text reply quoting an existing Direct message.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { IGQuote } quote - Message or identifier to quote.
+     * @param { string } text - Reply text to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public sendReply(
         to: IGRecipient,
         quote: IGQuote,
@@ -141,7 +164,13 @@ export class MessageCoordinator {
         return this.send(to, { type: 'reply', text, quote: normalized }, options)
     }
 
-    /** Send a local audio file as a Direct voice attachment. */
+    /**
+     * Sends a local audio file as a Direct voice attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } filePath - Local audio file path to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public sendAudioFromFile(
         to: IGRecipient,
         filePath: string,
@@ -154,7 +183,13 @@ export class MessageCoordinator {
         )
     }
 
-    /** Download an audio URL and send it as a Direct voice attachment. */
+    /**
+     * Downloads an audio URL and sends it as a Direct voice attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } url - Audio URL to download and send.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public async sendAudioFromURL(
         to: IGRecipient,
         url: string,
@@ -230,6 +265,15 @@ export class MessageCoordinator {
         )
     }
 
+    /**
+     * Sends a reaction to a Direct message.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { IGQuotableMessage | string | number } target - Target message to react to.
+     * @param { string } emoji - Reaction emoji to be sent.
+     * @param { 'created' | 'deleted' } [action='created'] - Reaction action to perform.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public sendReaction(
         to: IGRecipient,
         target: string | number | IGMessage,
@@ -243,6 +287,14 @@ export class MessageCoordinator {
         )
     }
 
+    /**
+     * Reacts to a Direct message in a known thread.
+     * @param { string | number } threadId - Thread identifier containing the message.
+     * @param { string | number } messageId - Message identifier to react to.
+     * @param { string } emoji - Reaction emoji to be sent.
+     * @param { 'created' | 'deleted' } [action='created'] - Reaction action to perform.
+     * @returns { Promise<boolean> } True when the reaction request succeeds.
+     */
     public async react(
         threadId: string | number,
         messageId: string | number,
@@ -265,6 +317,12 @@ export class MessageCoordinator {
         return success
     }
 
+    /**
+     * Revokes a Direct message from a thread.
+     * @param { string | number } threadId - Thread identifier containing the message.
+     * @param { string | number } messageId - Message identifier to revoke.
+     * @returns { Promise<boolean> } True when the revoke request succeeds.
+     */
     public async unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
         const result = await this.send(
             { threadId },
@@ -276,6 +334,12 @@ export class MessageCoordinator {
         return success
     }
 
+    /**
+     * Marks a Direct message as seen in a thread.
+     * @param { string | number } threadId - Thread identifier containing the message.
+     * @param { string | number } messageId - Message identifier to mark as seen.
+     * @returns { Promise<boolean> } True when the seen request succeeds.
+     */
     public async sendSeen(
         threadId: string | number,
         messageId: string | number,
@@ -304,6 +368,11 @@ export class MessageCoordinator {
         return true
     }
 
+    /**
+     * Marks a Direct thread as unread.
+     * @param { string | number } threadId - Thread identifier to mark as unread.
+     * @returns { Promise<boolean> } True when the unread request succeeds.
+     */
     public async markUnread(threadId: string | number): Promise<boolean> {
         await this.deps.api.request(`direct_v2/threads/${threadId}/mark_unread/`, {
             _uuid: this.deps.session.uuids.uuid
@@ -311,6 +380,12 @@ export class MessageCoordinator {
         return true
     }
 
+    /**
+     * Uploads a cutout sticker source image.
+     * @param { IGMediaInput } image - Image media to upload as a sticker.
+     * @param { CutoutStickerOptions } [options] - Optional sticker upload options.
+     * @returns { Promise<IGStickerUploadResult> } Sticker upload result.
+     */
     public uploadSticker(
         source: Parameters<CutoutStickerClient['upload']>[0],
         options: CutoutStickerOptions = {}
@@ -318,6 +393,13 @@ export class MessageCoordinator {
         return this.deps.stickers.upload(source, options)
     }
 
+    /**
+     * Sends a local image file as a Direct cutout sticker.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } filePath - Local image file path to be sent.
+     * @param { IGSendMessageOptions & CutoutStickerOptions } [options] - Optional send and sticker options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public async sendStickerFromFile(
         to: IGRecipient,
         filePath: string,
@@ -327,6 +409,13 @@ export class MessageCoordinator {
         return this.send(to, { type: 'sticker', stickerPk: sticker.stickerPk }, options)
     }
 
+    /**
+     * Downloads an image URL and sends it as a Direct cutout sticker.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } url - Image URL to download and send.
+     * @param { IGSendMessageOptions & CutoutStickerOptions } [options] - Optional send and sticker options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public async sendStickerFromURL(
         to: IGRecipient,
         url: string,
@@ -342,6 +431,13 @@ export class MessageCoordinator {
         return this.send(to, { type: 'sticker', stickerPk: sticker.stickerPk }, options)
     }
 
+    /**
+     * Sends an uploaded cutout sticker by attachment identifier.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } attachmentFbid - Sticker attachment identifier to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
     public sendCutoutSticker(
         to: IGRecipient,
         stickerPk: string | number,
@@ -350,6 +446,10 @@ export class MessageCoordinator {
         return this.send(to, { type: 'sticker', stickerPk }, options)
     }
 
+    /**
+     * Fetches the sticker tray for the current account.
+     * @returns { Promise<Record<string, unknown>> } Sticker tray payload.
+     */
     public stickerTray(): Promise<Record<string, unknown>> {
         return this.deps.stickers.tray()
     }
@@ -566,11 +666,34 @@ export class MessageCoordinator {
                 nativeEffect
             )
         )
-        const upload = await this.uploadMedia(kind, media, options)
+        const viewMode = resolveMediaViewMode(options, content.viewOnce, content.viewMode)
+        if (viewMode !== 'permanent' && kind === 'audio') {
+            throw new TypeError(
+                'Disappearing view modes are only supported for image and video media'
+            )
+        }
+        const upload = await this.uploadMedia(kind, media, { ...options, viewMode })
         const { attachmentFbid, uploadId, waveform } = upload.result
         const recipientData = { thread_ids: jsonIds([threadId]) }
 
         if (kind === 'image') {
+            if (viewMode !== 'permanent') {
+                const data = {
+                    ...this.baseData(recipientData, 'inbox', navChain, clientContext),
+                    attachment_fbid: attachmentFbid,
+                    allow_full_aspect_ratio: 'true',
+                    view_mode: viewMode,
+                    original_media_type: '1',
+                    upload_id: uploadId
+                }
+                return {
+                    endpoint: 'direct_v2/threads/broadcast/raven_attachment/',
+                    data,
+                    signed: false,
+                    clientContext,
+                    threadId
+                }
+            }
             const data = {
                 ...this.baseData(recipientData, 'inbox', navChain, clientContext),
                 attachment_fbid: attachmentFbid,
@@ -593,7 +716,7 @@ export class MessageCoordinator {
             const data = {
                 ...this.baseData(recipientData, 'direct_composer', navChain, clientContext),
                 recipient_users: '[]',
-                view_mode: 'permanent',
+                view_mode: viewMode,
                 has_camera_metadata: '1',
                 camera_entry_point: '3',
                 reshare_mode: 'allow_reshare',
@@ -801,7 +924,7 @@ export class MessageCoordinator {
     private async uploadMedia(
         kind: 'image' | 'video' | 'audio',
         media: ResolvedMedia,
-        options: IGSendMessageOptions
+        options: IGSendMessageOptions & { readonly viewMode?: IGMediaViewMode }
     ): Promise<{
         readonly result: IGMediaUploadResult
         readonly width?: number
@@ -827,7 +950,8 @@ export class MessageCoordinator {
 
         const attachmentFbid = await this.deps.uploader.upload(kind, data, entityName, {
             mimeType: media.mimeType,
-            signal: options.signal
+            signal: options.signal,
+            ephemeralMediaViewMode: ephemeralMediaViewModeFor(options.viewMode)
         })
         const metadata = kind === 'video' ? parseMp4Metadata(data) : {}
         const waveform =
@@ -915,6 +1039,31 @@ const resolveRecordingEffect = (
         throw new TypeError('Native and local voice effects cannot be combined')
     }
     return options.recordingEffect ?? options.voiceEffect ?? fallback
+}
+
+/** Normalize disappearing media options and reject unsupported combinations. */
+const resolveMediaViewMode = (
+    options: IGSendMessageOptions,
+    contentViewOnce?: boolean,
+    contentViewMode?: IGMediaViewMode
+): IGMediaViewMode => {
+    const viewOnce = options.viewOnce ?? contentViewOnce
+    const viewMode = options.viewMode ?? contentViewMode
+    if (viewOnce && viewMode && viewMode !== 'once') {
+        throw new TypeError('viewOnce conflicts with viewMode')
+    }
+    const resolved = viewMode ?? (viewOnce ? 'once' : 'permanent')
+    if (resolved !== 'permanent' && resolved !== 'once' && resolved !== 'replayable') {
+        throw new TypeError('Unsupported viewMode')
+    }
+    return resolved
+}
+
+const ephemeralMediaViewModeFor = (
+    viewMode: IGMediaViewMode | undefined
+): '0' | '1' | '2' | undefined => {
+    if (!viewMode || viewMode === 'permanent') return undefined
+    return viewMode === 'once' ? '0' : '1'
 }
 
 const defaultSendAttribute = (type: string): string => {

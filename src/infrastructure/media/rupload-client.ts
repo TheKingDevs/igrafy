@@ -6,6 +6,8 @@ export type IGRuploadKind = 'image' | 'video' | 'audio'
 export interface IGRuploadOptions {
     readonly mimeType?: string
     readonly signal?: AbortSignal
+    /** Private ephemeral header: 0=once, 1=replayable, 2=permanent. */
+    readonly ephemeralMediaViewMode?: '0' | '1' | '2'
 }
 
 const KIND_PATH: Readonly<Record<IGRuploadKind, string>> = Object.freeze({
@@ -29,6 +31,8 @@ export class RuploadClient {
         const baseHeaders = this.headers(mimeType, 'FILE_ATTACHMENT')
 
         let offset = 0
+        const ephemeralMediaViewMode =
+            options.ephemeralMediaViewMode ?? (kind === 'video' ? '2' : undefined)
         if (kind !== 'image') {
             const probeHeaders = {
                 ...baseHeaders,
@@ -36,7 +40,9 @@ export class RuploadClient {
                     ? {
                           'segment-start-offset': '0',
                           'segment-type': '3',
-                          ephemeral_media_view_mode: '2',
+                          ...(ephemeralMediaViewMode
+                              ? { ephemeral_media_view_mode: ephemeralMediaViewMode }
+                              : {}),
                           ig_raven_metadata: '{}',
                           x_fb_video_waterfall_id: `${Date.now()}_rupload`
                       }
@@ -57,9 +63,11 @@ export class RuploadClient {
             ...baseHeaders,
             offset: String(offset),
             'x-entity-name': entityName,
-            'x-entity-length': String(payload.length),
+            // Total file length, not the sliced payload length.
+            'x-entity-length': String(data.length),
             'x-entity-type': mimeType,
-            'content-type': 'application/octet-stream'
+            'content-type': 'application/octet-stream',
+            ...(ephemeralMediaViewMode ? { ephemeral_media_view_mode: ephemeralMediaViewMode } : {})
         }
         const response = await this.context.fetchImpl(url, {
             method: 'POST',
@@ -106,14 +114,15 @@ export class RuploadClient {
         }
         if (ctx.igURur) headers['ig-u-rur'] = ctx.igURur
         if (ctx.mid) headers['x-mid'] = ctx.mid
-        if (extraType) headers[kindHeader(mimeType)] = extraType
+        if (extraType) headers[kindHeader(mimeType, extraType)] = extraType
         return headers
     }
 }
 
-const kindHeader = (mimeType: string): string => {
+const kindHeader = (mimeType: string, value: string): string => {
     if (mimeType.startsWith('image/')) return 'image_type'
     if (mimeType.startsWith('video/')) return 'video_type'
+    if (value === 'FILE_ATTACHMENT') return 'audio_type'
     return 'audio_type'
 }
 
