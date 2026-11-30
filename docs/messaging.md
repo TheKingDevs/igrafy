@@ -51,7 +51,8 @@ Se não houver thread, o cliente cria uma conversa com os usuários informados.
 | `ackTimeoutMs`                | interno          | Tempo limite do ACK            |
 | `maxAttempts`, `retryDelayMs` | internos         | Tentativas de envio            |
 | `signal`                      | —                | Abortamento                    |
-| `mentions`, `quote`           | —                | Menções e contexto de resposta |
+| `mentions`                    | —                | Declarado no tipo; o fluxo Direct atual rejeita com `TypeError` quando usado |
+| `quote` (opção)               | —                | Use `type: 'reply'` com `quote` para responder |
 
 ```ts
 const result = await client.send(
@@ -66,11 +67,12 @@ console.log(result.id, result.clientContext, result.attempts)
 
 ```ts
 await client.sendText(threadId, 'Olá')
-await client.sendReply(threadId, 'Resposta', 'msg-123')
-await client.sendImageFromFile(threadId, './foto.jpg', 'Legenda')
+await client.sendReply(threadId, 'msg-123', 'Resposta')
+await client.sendImageFromFile(threadId, './foto.jpg')
+await client.sendImageFromURL(threadId, 'https://exemplo.com/foto.jpg')
 await client.sendVideoFromFile(threadId, './video.mp4')
 await client.sendAudioFromFile(threadId, './audio.m4a')
-await client.sendCutoutSticker(threadId, './sticker.png')
+await client.sendCutoutSticker(threadId, 'sticker-pk')
 ```
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).

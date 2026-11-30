@@ -34,6 +34,6 @@ Nenhum segredo é gravado no código. Credenciais vêm de `IG_TEST_USER`, `IG_TE
 ## Ambiente
 
 - Use uma conta própria ou autorizada e respeite limites da plataforma.
-- O login CAA pode retornar HTTP 429 externamente; o retry de credenciais é desativado por padrão. Habilite-o com `enableLoginThrottleRetry(client, { maxAttempts: 2 })` apenas com consentimento.
-- `createFfmpegCliRenderer()` exige `ffmpeg` no `PATH`; sem ele, use os renderizadores PNG/SVG embutidos.
+- O login CAA pode retornar HTTP 429 externamente; não repita credenciais automaticamente sem política explícita e consentimento.
+- Para processamento avançado de vídeo, injete um adaptador externo na aplicação; o núcleo do igrafy não depende de binários externos.
 - Para depurar, habilite um logger com nível `debug` — nunca registre segredos.

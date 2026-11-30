@@ -32,15 +32,15 @@ try {
 
 ## Classificações comuns
 
-| Situação | Exceção |
-|---|---|
-| HTTP 429 | `ClientThrottledError` (`Too many requests`) |
-| HTTP 400 com `challenge` | `ChallengeRequired` |
-| Login 2FA | `TwoFactorRequired` |
-| Sessão expirada | `ClientLoginRequired` |
-| Versão antiga do app | `ClientAppVersionOutdatedError` |
-| Recurso nativo ausente | `UnsupportedError` |
-| Falha genérica de API | `InstagramError` e especializações |
+| Situação                 | Exceção                                      |
+| ------------------------ | -------------------------------------------- |
+| HTTP 429                 | `ClientThrottledError` (`Too many requests`) |
+| HTTP 400 com `challenge` | `ChallengeRequired`                          |
+| Login 2FA                | `TwoFactorRequired`                          |
+| Sessão expirada          | `ClientLoginRequired`                        |
+| Versão antiga do app     | `ClientAppVersionOutdatedError`              |
+| Recurso nativo ausente   | `UnsupportedError`                           |
+| Falha genérica de API    | `InstagramError` e especializações           |
 
 São 110 classes de erro com mensagens preservadas.
 
@@ -59,13 +59,7 @@ O evento não inclui cookies, tokens nem corpos de resposta. Para diagnóstico d
 `retryOperation()` aplica backoff com jitter a operações idempotentes. Requisições de login **não** são repetidas por padrão: uma resposta 429 no envio de credenciais é devolvida imediatamente como `ClientThrottledError`. O retry de login é estritamente opt-in e limitado ao envio de credenciais — nunca a logout, desafios ou criação de conta.
 
 ```ts
-import {
-    enableLoginThrottleRetry,
-    isRetryableSendError,
-    parseRetryAfterMs,
-    retryOnThrottle,
-    retryOperation
-} from 'igrafy'
+import { isRetryableSendError, parseRetryAfterMs, retryOnThrottle, retryOperation } from 'igrafy'
 
 await retryOperation(() => client.users.info('123'), {
     maxAttempts: 3,
@@ -73,14 +67,11 @@ await retryOperation(() => client.users.info('123'), {
     isRetryable: isRetryableSendError
 })
 
-// Após consentimento explícito: duas tentativas no máximo, com `Retry-After`.
-enableLoginThrottleRetry(client, { maxAttempts: 2, maxDelayMs: 15000 })
-
 console.log(parseRetryAfterMs('3')) // 3000
 await retryOnThrottle(() => client.users.info('123'), { maxAttempts: 2 })
 ```
 
-`parseRetryAfterMs`, `throttleDelayMs`, `retryOnThrottle` e `redactThrottleContext` são exportados pelo bundle principal (`igrafy`) por meio de `src/core`. O logging do retry usa apenas `status`, `endpoint`, `attempt`, `delayMs` e `retryAfter` — nunca senha, token ou corpo.
+`parseRetryAfterMs`, `throttleDelayMs`, `retryOnThrottle` e `redactThrottleContext` são exportados pelo bundle principal (`igrafy`) por meio de `src/core`. O logging do retry usa apenas `status`, `endpoint`, `attempt`, `delayMs` e `retryAfter` — nunca senha, token ou corpo. Requisições de login não devem ser repetidas automaticamente sem política explícita e consentimento do operador.
 
 ## Sanitização MCP
 
