@@ -9,7 +9,6 @@ Este índice resume a superfície pública. Para assinaturas completas, use os a
 | `igrafy` | `IGClient`, coordenadores, erros, constantes, utilitários, MCP e camada de referência |
 | `igrafy/client` | `IGClient`, `IGClientOptions`, helpers de envio |
 | `igrafy/helpers` | `sendText`, `sendImageFromFile`, `sendAudioFromURL` e aliases |
-| `igrafy/compatibility` | `ReferenceClient`, `ReferenceExtras`, aliases e fachada de paridade |
 | `igrafy/reference` | Portas diretas (`utils`, `image`, `story`, `settings`, `captcha`, `zones`, renderizadores) |
 | `igrafy/mcp` | `IgrafyMcpServer`, `IgrafyMcpClient`, transportes, tools/resources/prompts |
 | `igrafy/http` | `PrivateApi`, `PublicApi`, `GraphQlApi`, transportes HTTP/TLS |

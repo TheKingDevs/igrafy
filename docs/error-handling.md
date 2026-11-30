@@ -42,7 +42,7 @@ try {
 | Recurso nativo ausente | `UnsupportedError` |
 | Falha genérica de API | `InstagramError` e especializações |
 
-São 110 classes de erro portadas da implementação de referência, com mensagens preservadas.
+São 110 classes de erro com mensagens preservadas.
 
 ## Evento `error`
 

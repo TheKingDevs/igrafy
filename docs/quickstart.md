@@ -52,5 +52,4 @@ Com `realtime.autoConnect: false`, `disconnect()` apenas limpa recursos locais. 
 | Publicar no feed ou story | [Upload de mídia](./media-upload.md) |
 | Ouvir mensagens e presença | [Realtime](./realtime.md) |
 | Expor operações como MCP | [MCP](./mcp.md) |
-| Reutilizar código da implementação de referência | [Compatibilidade](./compatibility.md) |
 | Entender erros e 429 | [Tratamento de erros](./error-handling.md) |

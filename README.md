@@ -119,22 +119,6 @@ await sendAudioFromURL(client, { threadId }, 'https://exemplo.com/voz.mp3')
 
 ### Stickers recortados (cutout)
 
-O fluxo do Python (`photo_upload_to_cutout_sticker` + `direct_send_cutout_sticker`) também está disponível:
-
-```ts
-await client.sendStickerFromFile({ threadId }, './sticker.png')
-await client.sendStickerFromURL({ threadId }, 'https://exemplo.com/sticker.png', {
-    useAiDetection: true
-})
-
-// Reutilize um sticker já configurado.
-const { stickerPk } = await client.uploadSticker('./sticker.png')
-await client.sendCutoutSticker({ threadId }, stickerPk)
-
-const tray = await client.stickerTray()
-```
-
-Por padrão, `uploadSticker` usa `manualBox: [0, 0, 1, 1]` (bypassa a detecção de assunto). Use `useAiDetection: true` para pedir a detecção automática do Instagram.
 
 `media` aceita caminho local, URL `http(s)`, `Buffer`, `Uint8Array`, `ArrayBuffer` ou um stream legível. Para áudio, `waveform`, `durationMs`, `mimetype` e `fileName` podem ser informados em `options` ou no conteúdo.
 
@@ -293,40 +277,6 @@ const insights = await client.insights.account()
 
 Todos os coordenadores podem ser importados de forma nomeada (`AccountCoordinator`, `UsersCoordinator`, `PostsCoordinator`, etc.). Os coordenadores de conteúdo usam `{ api, session }`; os de upload e autenticação complementar também recebem `context`.
 
-A paridade com a implementação de referência também cobre `authFlow` (USDID, CAA/Bloks, 2FA, TOTP e attestation), `relationships`, `mediaExtras` (lives, crossposting, clipes, destaques e downloads), `musicUpload` (mídia com música), `misc` (conversão de conta, coleções, comentários, fundraiser e GraphQL extra) e `signupFlow` (cadastro CAA e challenge):
-
-```ts
-const nonce = await client.authFlow.caaLoginPrepare('usuario')
-await client.relationships.follow(123456789)
-await client.mediaExtras.livestreamInfo('123456789')
-await client.musicUpload.photoUploadWithMusic('./foto.jpg', './audio.m4a')
-await client.misc.commentInfo('123456789_456', '789')
-await client.signupFlow.checkUsername('novo_usuario')
-```
-
-Para migrar código existente sem renomear chamadas, use a fachada `ReferenceClient`: ela preserva os 548 nomes da implementação de referência em `camelCase`, documenta cada método com TSDoc e delega para o coordenador correspondente.
-
-```ts
-import { IGClient, ReferenceClient } from 'igrafy'
-
-const ref = new ReferenceClient(client)
-await ref.userInfoByUsername('usuario')
-await ref.mediaInfo('123456789_456')
-await ref.notificationLikes('off')
-```
-
-Helpers que não são métodos do cliente, constantes, modelos e adaptadores da referência ficam no subpath `igrafy/reference` e em `ReferenceExtras`:
-
-```ts
-import { DEFAULT_APP_VERSION, IGClient, ReferenceExtras, shareCodeFromUrl } from 'igrafy'
-
-const extras = new ReferenceExtras(client)
-await extras.totpGenerateCode('segredo_base32')
-shareCodeFromUrl('https://www.instagram.com/reel/ABC/?igsh=x') // 'ABC'
-DEFAULT_APP_VERSION // '449.0.0.52.84'
-```
-
-O inventário completo, lado a lado com a árvore de referência, está em [`docs/auditoria-de-paridade.md`](./docs/auditoria-de-paridade.md), com anexos por módulo e por símbolo.
 
 ## Autenticação complementar e upload de mídia
 
@@ -359,7 +309,7 @@ const caminho = await client.mediaUpload.download('https://exemplo.com/foto.jpg'
 
 As classes também estão disponíveis nos subpaths `igrafy/auth-extra` e `igrafy/media-upload`, além do barrel principal e de `igrafy/coordinators`.
 
-## Integração MCP
+## MCP
 
 A camada `src/mcp/` expõe ferramentas, recursos e prompts MCP **sem dependências de runtime**: transportes injetados (memória, streams ou stdio), JSON-RPC 2.0 validado e delegação integral para o `IGClient` tipado. O protocolo negociado é `2025-06-18`.
 
@@ -408,8 +358,6 @@ Os exemplos executáveis estão em [`examples/`](./examples), separados por áre
 - `realtime/exemplos/conexao-e-eventos.ts`: conexão MQTToT/FBNS e eventos de mensagem, digitação e push
 - `stickers/exemplos/sticker.ts`: upload e envio de cutout stickers
 - `sessao/exemplos/reconexao.ts`: sessão SQLite/JSON, reconexão e importação de configurações
-- `compatibilidade/exemplos/alias-de-referencia.ts`: nomes da referência via `ReferenceClient`
-- `paridade/exemplos/fachada-e-constantes.ts`: `ReferenceExtras`, constantes e valores enum-like da referência
 - `autenticacao/exemplos/login-caa.ts`: etapas do login CAA com TSDoc
 - `mcp/exemplos/servidor-stdio.ts`: servidor MCP via stdio com sessão do ambiente
 - `mcp/exemplos/cliente-em-memoria.ts`: cliente e servidor MCP conectados em memória
@@ -423,7 +371,8 @@ npm run format
 npm run build
 ```
 
-O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. A metodologia e o resultado da auditoria de paridade estão em [`docs/paridade.md`](./docs/paridade.md).
+O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. 
+
 
 ## Convenções de contribuição
 

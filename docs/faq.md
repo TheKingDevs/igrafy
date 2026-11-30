@@ -29,11 +29,7 @@ O entrypoint é `dist/mcp/stdio-server.js`. A stdout é reservada para frames JS
 
 ## Erro de versão do app
 
-`ClientAppVersionOutdatedError` indica perfil de app desatualizado. O pacote já inclui seis perfis em `IG_APP_SETTINGS`; use `setApp()` da camada de referência ou atualize a biblioteca.
-
-## Falta um método da implementação antiga
-
-Use `ReferenceClient` ou `ReferenceExtras`. A auditoria cobre 1.251 nomes públicos exclusivos e está em [`auditoria-de-paridade.md`](./auditoria-de-paridade.md). Nomes que exigem binários nativos lançam `UnsupportedError` de forma explícita.
+`ClientAppVersionOutdatedError` indica perfil de app desatualizado. O pacote já inclui seis perfis em `IG_APP_SETTINGS`; atualize a biblioteca ou ajuste a configuração do app.
 
 ## Como executar os exemplos?
 

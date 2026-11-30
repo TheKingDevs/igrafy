@@ -18,7 +18,7 @@ await client.login(process.env.IG_TEST_USER!, process.env.IG_TEST_PASS!)
 console.log(client.state) // 'logged_in'
 ```
 
-O fluxo segue a ordem da implementação de referência:
+O fluxo segue esta ordem:
 
 1. `authFlow.usdidRegister()` — identidade do dispositivo com chave P-256.
 2. `caaLoginPrepare(email)` — `process_client_data_and_redirect`.

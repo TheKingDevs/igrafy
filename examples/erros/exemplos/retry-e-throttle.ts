@@ -1,6 +1,5 @@
 import {
     ClientThrottledError,
-    enableLoginThrottleRetry,
     IGClient,
     isRetryableSendError,
     retryOperation,
@@ -14,7 +13,7 @@ async function main(): Promise<void> {
     })
 
     // Opt-in explícito: duas tentativas no máximo, com `Retry-After` quando disponível.
-    enableLoginThrottleRetry(client, { maxAttempts: 2, maxDelayMs: 15000 })
+    client.setLoginThrottleRetry({ maxAttempts: 2, maxDelayMs: 15000 })
 
     try {
         await retryOperation(() => client.users.info('123'), {

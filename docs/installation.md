@@ -30,14 +30,12 @@ O build publica CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`.
 
 | Import | Conteúdo principal |
 |---|---|
-| `igrafy` | `IGClient`, coordenadores, fachadas de compatibilidade, MCP e camada de referência |
+| `igrafy` | `IGClient`, coordenadores, MCP e utilitários |
 | `igrafy/client` | Cliente e helpers de sessão |
 | `igrafy/helpers` | Helpers de sessão do cliente |
 | `igrafy/coordinators` | Coordenadores de conteúdo, autenticação e realtime |
 | `igrafy/types` | Interfaces e tipos públicos |
 | `igrafy/utils` | Utilitários de id, JSON, random, stream e tempo |
-| `igrafy/compatibility` | `ReferenceClient`, `ReferenceExtras` e aliases estruturais |
-| `igrafy/reference` | Extractors, settings, imagem, story, protocolo e constantes geradas |
 | `igrafy/mcp` | Servidor, cliente, transportes e protocolo MCP |
 | `igrafy/message` | Coordenador de mensagens |
 | `igrafy/auth`, `igrafy/auth-extra`, `igrafy/auth-flow` | Coordenadores de autenticação |

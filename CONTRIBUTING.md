@@ -18,15 +18,10 @@ Obrigado por contribuir com o `igrafy`. Este documento descreve o fluxo de traba
 - Transportes (HTTP, MQTT, MCP, captcha, renderização de mídia) são **injetados**. Não inclua binários nativos nem chamadas diretas de rede em módulos de domínio.
 - Nunca registre cookies, tokens, senhas, segredos TOTP ou corpos de resposta sensíveis. Use `IG_TEST_USER`/`IG_TEST_PASS` por variáveis de ambiente em checagens manuais.
 
-## Arquivos gerados
+## Artefatos históricos
 
-Os arquivos abaixo são artefatos históricos versionados. Os geradores que liam a árvore de referência externa foram removidos; edite os arquivos diretamente e mantenha os testes de paridade:
+Os arquivos em `src/` são mantidos diretamente; não há geradores externos.
 
-- `src/compatibility/reference-client.ts`
-- `src/compatibility/reference-extras.ts`
-- `src/domain/types/reference-models.ts`
-- `src/reference/reference-constants.ts`
-- `docs/auditoria-modulos.md`, `docs/auditoria-simbolos.md`
 
 ## Validação
 
@@ -40,7 +35,7 @@ npm run build
 npm pack --dry-run
 ```
 
-Para o MCP, valide também o servidor stdio com o exemplo `examples/mcp/exemplos/servidor-stdio.ts`. Para paridade, regenere os anexos e confirme que a coluna `AUSENTE` está vazia.
+Para o MCP, valide também o servidor stdio com o exemplo `examples/mcp/exemplos/servidor-stdio.ts`.
 
 ## Pull request
 
