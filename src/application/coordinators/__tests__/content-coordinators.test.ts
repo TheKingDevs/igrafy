@@ -142,6 +142,100 @@ describe('content coordinators', () => {
         assert.equal(data._uuid, 'uuid-1')
     })
 
+    it('NotesCoordinator.createMusic creates a style 1 note through GraphQL', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string, options: Record<string, unknown> = {}) => {
+                calls.push({ endpoint, options })
+                if (endpoint === 'music/notes_audio_browser/') {
+                    return { alacorn_session_id: 'alacorn-1', status: 'ok' }
+                }
+                return {
+                    data: {
+                        payload: {
+                            success: true,
+                            inbox_tray_item: {
+                                inbox_tray_item_id: 'note-2',
+                                note_dict: { text: '', note_style: 1 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const coordinator = new NotesCoordinator({ api: api as never, session: makeSession() })
+
+        const result = await coordinator.createMusic(
+            {
+                audio_asset_id: 'audio-1',
+                audio_cluster_id: 'cluster-1',
+                highlight_start_times_in_ms: [1500]
+            },
+            { text: 'oi', audience: 1, browseSessionId: 'browse-1' }
+        )
+
+        assert.equal(result.id, 'note-2')
+        const graphql = calls.find((call) => call.endpoint === 'graphql')
+        assert.ok(graphql)
+        assert.equal(graphql.options.url, 'https://i.instagram.com/api/graphql')
+        assert.equal(graphql.options.signed, false)
+        const headers = graphql.options.headers as Record<string, string>
+        assert.equal(headers['X-Root-Field-Name'], 'xdt_create_inbox_tray_item')
+        assert.equal(headers['X-GraphQL-Client-Library'], 'pando')
+        const data = graphql.options.data as Record<string, unknown>
+        assert.equal(data.client_doc_id, '3510400299951610199199089856')
+        const variables = JSON.parse(String(data.variables)) as {
+            request: {
+                audience: number
+                additional_params: {
+                    note_create_params: {
+                        note_style: number
+                        note_create_info: {
+                            music_note_create_info: {
+                                start_time: number
+                                audio_asset_id: string
+                                audio_cluster_id: string
+                                browse_session_id: string
+                                alacorn_session_id: string
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const params = variables.request.additional_params.note_create_params
+        assert.equal(variables.request.audience, 1)
+        assert.equal(params.note_style, 1)
+        const music = params.note_create_info.music_note_create_info
+        assert.equal(music.start_time, 1500)
+        assert.equal(music.audio_asset_id, 'audio-1')
+        assert.equal(music.audio_cluster_id, 'cluster-1')
+        assert.equal(music.browse_session_id, 'browse-1')
+        assert.equal(music.alacorn_session_id, 'alacorn-1')
+    })
+
+    it('NotesCoordinator.musicTracks flattens browser playlists', async () => {
+        const { api } = makeApi({
+            status: 'ok',
+            items: [
+                {
+                    playlist: {
+                        preview_items: [
+                            { track: { id: 'a-1' } },
+                            { track: { id: 'a-2', audio_cluster_id: 'c-2' } }
+                        ]
+                    }
+                }
+            ]
+        })
+        const coordinator = new NotesCoordinator({ api: api as never, session: makeSession() })
+
+        const tracks = await coordinator.musicTracks()
+
+        assert.deepEqual(tracks, [{ id: 'a-1' }, { id: 'a-2', audio_cluster_id: 'c-2' }])
+    })
+
     it('StoriesCoordinator.like posts story like', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new StoriesCoordinator({ api: api as never, session: makeSession() })
