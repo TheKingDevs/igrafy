@@ -25,7 +25,7 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 `auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `instants`, `discovery`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `relationships`, `signupFlow`, `realtime`, `presence`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
 
-`instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md). `notes` expõe `create(text, audience)`, `createMusic(track, options?)`, `musicBrowser()`, `musicTracks()`, `list()`, `delete(noteId)` e `updateLastSeen()`.
+`instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md). `notes` expõe `create(text, audience)`, `createMusic(track, options?)`, `musicBrowser()`, `musicTracks()`, `directMusicBrowser()`, `directMusicTracks()`, `list()`, `delete(noteId)` e `updateLastSeen()`. `sendMusicCard(to, source, options?)` envia um card de música experimental pelo Direct; veja [Mensagens](./messaging.md).
 
 ### Getters
 
