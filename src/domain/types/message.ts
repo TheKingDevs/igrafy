@@ -197,24 +197,24 @@ export interface IGSendLinkMessage {
     readonly links?: ReadonlyArray<string>
 }
 
-/** Optional fields used to mount an Instagram audio/music card in Direct. */
+/** Optional fields used to send a native audio card in Direct. */
 export interface IGMusicCardOptions {
-    readonly audioId?: string | number
+    /**
+     * ID do cluster de áudio, enviado como `audio_id` no broadcast.
+     * É o valor usado pelo Instagram em `reels_audio_page?audio_id=...`.
+     */
     readonly audioClusterId?: string | number
-    readonly contentId?: string | number
-    readonly title?: string
-    readonly artist?: string
-    readonly previewUrl?: string
-    readonly targetUrl?: string
-    readonly startTimeMs?: number
-    readonly durationMs?: number
-    /** Override any field of the generated `generic_xma` entry. */
-    readonly xma?: Readonly<Record<string, unknown>>
+    /** Alias de `audioClusterId` mantido para compatibilidade. */
+    readonly audioId?: string | number
+    /** ID do asset de áudio da faixa, enviado quando disponível. */
+    readonly audioAssetId?: string | number
 }
 
-export interface IGSendMusicCardMessage extends IGMusicCardOptions {
+export interface IGSendMusicCardMessage {
     readonly type: 'music_card'
+    /** ID do cluster de áudio, equivalente ao campo `audio_id` do broadcast. */
     readonly audioId: string | number
+    readonly audioAssetId?: string | number
 }
 
 export type IGSendMessageContent =
