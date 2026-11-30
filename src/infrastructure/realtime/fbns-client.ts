@@ -341,7 +341,9 @@ export class FbnsClient extends EventEmitter {
     }
 
     public connectPacket(): Buffer {
-        return writeConnectPacket(this.buildConnection(), IG_FBNS_CONSTANTS.keepAliveSeconds)
+        const keepAliveSeconds =
+            this.session.realtimeOptions?.keepAliveSeconds ?? IG_FBNS_CONSTANTS.keepAliveSeconds
+        return writeConnectPacket(this.buildConnection(), keepAliveSeconds)
     }
 
     public async subscribe(topic: string): Promise<void> {

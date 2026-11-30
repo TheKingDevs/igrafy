@@ -91,7 +91,43 @@ export class CutoutStickerClient {
         })
         const stickerPk = extractStickerPk(result)
         if (!stickerPk) throw new Error('Cutout sticker configure did not return a media id')
+        await this.waitUntilReady(stickerPk, options.signal)
         return { uploadId, stickerPk, media: result }
+    }
+
+    private async waitUntilReady(stickerPk: string, signal?: AbortSignal): Promise<void> {
+        const pk = stickerPk.split('_')[0] ?? stickerPk
+        const delays = [0, 1500, 2000, 3000, 4000, 5000]
+        for (const delay of delays) {
+            if (delay > 0) await this.sleep(delay, signal)
+            try {
+                const response = await this.api.request(`media/${pk}/info/`, { signal })
+                const media = extractConfiguredMedia(response)
+                const decision = String(media?.integrity_review_decision ?? '').toLowerCase()
+                if (decision && decision !== 'pending') return
+                if (!decision) return
+            } catch {
+                return
+            }
+        }
+    }
+
+    private sleep(ms: number, signal?: AbortSignal): Promise<void> {
+        return new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+                reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
+                return
+            }
+            const timer = setTimeout(() => {
+                signal?.removeEventListener('abort', onAbort)
+                resolve()
+            }, ms)
+            const onAbort = () => {
+                clearTimeout(timer)
+                reject(signal?.reason instanceof Error ? signal.reason : new Error('Aborted'))
+            }
+            signal?.addEventListener('abort', onAbort, { once: true })
+        })
     }
 
     public async tray(): Promise<Record<string, unknown>> {
@@ -103,10 +139,29 @@ export class CutoutStickerClient {
     }
 }
 
-const extractStickerPk = (result: Record<string, unknown>): string | null => {
+const extractConfiguredMedia = (
+    result: Record<string, unknown>
+): Record<string, unknown> | null => {
     const media = result.media
     if (media && typeof media === 'object' && !Array.isArray(media)) {
-        const value = (media as Record<string, unknown>).pk ?? (media as Record<string, unknown>).id
+        return media as Record<string, unknown>
+    }
+    const items = result.items
+    if (
+        Array.isArray(items) &&
+        items[0] &&
+        typeof items[0] === 'object' &&
+        !Array.isArray(items[0])
+    ) {
+        return items[0] as Record<string, unknown>
+    }
+    return null
+}
+
+const extractStickerPk = (result: Record<string, unknown>): string | null => {
+    const media = extractConfiguredMedia(result)
+    if (media) {
+        const value = media.pk ?? media.id
         if (value !== undefined && value !== null) return String(value)
     }
     const direct = result.pk ?? result.id ?? result.sticker_pk

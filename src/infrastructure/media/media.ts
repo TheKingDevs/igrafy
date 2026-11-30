@@ -247,10 +247,15 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
             }
             if (type === 'tkhd' && size >= header + 60) {
                 const version = buffer[offset + header]
-                const widthOffset = version === 1 ? offset + header + 84 : offset + header + 60
+                // tkhd v0: width/height at +76 from header; v1: +84.
+                const widthOffset = offset + header + (version === 1 ? 84 : 76)
                 if (widthOffset + 8 <= offset + size) {
-                    result.width = buffer.readUInt32BE(widthOffset) / 65536
-                    result.height = buffer.readUInt32BE(widthOffset + 4) / 65536
+                    const w = buffer.readUInt32BE(widthOffset) / 65536
+                    const h = buffer.readUInt32BE(widthOffset + 4) / 65536
+                    if (w > 0 && h > 0) {
+                        result.width = w
+                        result.height = h
+                    }
                 }
             }
             if (['moov', 'trak', 'mdia', 'minf', 'stbl', 'udta'].includes(type)) {
@@ -261,9 +266,6 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
     }
 
     walk(0, buffer.length, 0)
-    if (result.width && result.height && result.width > result.height) {
-        ;[result.width, result.height] = [result.height, result.width]
-    }
     return result
 }
 

@@ -479,6 +479,30 @@ export class MessageCoordinator {
         return info.result
     }
 
+    private async waitForCutoutSticker(stickerPk: string): Promise<void> {
+        const pk = stickerPk.split('_')[0] ?? stickerPk
+        const delays = [0, 1500, 2000, 3000, 4000, 5000, 5000]
+        for (const delay of delays) {
+            if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+            try {
+                const response = await this.deps.api.request(`media/${pk}/info/`)
+                const items = Array.isArray(response.items) ? response.items : []
+                const media =
+                    items[0] && typeof items[0] === 'object'
+                        ? (items[0] as Record<string, unknown>)
+                        : response.media
+                const record =
+                    media && typeof media === 'object' && !Array.isArray(media)
+                        ? (media as Record<string, unknown>)
+                        : null
+                const decision = String(record?.integrity_review_decision ?? '').toLowerCase()
+                if (!decision || decision !== 'pending') return
+            } catch {
+                return
+            }
+        }
+    }
+
     private async applyEffect(
         media: ResolvedMedia,
         kind: 'image' | 'video' | 'audio',
@@ -499,13 +523,27 @@ export class MessageCoordinator {
         options: IGSendMessageOptions,
         ackTimeoutMs?: number
     ): Promise<IGMessagePublishResult> {
-        const response = await this.deps.api.request(prepared.endpoint, {
-            data: prepared.data,
-            signed: prepared.signed,
-            params: prepared.params,
-            headers: options.headers as Record<string, string> | undefined,
-            signal: options.signal ?? (ackTimeoutMs ? AbortSignal.timeout(ackTimeoutMs) : undefined)
-        })
+        const request = () =>
+            this.deps.api.request(prepared.endpoint, {
+                data: prepared.data,
+                signed: prepared.signed,
+                params: prepared.params,
+                headers: options.headers as Record<string, string> | undefined,
+                signal:
+                    options.signal ?? (ackTimeoutMs ? AbortSignal.timeout(ackTimeoutMs) : undefined)
+            })
+
+        let response: Record<string, unknown>
+        try {
+            response = await request()
+        } catch (error) {
+            if (isCutoutStickerPendingSendError(prepared, error)) {
+                await new Promise((resolve) => setTimeout(resolve, 6000))
+                response = await request()
+            } else {
+                throw error
+            }
+        }
 
         const rawPayload = response.payload
         const message = isRecord(rawPayload)
@@ -1108,3 +1146,11 @@ const mediaTypeFromMime = (mimeType: string): 'image' | 'video' | 'audio' => {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isCutoutStickerPendingSendError = (prepared: PreparedSend, error: unknown): boolean => {
+    const params = prepared.data.json_params
+    if (typeof params !== 'string' || !params.includes('cutout_photo_')) return false
+    if (!error || typeof error !== 'object') return false
+    const status = (error as { status?: unknown }).status
+    return status === 403
+}
