@@ -197,6 +197,26 @@ export interface IGSendLinkMessage {
     readonly links?: ReadonlyArray<string>
 }
 
+/** Optional fields used to mount an Instagram audio/music card in Direct. */
+export interface IGMusicCardOptions {
+    readonly audioId?: string | number
+    readonly audioClusterId?: string | number
+    readonly contentId?: string | number
+    readonly title?: string
+    readonly artist?: string
+    readonly previewUrl?: string
+    readonly targetUrl?: string
+    readonly startTimeMs?: number
+    readonly durationMs?: number
+    /** Override any field of the generated `generic_xma` entry. */
+    readonly xma?: Readonly<Record<string, unknown>>
+}
+
+export interface IGSendMusicCardMessage extends IGMusicCardOptions {
+    readonly type: 'music_card'
+    readonly audioId: string | number
+}
+
 export type IGSendMessageContent =
     | string
     | IGSendTextMessage
@@ -207,6 +227,7 @@ export type IGSendMessageContent =
     | IGSendMediaShareMessage
     | IGSendStickerMessage
     | IGSendLinkMessage
+    | IGSendMusicCardMessage
 
 export interface IGMessagePublishResult {
     readonly id: string

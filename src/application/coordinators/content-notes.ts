@@ -168,15 +168,31 @@ export class NotesCoordinator {
 
     /** Flatten the music browser playlists into selectable tracks. */
     public async musicTracks(): Promise<JsonRecord[]> {
-        const browser = await this.musicBrowser()
-        const tracks: JsonRecord[] = []
-        for (const entry of asArray(browser.items)) {
-            const playlist = asRecord(asRecord(entry).playlist)
-            for (const preview of asArray(playlist.preview_items)) {
-                const track = asRecord(asRecord(preview).track)
-                if (Object.keys(track).length > 0) tracks.push(track)
-            }
-        }
-        return tracks
+        return flattenTracks(await this.musicBrowser())
     }
+
+    /** Raw audio browser used by Direct music stickers. */
+    public directMusicBrowser(): Promise<JsonRecord> {
+        return get(this.deps.api, 'music/direct_music_sticker_audio_browser/', {
+            product: 'direct_music_sticker'
+        })
+    }
+
+    /** Tracks ready for `client.sendMusicCard(...)`. */
+    public async directMusicTracks(): Promise<JsonRecord[]> {
+        return flattenTracks(await this.directMusicBrowser())
+    }
+}
+
+const flattenTracks = (browser: JsonRecord): JsonRecord[] => {
+    const tracks: JsonRecord[] = []
+    for (const entry of asArray(browser.items)) {
+        const playlist = asRecord(asRecord(entry).playlist)
+        for (const preview of asArray(playlist.preview_items)) {
+            const item = asRecord(preview)
+            const track = asRecord(item.track ?? item.metadata ?? item.original_sound)
+            if (Object.keys(track).length > 0) tracks.push(track)
+        }
+    }
+    return tracks
 }

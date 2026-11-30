@@ -236,6 +236,27 @@ describe('content coordinators', () => {
         assert.deepEqual(tracks, [{ id: 'a-1' }, { id: 'a-2', audio_cluster_id: 'c-2' }])
     })
 
+    it('NotesCoordinator.directMusicTracks uses the Direct sticker browser', async () => {
+        const { api, calls } = makeApi({
+            status: 'ok',
+            items: [
+                {
+                    playlist: {
+                        preview_items: [
+                            { metadata: { audio_asset_id: 'direct-1', audio_cluster_id: 'c-1' } }
+                        ]
+                    }
+                }
+            ]
+        })
+        const coordinator = new NotesCoordinator({ api: api as never, session: makeSession() })
+
+        const tracks = await coordinator.directMusicTracks()
+
+        assert.equal(calls[0]?.endpoint, 'music/direct_music_sticker_audio_browser/')
+        assert.deepEqual(tracks, [{ audio_asset_id: 'direct-1', audio_cluster_id: 'c-1' }])
+    })
+
     it('StoriesCoordinator.like posts story like', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new StoriesCoordinator({ api: api as never, session: makeSession() })
