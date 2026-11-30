@@ -174,3 +174,29 @@ await client.threads.messageSearch('termo')
 client.on('message_send', (result) => console.log('enviado', result.id))
 client.on('message_update', (message) => console.log('atualizado', message.id))
 ```
+
+## Notas
+
+Notas usam audiência `0` (seguidores em comum) ou `1` (amigos próximos). O estilo `0` é texto; o
+estilo `1` anexa música e usa a mesma sessão privada do Direct.
+
+```ts
+const texto = await client.notes.create('Mensagem curta', 0)
+const amigos = await client.notes.create('Só amigos próximos', 1)
+
+const faixas = await client.notes.musicTracks()
+const musica = await client.notes.createMusic(faixas[0], {
+    text: 'Nota com música',
+    audience: 0
+})
+
+await client.notes.list()
+await client.notes.delete(String(musica.id))
+```
+
+`musicBrowser()` devolve a resposta bruta do seletor de músicas; `musicTracks()` achata as playlists
+em faixas prontas para `createMusic()`. `updateLastSeen()` marca o feed de notas como visto.
+
+```ts
+// Exemplo completo: examples/mensagens/exemplos/notas.ts
+```

@@ -59,6 +59,8 @@ A exclusão usa `media/{id}/soft_delete/` e retorna `true` quando o Instagram co
 
 `igrafy/helpers` expõe `instantHistory(client, amount?, endCursor?)`, `sendInstant(client, source, options?)` e `deleteInstant(client, mediaId)`.
 
+Exemplo executável: `examples/instants/exemplos/historico-e-envio.ts`.
+
 ## Estado da validação
 
 O fluxo `history → send → delete → history` foi exercitado com sessão autorizada: a publicação retornou `status: ok`, o histórico passou a conter o item e a exclusão removeu-o. Como o recurso é experimental, mantenha o tratamento de erro no chamador e não confie em disponibilidade permanente.
