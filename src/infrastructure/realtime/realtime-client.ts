@@ -276,9 +276,9 @@ export class IGRealtimeClient extends EventEmitter {
     }
 
     public async connectPacket(): Promise<void> {
-        await this.transport.send(
-            writeConnectPacket(this.buildConnection(), IG_REALTIME_CONSTANTS.keepAliveSeconds)
-        )
+        const keepAliveSeconds =
+            this.session.realtimeOptions?.keepAliveSeconds ?? IG_REALTIME_CONSTANTS.keepAliveSeconds
+        await this.transport.send(writeConnectPacket(this.buildConnection(), keepAliveSeconds))
     }
 
     public async graphQlSubscribe(subscriptions: string | Iterable<string>): Promise<void> {

@@ -118,7 +118,10 @@ export class PrivateApi {
             'X-FB-Client-IP': 'True',
             'X-FB-Server-Cluster': 'True',
             'IG-INTENDED-USER-ID': ctx.userId ?? '0',
-            'X-IG-Nav-Chain': ctx.navChain ?? IG_API_CONSTANTS.defaultNavChain
+            'X-IG-Nav-Chain': ctx.navChain ?? IG_API_CONSTANTS.defaultNavChain,
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty'
         }
 
         if (ctx.usdidHeader) headers['X-Meta-Usdid'] = ctx.usdidHeader
