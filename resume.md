@@ -72,21 +72,25 @@ Implementado com base em evidência das referências, marcado como experimental:
 - Documentação: `docs/messaging.md` e `docs/api-reference.md`.
 - Exemplo: `examples/mensagens/exemplos/notas.ts`.
 
-### 2.5 Card de música no Direct (experimental)
+### 2.5 Card de áudio nativo no Direct
 
-- `client.sendMusicCard(to, source, options?)` — aceita um id de áudio ou uma faixa retornada pelo
-  seletor de música; usa o broadcast `direct_v2/threads/broadcast/reels_audio_share/`.
-- Payload construído a partir da estrutura `generic_xma` observada em mensagens recebidas:
-  `item_type: placeholder`, `sticker_type: music_sticker`, `target_url` com `audio_id`,
-  `logging_generic_xma_content_type: IG_MUSIC_STICKER` e campos de preview.
+- `client.sendMusicCard(to, source, options?)` usa o broadcast
+  `direct_v2/threads/broadcast/reels_audio_share/`. Envio validado como **card nativo**, sem fallback
+  por link.
+- O campo `audio_id` do request deve ser o **`audio_cluster_id`** da faixa. Usar `audio_asset_id`
+  (ou `id`) nesse campo faz o servidor responder `404` com `error_code 1545130`.
+- Payload mínimo aceito: `audio_id` e `audio_cluster_id` com o id do cluster; `audio_asset_id` é
+  enviado apenas quando disponível. Título, artista, capa e demais campos do card são gerados pelo
+  servidor.
+- A leitura da thread confirma item do tipo `reels_audio_share` com objeto XMA e
+  `target_url: .../_n/reels_audio_page?audio_id=<cluster>` — ou seja, um card de áudio real, não um
+  item `link`.
 - `client.notes.directMusicBrowser()` / `directMusicTracks()` usam
   `music/direct_music_sticker_audio_browser/`, seletor específico do Direct (validado ao vivo).
 - Alias standalone: `igrafy/helpers` → `sendMusicCard`.
 - Tipos públicos: `IGMusicCardOptions`, `IGSendMusicCardMessage`.
 - Documentação: `docs/messaging.md` e `docs/api-reference.md`.
 - Exemplo: `examples/mensagens/exemplos/card-de-musica.ts`.
-- Estado: **experimental**. O endpoint dedicado retornou `404` (`error_code 1545130`) na conta de
-  teste; o fallback por link gerou mensagem do tipo `link`, não um card XMA.
 
 ### 2.6 Outros ajustes de infraestrutura
 
@@ -153,17 +157,19 @@ Cada tipo foi validado com ciclo `envia → confirma na listagem → exclui → 
 
 Não foi marcado como estável. O retry implementado foi exercitado; a liberação depende do Instagram.
 
-### 3.5 Card de música
+### 3.5 Card de áudio nativo
 
-| Etapa                                       | Resultado                                                                       |
-| ------------------------------------------- | ------------------------------------------------------------------------------- |
-| `music/direct_music_sticker_audio_browser/` | `ok`, 30 faixas no preview                                                      |
-| `sendMusicCard()` → `reels_audio_share/`    | `404`, `error_code 1545130` (`Endpoint not found`)                              |
-| `generic_share` com `json_params` XMA       | `500`                                                                           |
-| Envio por `link` com a URL do áudio         | `ok` — `33131240753195369645648734071029760`, mas item do tipo `link`, não card |
+| Etapa                                              | Resultado                                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `music/direct_music_sticker_audio_browser/`        | `ok`, 30 faixas                                                              |
+| Payload antigo (`audio_id` = `audio_asset_id`)     | `404`, `error_code 1545130`                                                  |
+| `generic_share` com `json_params` XMA              | `500`                                                                        |
+| Payload corrigido (`audio_id` = `audio_cluster_id`) | `ok` — `33131270579953478666460293561843712`                                 |
+| Leitura da thread após o envio                     | item `reels_audio_share` com XMA e `target_url` de `reels_audio_page`         |
+| Envio por `link` (descartado)                      | `33131240753195369645648734071029760`, item `link`, rejeitado como entrega    |
 
-Não foi marcado como estável: o endpoint dedicado não está disponível para esta conta/sessão. O
-seletor de música do Direct, por sua vez, respondeu `ok`.
+O envio por link foi abandonado: ele gera item `link`, não o card nativo exigido. A correção foi
+confirmada lendo a thread e exigindo o tipo `reels_audio_share`.
 
 ## 4. Validação estática e de pacote
 
@@ -174,7 +180,7 @@ Executada no estado final de `main`:
 | `npm run format:check` | OK                                                                                          |
 | `npm run typecheck`    | OK                                                                                          |
 | `npm run lint`         | 0 erros; 12 warnings preexistentes                                                          |
-| `npm test`             | 234/234                                                                                     |
+| `npm test`             | 235/235                                                                                     |
 | `npm run build`        | OK (CJS + ESM + tipos)                                                                      |
 | smoke CJS              | OK (`sendMusicCard`, `notes.directMusicTracks`, `notes.createMusic`, `instants.*`, aliases) |
 | smoke ESM              | OK (`sendMusicCard`, `notes.directMusicTracks`, `notes.createMusic`, `instants.*`, aliases) |
@@ -185,9 +191,9 @@ Executada no estado final de `main`:
 
 Branches mantidas exatamente com o nome do tipo:
 
-- `feat` — Instants, aliases de Direct, nota musical, card de música e exemplos.
+- `feat` — Instants, aliases de Direct, nota musical, card de áudio nativo e exemplos.
 - `fix` — correções live de MP4, SecFetch, cutout e keepAlive.
-- `docs` — documentação de Instants, Notas, card de música e este resumo.
+- `docs` — documentação de Instants, Notas, card de áudio nativo e este resumo.
 - `chore` — reorganização das regras/skills do agente.
 - `style` — branch pré-existente.
 - `test` — atualizada para o mesmo commit final de `main`.
@@ -203,13 +209,15 @@ Commits/merges principais no topo do histórico:
 - `docs: documentar notas de texto e musica`
 - `feat(direct): adicionar card de musica experimental`
 - `docs: documentar card de musica e atualizar resume`
+- `fix(direct): corrigir card de musica para item nativo`
+- `docs: documentar card nativo e atualizar resume`
 
 Sem remote configurado e sem push.
 
 ## 6. Pendências e recomendações
 
 - Instants continua experimental: depende de rollout/private API; manter tratamento de erro no chamador.
-- Card de música continua experimental: `reels_audio_share/` retornou `404` (`1545130`) na conta de teste; não usar fallback por link como se fosse card.
+- Card de áudio: usar sempre `audio_cluster_id` em `audio_id`; com `audio_asset_id` o endpoint responde `404` (`1545130`). Não usar fallback por link como se fosse card.
 - Cutout sticker recém-criado depende da liberação da revisão de integridade do Instagram (`1545015`).
 - A sessão da conta de teste foi colada no chat em interação anterior; recomenda-se rotacioná-la.
 - Nunca reimprimir sessões, tokens, cookies ou corpos sensíveis em logs, exemplos, testes ou resumos.
