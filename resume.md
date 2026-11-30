@@ -164,7 +164,7 @@ Não foi marcado como estável. O retry implementado foi exercitado; a liberaç�
 | `music/direct_music_sticker_audio_browser/`        | `ok`, 30 faixas                                                              |
 | Payload antigo (`audio_id` = `audio_asset_id`)     | `404`, `error_code 1545130`                                                  |
 | `generic_share` com `json_params` XMA              | `500`                                                                        |
-| Payload corrigido (`audio_id` = `audio_cluster_id`) | `ok` — `33131270579953478666460293561843712`                                 |
+| Payload corrigido (`audio_id` = `audio_cluster_id`) | `ok` — `33131279987063774911841952856014848`                                 |
 | Leitura da thread após o envio                     | item `reels_audio_share` com XMA e `target_url` de `reels_audio_page`         |
 | Envio por `link` (descartado)                      | `33131240753195369645648734071029760`, item `link`, rejeitado como entrega    |
 
