@@ -28,31 +28,31 @@ Se não houver thread, o cliente cria uma conversa com os usuários informados.
 
 ## Conteúdo (`IGSendMessageContent`)
 
-| `type`                                        | Campos                                                                                                     | Descrição                                             |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `text`                                        | `text`                                                                                                     | Texto simples                                         |
-| `reply`                                       | `text`, `quote`                                                                                            | Resposta a mensagem/id/`client_context`               |
+| `type`                                        | Campos                                                                                                                             | Descrição                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `text`                                        | `text`                                                                                                                             | Texto simples                                         |
+| `reply`                                       | `text`, `quote`                                                                                                                    | Resposta a mensagem/id/`client_context`               |
 | `image`, `video`, `audio`, `document`         | `media`, `mimetype`, `fileName`, `caption`, `waveform`, `durationMs`, `width`, `height`, `recordingEffect`, `viewOnce`, `viewMode` | Mídia de arquivo, URL, bytes, `ArrayBuffer` ou stream |
-| `reaction`                                    | `emoji`, `target`, `action`                                                                                | Reação criada ou removida                             |
-| `revoke`                                      | `target`                                                                                                   | Desfazer envio                                        |
-| `media_share`, `story_share`, `profile_share` | `target`, `mediaType`                                                                                      | Compartilhamento de conteúdo                          |
-| `sticker`                                     | `stickerPk`                                                                                                | Sticker do tray                                       |
+| `reaction`                                    | `emoji`, `target`, `action`                                                                                                        | Reação criada ou removida                             |
+| `revoke`                                      | `target`                                                                                                                           | Desfazer envio                                        |
+| `media_share`, `story_share`, `profile_share` | `target`, `mediaType`                                                                                                              | Compartilhamento de conteúdo                          |
+| `sticker`                                     | `stickerPk`                                                                                                                        | Sticker do tray                                       |
 
 `IGMediaInput` aceita `Uint8Array`, `ArrayBuffer`, `Readable`, caminho local ou URL.
 
 ## Opções
 
-| Opção                         | Default          | Finalidade                     |
-| ----------------------------- | ---------------- | ------------------------------ |
-| `clientContext` / `id`        | gerado           | Chave de idempotência          |
-| `navChain`                    | interno          | Cadeia de navegação do Direct  |
-| `sendAttribute`               | `message_button` | Origem do envio                |
-| `quiet`                       | `false`          | Envio silencioso               |
-| `ackTimeoutMs`                | interno          | Tempo limite do ACK            |
-| `maxAttempts`, `retryDelayMs` | internos         | Tentativas de envio            |
-| `signal`                      | —                | Abortamento                    |
+| Opção                         | Default          | Finalidade                                                                   |
+| ----------------------------- | ---------------- | ---------------------------------------------------------------------------- |
+| `clientContext` / `id`        | gerado           | Chave de idempotência                                                        |
+| `navChain`                    | interno          | Cadeia de navegação do Direct                                                |
+| `sendAttribute`               | `message_button` | Origem do envio                                                              |
+| `quiet`                       | `false`          | Envio silencioso                                                             |
+| `ackTimeoutMs`                | interno          | Tempo limite do ACK                                                          |
+| `maxAttempts`, `retryDelayMs` | internos         | Tentativas de envio                                                          |
+| `signal`                      | —                | Abortamento                                                                  |
 | `mentions`                    | —                | Declarado no tipo; o fluxo Direct atual rejeita com `TypeError` quando usado |
-| `quote` (opção)               | —                | Use `type: 'reply'` com `quote` para responder |
+| `quote` (opção)               | —                | Use `type: 'reply'` com `quote` para responder                               |
 
 ```ts
 const result = await client.send(
@@ -199,4 +199,28 @@ em faixas prontas para `createMusic()`. `updateLastSeen()` marca o feed de notas
 
 ```ts
 // Exemplo completo: examples/mensagens/exemplos/notas.ts
+```
+
+## Card de música (experimental)
+
+O card de música do Direct usa um item `generic_xma` com `sticker_type: music_sticker`, conforme a
+estrutura observada em mensagens recebidas. O envio é feito pelo broadcast `reels_audio_share` e
+deve ser tratado como experimental: a disponibilidade depende do rollout do cliente oficial.
+
+```ts
+const faixas = await client.notes.directMusicTracks()
+const card = await client.sendMusicCard({ threadId: process.env.IG_THREAD_ID! }, faixas[0], {
+    startTimeMs: 0,
+    durationMs: 30000
+})
+
+console.log(card.status, card.id)
+```
+
+`directMusicTracks()` usa `music/direct_music_sticker_audio_browser/`, o seletor específico do
+Direct. Também é possível passar apenas o id da faixa ou um objeto com `audio_asset_id`. O payload
+`generic_xma` pode ser sobrescrito com `options.xma`.
+
+```ts
+// Exemplo completo: examples/mensagens/exemplos/card-de-musica.ts
 ```
