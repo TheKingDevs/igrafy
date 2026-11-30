@@ -201,25 +201,23 @@ em faixas prontas para `createMusic()`. `updateLastSeen()` marca o feed de notas
 // Exemplo completo: examples/mensagens/exemplos/notas.ts
 ```
 
-## Card de música (experimental)
+## Card de música no Direct
 
-O card de música do Direct usa um item `generic_xma` com `sticker_type: music_sticker`, conforme a
-estrutura observada em mensagens recebidas. O envio é feito pelo broadcast `reels_audio_share` e
-deve ser tratado como experimental: a disponibilidade depende do rollout do cliente oficial.
+O envio usa o broadcast `direct_v2/threads/broadcast/reels_audio_share/`. O servidor responde com
+um item nativo `reels_audio_share`, que é renderizado como card de áudio pelo Instagram — não como
+um link. O campo decisivo é `audio_id`: ele deve receber o **`audio_cluster_id`** da faixa, e não o
+`audio_asset_id`. Enviar o id do asset faz o endpoint responder `404` (`error_code 1545130`).
 
 ```ts
 const faixas = await client.notes.directMusicTracks()
-const card = await client.sendMusicCard({ threadId: process.env.IG_THREAD_ID! }, faixas[0], {
-    startTimeMs: 0,
-    durationMs: 30000
-})
+const card = await client.sendMusicCard({ threadId: process.env.IG_THREAD_ID! }, faixas[0])
 
 console.log(card.status, card.id)
 ```
 
 `directMusicTracks()` usa `music/direct_music_sticker_audio_browser/`, o seletor específico do
-Direct. Também é possível passar apenas o id da faixa ou um objeto com `audio_asset_id`. O payload
-`generic_xma` pode ser sobrescrito com `options.xma`.
+Direct. Também é possível passar diretamente o id do cluster de áudio. O `audio_asset_id` da faixa
+é enviado apenas como informação complementar quando disponível.
 
 ```ts
 // Exemplo completo: examples/mensagens/exemplos/card-de-musica.ts
