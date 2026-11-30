@@ -1,6 +1,6 @@
 {
     "name": "igrafy",
-    "version": "0.1.0-beta",
+    "version": "0.1.0",
     "description": "Modern TypeScript library for Instagram communication with integrated realtime",
     "author": "Alisson .F <MRX>",
     "organization": "TheKingDevs",
@@ -29,16 +29,6 @@
             "types": "./dist/client/helpers.d.ts",
             "require": "./dist/client/helpers.js",
             "import": "./dist/esm/client/helpers.js"
-        },
-        "./compatibility": {
-            "types": "./dist/compatibility/index.d.ts",
-            "require": "./dist/compatibility/index.js",
-            "import": "./dist/esm/compatibility/index.js"
-        },
-        "./reference": {
-            "types": "./dist/reference/index.d.ts",
-            "require": "./dist/reference/index.js",
-            "import": "./dist/esm/reference/index.js"
         },
         "./mcp": {
             "types": "./dist/mcp/index.d.ts",

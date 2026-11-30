@@ -15,7 +15,7 @@ export const asRecord = (value: unknown): Record<string, unknown> =>
 
 export const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
-/** `Bearer IGT:2:<base64(compact json)>` from reference implementation `authorization_data`. */
+/** `Bearer IGT:2:<base64(compact json)>` from the authorization_data format. */
 export const buildAuthorizationHeader = (data: Record<string, unknown>): string =>
     `Bearer IGT:2:${Buffer.from(compactJson(data)).toString('base64')}`
 

@@ -9,8 +9,21 @@ import { request as httpsRequest } from 'node:https'
 import type { Duplex } from 'node:stream'
 import { connect as connectTls, type ConnectionOptions } from 'node:tls'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
-import type { CurlResponse, NativeHttpTransport } from '../../compatibility/reference-mixins.js'
 import { UnsupportedError } from '../../domain/errors.js'
+
+/** Minimal response shape returned by a low-level HTTP transport. */
+export interface CurlResponse {
+    readonly status: number
+    readonly url: string
+    readonly text: () => Promise<string>
+    readonly content: Uint8Array
+}
+
+/** Injected low-level transport contract. */
+export interface NativeHttpTransport {
+    request(method: string, url: string, options?: Record<string, unknown>): Promise<CurlResponse>
+    close?(): void | Promise<void>
+}
 
 /** Recognized curl option names, exposed as a constant object instead of an enum. */
 export const CurlOption = {
@@ -89,7 +102,7 @@ export const normalizeCurlOptions = (
     return { known, unsupported, transport: transport as NodeHttpTransportOptions }
 }
 
-/** Resolve TLS options from the reference `verify` convention. */
+/** Resolve TLS options from the verify option. */
 export const nodeTlsOptions = async (
     verify: boolean | string,
     options: NodeHttpTransportOptions = {}

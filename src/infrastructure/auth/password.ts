@@ -67,7 +67,7 @@ const importRsaKey = (encoded: string): KeyObject => {
 }
 
 /**
- * Instagram password encryption v4, ported from reference implementation `password_encrypt`:
+ * Instagram password encryption v4:
  * `#PWD_INSTAGRAM:4:<timestamp>:<base64(blob)>`.
  */
 export const encryptPassword = async (api: PasswordApi, password: string): Promise<string> => {

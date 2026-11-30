@@ -1,6 +1,6 @@
 import type { DeviceSettings } from '../../domain/types/device.js'
 
-/** Static Instagram private-API constants, ported from the reference config.py. */
+/** Static Instagram private-API constants. */
 export const IG_API_CONSTANTS = Object.freeze({
     apiDomain: 'i.instagram.com',
     appId: '567067343352427',

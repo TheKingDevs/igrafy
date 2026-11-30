@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import { writeFile } from 'node:fs/promises'
-import type { Size } from '../../reference/image.js'
-import type { NormalizedRecord } from '../../reference/extractors.js'
+type Size = readonly [number, number]
+type NormalizedRecord = Record<string, unknown>
 
 /** Escape all XML metacharacters before inserting untrusted text into SVG. */
 export const escapeXml = (value: string): string =>
@@ -12,7 +12,7 @@ export const escapeXml = (value: string): string =>
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&apos;')
 
-/** Build a data URI from bytes so no external file needs to be referenced. */
+/** Build a data URI from bytes so no external file is required. */
 export const imageDataUri = (data: Uint8Array, mimeType: string): string => {
     if (!/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) {
         throw new Error(`Unsupported SVG image type: ${mimeType}`)
