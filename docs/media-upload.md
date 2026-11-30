@@ -16,16 +16,16 @@ const post = await client.mediaUpload.photoConfigure(upload.uploadId, {
 
 ## Feed, stories, clipes, IGTV e álbuns
 
-| Método | Resultado |
-|---|---|
-| `photoUpload(path)` / `photoConfigure(id, options)` | Foto no feed |
-| `videoUpload(path)` / `videoConfigure(id, options)` | Vídeo no feed |
-| `albumUpload(paths)` / `albumConfigure(id, options)` | Álbum/carrossel |
-| `clipUpload(path)` / `clipConfigure(id, options)` | Reels/clipe |
-| `igtvUpload(path)` / `igtvConfigure(id, options)` | IGTV |
-| `photoUploadToStory(path)` / `photoConfigureToStory(id, options)` | Foto no story |
-| `videoUploadToStory(path)` / `videoConfigureToStory(id, options)` | Vídeo no story |
-| `download(url, folder?)` | Baixa mídia para o diretório informado |
+| Método                                                            | Resultado                              |
+| ----------------------------------------------------------------- | -------------------------------------- |
+| `photoUpload(path)` / `photoConfigure(id, options)`               | Foto no feed                           |
+| `videoUpload(path)` / `videoConfigure(id, options)`               | Vídeo no feed                          |
+| `albumUpload(paths)` / `albumConfigure(id, options)`              | Álbum/carrossel                        |
+| `clipUpload(path)` / `clipConfigure(id, options)`                 | Reels/clipe                            |
+| `igtvUpload(path)` / `igtvConfigure(id, options)`                 | IGTV                                   |
+| `photoUploadToStory(path)` / `photoConfigureToStory(id, options)` | Foto no story                          |
+| `videoUploadToStory(path)` / `videoConfigureToStory(id, options)` | Vídeo no story                         |
+| `download(url, folder?)`                                          | Baixa mídia para o diretório informado |
 
 ```ts
 const video = await client.mediaUpload.videoUpload('./video.mp4')
@@ -76,16 +76,9 @@ await client.mediaExtras.albumDownloadOrigin('123456789', './downloads')
 
 - `readImageSize`, `calcResize`, `calcCrop` e `prepareImage` leem PNG/JPEG/WebP sem dependências.
 - `readVideoMetadata` usa um parser MP4 embutido; `readVideoMetadataWithFallback` aceita um `VideoRenderer` injetado.
-- Extração real de quadros exige um renderizador externo (`createFfmpegCliRenderer()` com `ffmpeg` no `PATH`, ou adaptador injetado). Sem ele, `generateVideoThumbnail` usa `covr`/MP4 embutido quando disponível e, como último recurso, grava um pôster PNG determinístico em `.png` (nunca em `.jpg`). `resolveThumbnailPath()` converte a extensão quando necessário.
-- `parseMp4CoverArt()` e `readVideoCoverArt()` leem capas embutidas sem dependências. `createNodeVideoRenderer()` usa essa capa antes do pôster PNG.
-- `StoryBuilder` usa `StoryRenderer` injetado; `createNodeStoryRenderer()` gera composições SVG com dados de imagem embutidos e texto escapado, e `createNodeVideoRenderer()` reutiliza a capa MP4.
-
-```ts
-import { createNodeStoryRenderer, StoryBuilder } from 'igrafy/reference'
-
-const story = new StoryBuilder('./video.mp4', 'Legenda', [], undefined, createNodeStoryRenderer())
-const result = await story.videoFit()
-console.log(result.path, result.width, result.height)
-```
+- `readVideoMetadata` usa um parser MP4 embutido; quando metadados externos forem necessários, injete um adaptador próprio no nível da aplicação.
+- `parseMp4CoverArt()` e `readVideoCoverArt()` leem capas embutidas sem dependências.
+- `generateVideoThumbnail` usa capa MP4 embutida quando disponível e, como último recurso, grava um pôster PNG determinístico em `.png` (nunca em `.jpg`). `resolveThumbnailPath()` converte a extensão quando necessário.
+- Utilitários SVG/PNG (`buildStorySvg`, `buildAnimatedStorySvg`, `renderPngPoster`, `writePngPoster`) podem ser usados para composições locais sem binários externos.
 
 Nunca registre bytes de mídia, respostas de upload ou tokens em logs. Para solução de problemas, veja [FAQ](./faq.md).

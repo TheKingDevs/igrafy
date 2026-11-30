@@ -25,11 +25,11 @@ No MCP, `igrafy_status` e `igrafy://client/status` expõem somente `state`, `use
 - `fetchImpl` permite injetar um transporte auditado ou um cofre de TLS corporativo.
 - `createNodeHttpTransport()` e `createFetchHttpTransport()` usam apenas builtins do Node; `setCurlOptions()` aceita opções conhecidas e reporta o que é nativo-only.
 
-## Adaptadores nativos
+## Adaptadores nativos e externos
 
 `buildNativeLibrary`, `loadLibrary`, `nativeLibraryAsset`, `setVerify` e funções que exigem curl/uTLS não carregam nem executam código baixado. Elas lançam `UnsupportedError` quando não há adaptador injetado. A biblioteca não executa `.so`, `.dylib` ou binários externos automaticamente.
 
-`createFfmpegCliRenderer()` usa `spawn` com argumentos separados (sem shell) e exige `ffmpeg` no `PATH`; nenhuma credencial é passada ao processo. Renderizadores SVG/PNG são gerados localmente.
+Renderizadores SVG/PNG são gerados localmente por utilitários do pacote. Para processamento externo, injete um adaptador auditado no nível da aplicação e não passe credenciais ao processo.
 
 ## Validação de entrada
 

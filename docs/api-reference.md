@@ -4,18 +4,18 @@ Este índice resume a superfície pública. Para assinaturas completas, use os a
 
 ## Entrypoints
 
-| Subpath | Conteúdo principal |
-|---|---|
-| `igrafy` | `IGClient`, coordenadores, erros, constantes, utilitários, MCP e camada de referência |
-| `igrafy/client` | `IGClient`, `IGClientOptions`, helpers de envio |
-| `igrafy/helpers` | `sendText`, `sendImageFromFile`, `sendAudioFromURL` e aliases |
-| `igrafy/reference` | Portas diretas (`utils`, `image`, `story`, `settings`, `captcha`, `zones`, renderizadores) |
-| `igrafy/mcp` | `IgrafyMcpServer`, `IgrafyMcpClient`, transportes, tools/resources/prompts |
-| `igrafy/http` | `PrivateApi`, `PublicApi`, `GraphQlApi`, transportes HTTP/TLS |
-| `igrafy/media` | `resolveMedia`, parsers MP4, PNG, SVG, cover art |
-| `igrafy/session` | Stores em memória, JSON e SQLite |
-| `igrafy/realtime` | Coordenador MQTT/FBNS e transportes |
-| `igrafy/types`, `igrafy/utils`, `igrafy/util`, `igrafy/coordinators` | Tipos, helpers e agrupamentos |
+| Subpath                                                              | Conteúdo principal                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `igrafy`                                                             | `IGClient`, coordenadores, erros, constantes, utilitários, MCP e camada de referência |
+| `igrafy/client`                                                      | `IGClient`, `IGClientOptions`, helpers de envio                                       |
+| `igrafy/helpers`                                                     | `sendText`, `sendImageFromFile`, `sendAudioFromURL` e aliases                         |
+| `igrafy/media`                                                       | Utilitários de mídia, parsing MP4, PNG/SVG e waveform                                 |
+| `igrafy/mcp`                                                         | `IgrafyMcpServer`, `IgrafyMcpClient`, transportes, tools/resources/prompts            |
+| `igrafy/http`                                                        | `PrivateApi`, `PublicApi`, `GraphQlApi`, transportes HTTP/TLS                         |
+| `igrafy/media`                                                       | `resolveMedia`, parsers MP4, PNG, SVG, cover art                                      |
+| `igrafy/session`                                                     | Stores em memória, JSON e SQLite                                                      |
+| `igrafy/realtime`                                                    | Coordenador MQTT/FBNS e transportes                                                   |
+| `igrafy/types`, `igrafy/utils`, `igrafy/util`, `igrafy/coordinators` | Tipos, helpers e agrupamentos                                                         |
 
 ## `IGClient`
 
@@ -23,7 +23,9 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 ### Coordenadores (properties)
 
-`auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `discovery`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `relationships`, `signupFlow`, `realtime`, `presence`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
+`auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `instants`, `discovery`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `relationships`, `signupFlow`, `realtime`, `presence`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
+
+`instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md).
 
 ### Getters
 
@@ -31,18 +33,18 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 ### Métodos
 
-| Método | Uso |
-|---|---|
-| `init()` | Hidrata sessão/dispositivo sem rede |
-| `connect()` | Conecta realtime quando habilitado |
-| `disconnect()` | Encerra MQTT sem fazer logout |
-| `login(username, password, options?)` | Login com senha (2FA via opções) |
-| `loginBySessionId(sessionId)` | Restaura sessão sem senha |
-| `logout()` | Encerra sessão e limpa store |
-| `sendText(recipient, text, options?)` | Atalho de envio de texto |
-| `exportSettings()` / `importSettings(value)` | Exporta/importa configuração (sensível) |
-| `setDevice`, `setLocale`, `setCountry`, `setTimezoneOffset`, `setUuids`, `setProxy` | Configuração em runtime |
-| `setLoginThrottleRetry(options?)` / `getLoginThrottleRetry()` | Retry opt-in de HTTP 429 no login |
+| Método                                                                              | Uso                                                        |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `init()`                                                                            | Hidrata sessão/dispositivo sem rede                        |
+| `connect()`                                                                         | Conecta realtime quando habilitado                         |
+| `disconnect()`                                                                      | Encerra MQTT sem fazer logout                              |
+| `login(username, password, options?)`                                               | Login com senha (2FA via opções)                           |
+| `loginBySessionId(sessionId)`                                                       | Restaura sessão sem senha                                  |
+| `logout()`                                                                          | Encerra sessão e limpa store                               |
+| `sendText(recipient, text, options?)`                                               | Atalho de envio de texto                                   |
+| `exportSettings()` / `importSettings(value)`                                        | Exporta/importa configuração (sensível)                    |
+| `setDevice`, `setLocale`, `setCountry`, `setTimezoneOffset`, `setUuids`, `setProxy` | Configuração em runtime                                    |
+| `getLoginThrottleRetry()`                                                           | Consulta a política de retry/throttle de login configurada |
 
 ## Erros
 
@@ -64,7 +66,6 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 - `parseMp4Metadata`, `parseMp4CoverArt`, `readVideoCoverArt`, `readVideoMetadata`, `resolveThumbnailPath`.
 - `encodePng`, `decodePng`, `cropPngBytes`, `renderPngPoster`, `writePngPoster`.
 - `buildStorySvg`, `buildAnimatedStorySvg`, `escapeXml`, `imageDataUri`, `writeSvgFile`.
-- `createNodeVideoRenderer()`, `createNodeStoryRenderer()`, `createFfmpegCliRenderer()`.
 
 ## MCP
 
@@ -74,7 +75,6 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 - `assertSafeHttpUrl`, `isAllowedInstagramHost`, `isPrivateHost`, `redactUrl`, `safeMerge`, `sanitizeRecord`.
 - `retryOperation`, `retryOnThrottle`, `throttleDelayMs`, `parseRetryAfterMs`, `isThrottledError`, `redactThrottleContext`.
-- `enableLoginThrottleRetry`, `disableLoginThrottleRetry`, `getLoginThrottleRetry`.
 - `generateSignature`, `genToken`, `genPassword`, `encodeShortcode`, `decodeShortcode`, `compactJson`.
 
 ## Convenções

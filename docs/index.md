@@ -14,6 +14,7 @@ Cliente TypeScript para a API privada do Instagram, com realtime MQTToT/FBNS e M
 | [Eventos](./events.md)                     | Eventos de mensagem, transporte e atuação de baixo nível       |
 | [Upload de mídia](./media-upload.md)       | Feed, stories, clipes, IGTV, álbuns e música                   |
 | [Visualização única](./view-once.md)       | Envio efêmero (`viewOnce`/`viewMode`) no Direct                |
+| [Instants](./instants.md)                  | QuickSnaps experimentais: histórico, publicação e exclusão     |
 | [Realtime](./realtime.md)                  | MQTT, FBNS, presença, efeitos e eventos                        |
 | [MCP](./mcp.md)                            | Servidor stdio, cliente em memória, tools/resources/prompts    |
 | [Configuração](./configuration.md)         | Opções do cliente, constantes e setters em runtime             |
