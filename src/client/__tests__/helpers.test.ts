@@ -15,6 +15,7 @@ import {
     sendImageFromFile,
     sendInstant,
     sendImageFromURL,
+    sendMusicCard,
     sendReaction,
     sendReply,
     sendSeen,
@@ -71,6 +72,10 @@ const fakeClient = (calls: Call[]): IGClient =>
             calls.push(['sendCutoutSticker', args]),
             { id: 'msg' }
         ),
+        sendMusicCard: async (...args: unknown[]) => (
+            calls.push(['sendMusicCard', args]),
+            { id: 'msg' }
+        ),
         stickerTray: async () => (calls.push(['stickerTray', []]), { tray: [] }),
         sendReaction: async (...args: unknown[]) => (calls.push(['sendReaction', args]), true),
         unsend: async (...args: unknown[]) => (calls.push(['unsend', args]), true),
@@ -124,6 +129,7 @@ describe('public message helpers', () => {
         assert.deepEqual(await sendStickerFromFile(client, to, './s.png'), result)
         assert.deepEqual(await sendStickerFromURL(client, to, 'https://e.com/s.png'), result)
         assert.deepEqual(await sendCutoutSticker(client, to, 'sticker-1'), result)
+        assert.deepEqual(await sendMusicCard(client, to, 'audio-1'), result)
         assert.deepEqual(await stickerTray(client), { tray: [] })
         assert.equal(await sendReaction(client, 123, 'm-1', '❤', 'created'), true)
         assert.equal(await unsend(client, 123, 'm-1'), true)
@@ -154,6 +160,7 @@ describe('public message helpers', () => {
                 'sendStickerFromFile',
                 'sendStickerFromURL',
                 'sendCutoutSticker',
+                'sendMusicCard',
                 'stickerTray',
                 'sendReaction',
                 'unsend',

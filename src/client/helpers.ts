@@ -1,6 +1,7 @@
 import type { IGClient } from './IGClient.js'
 import type {
     IGMediaUploadResult,
+    IGMusicCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
     IGMessagePublishResult,
@@ -122,6 +123,14 @@ export const sendCutoutSticker = (
     stickerPk: string | number,
     options: IGSendMessageOptions = {}
 ): Promise<IGMessagePublishResult> => client.sendCutoutSticker(to, stickerPk, options)
+
+/** Standalone alias for `client.sendMusicCard(...)`. */
+export const sendMusicCard = (
+    client: IGClient,
+    to: IGRecipient,
+    source: string | number | Record<string, unknown>,
+    options: IGSendMessageOptions & IGMusicCardOptions = {}
+): Promise<IGMessagePublishResult> => client.sendMusicCard(to, source, options)
 
 /** Standalone alias for `client.uploadSticker(...)`. */
 export const uploadSticker = (

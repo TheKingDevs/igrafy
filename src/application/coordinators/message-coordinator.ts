@@ -7,6 +7,7 @@ import type { SessionData } from '../../domain/types/session.js'
 import type {
     IGSendMessageContent,
     IGSendMessageOptions,
+    IGSendMusicCardMessage,
     IGMediaInput,
     IGMediaUploadResult,
     IGMessagePublishResult,
@@ -15,12 +16,13 @@ import type {
     IGRecipient,
     IGRecordingEffect,
     IGStickerUploadResult,
-    IGMediaViewMode
+    IGMediaViewMode,
+    IGMusicCardOptions
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
 import { retryOperation } from '../../core/retry.js'
 import { isRetryableSendError, validateSendOptions } from '../../utils/validation.js'
-import { compactJson } from '../../utils/json.js'
+import { asRecord, compactJson } from '../../utils/json.js'
 import { IG_API_CONSTANTS } from '../../infrastructure/config/constants.js'
 import {
     computeWaveform,
@@ -447,6 +449,54 @@ export class MessageCoordinator {
     }
 
     /**
+     * Sends an Instagram audio card as a Direct generic XMA share.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string | number | Record<string, unknown> } source - Audio id or a track from `client.notes.musicTracks()`.
+     * @param { IGSendMessageOptions & IGMusicCardOptions } [options] - Optional card and send fields.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public async sendMusicCard(
+        to: IGRecipient,
+        source: string | number | Record<string, unknown>,
+        options: IGSendMessageOptions & IGMusicCardOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const track = typeof source === 'object' ? asRecord(source) : { audio_asset_id: source }
+        const rawAudioId = options.audioId ?? track.audio_asset_id ?? track.audio_id ?? track.id
+        if (
+            (typeof rawAudioId !== 'string' && typeof rawAudioId !== 'number') ||
+            (typeof rawAudioId === 'string' && rawAudioId.length === 0)
+        ) {
+            throw new TypeError('Music card requires an audio id or a track with `audio_asset_id`')
+        }
+        const audioId = rawAudioId
+        const rawClusterId =
+            options.audioClusterId ?? track.audio_cluster_id ?? options.xma?.audio_cluster_id
+        const rawContentId = options.contentId ?? track.content_id
+        const content: IGSendMusicCardMessage = {
+            type: 'music_card',
+            audioId,
+            audioClusterId:
+                typeof rawClusterId === 'string' || typeof rawClusterId === 'number'
+                    ? rawClusterId
+                    : undefined,
+            contentId:
+                typeof rawContentId === 'string' || typeof rawContentId === 'number'
+                    ? rawContentId
+                    : undefined,
+            title: options.title ?? firstStringValue(track.title ?? track.track_name),
+            artist: options.artist ?? firstStringValue(track.display_artist ?? track.artist_name),
+            previewUrl:
+                options.previewUrl ??
+                firstStringValue(track.cover_artwork_uri ?? track.preview_url),
+            targetUrl: options.targetUrl,
+            startTimeMs: options.startTimeMs,
+            durationMs: options.durationMs,
+            xma: options.xma
+        }
+        return this.send(to, content, options)
+    }
+
+    /**
      * Fetches the sticker tray for the current account.
      * @returns { Promise<Record<string, unknown>> } Sticker tray payload.
      */
@@ -612,6 +662,28 @@ export class MessageCoordinator {
                         sticker_id: `cutout_photo_${resolved.stickerPk}`,
                         embedded_ent_type: 101
                     })
+                },
+                signed: false,
+                clientContext,
+                threadId: recipient.threadId
+            }
+        }
+
+        if (resolved.type === 'music_card') {
+            const recipient = await this.resolveRecipient(to, false)
+            return {
+                endpoint: 'direct_v2/threads/broadcast/reels_audio_share/',
+                data: {
+                    ...this.baseData(recipient.data, sendAttribute, navChain, clientContext),
+                    audio_id: String(resolved.audioId),
+                    audio_asset_id: String(resolved.audioId),
+                    audio_cluster_id: resolved.audioClusterId
+                        ? String(resolved.audioClusterId)
+                        : undefined,
+                    audio_asset_start_time_in_ms: resolved.startTimeMs ?? 0,
+                    reels_audio_id: String(resolved.audioId),
+                    product: 'music_in_feed',
+                    json_params: compactJson(musicCardPayload(resolved))
                 },
                 signed: false,
                 clientContext,
@@ -1048,6 +1120,118 @@ export class MessageCoordinator {
             }
         }
         return null
+    }
+}
+
+const firstStringValue = (value: unknown): string | undefined => {
+    if (typeof value === 'string' && value.length > 0) return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return undefined
+}
+
+/**
+ * Build the `generic_xma` payload observed for Instagram audio cards.
+ * Experimental: the private API does not expose a documented send contract.
+ */
+const musicCardPayload = (content: IGSendMusicCardMessage): Record<string, unknown> => {
+    const audioId = String(content.audioId)
+    const contentId = firstStringValue(content.contentId ?? content.audioClusterId ?? audioId)
+    const targetUrl =
+        content.targetUrl ??
+        `https://www.instagram.com/_n/reels_audio_page?audio_id=${encodeURIComponent(audioId)}`
+    const xma: Record<string, unknown> = {
+        xma_template_type: null,
+        xma_layout_type: 0,
+        preview_url: content.previewUrl ?? null,
+        preview_url_mime_type: null,
+        preview_width: null,
+        preview_height: null,
+        title_text: content.title ?? null,
+        max_title_num_of_lines: 2,
+        max_subtitle_num_of_lines: 1,
+        subtitle_text: content.artist ?? null,
+        subtitle_decoration_type: 0,
+        default_cta_type: null,
+        default_cta_title: null,
+        header_icon_url: '',
+        header_icon_mime_type: null,
+        header_icon_width: 50,
+        header_icon_height: 50,
+        header_title_text: null,
+        header_subtitle_text: null,
+        header_cta_type: null,
+        header_cta_title: null,
+        header_icon_layout_type: null,
+        header_icons_count: null,
+        caption_body_text: null,
+        group_name: null,
+        preview_media_fbid: null,
+        target_url: targetUrl,
+        ig_template_type: null,
+        playable_width: null,
+        playable_height: null,
+        playable_url: null,
+        video_codec: null,
+        video_dash_manifest: null,
+        playable_url_mime_type: null,
+        preview_url_info: null,
+        header_icon_url_info: null,
+        header_icons_url_info: null,
+        playable_url_info: null,
+        favicon_url_info: null,
+        favicon_style: null,
+        favicons_url_info: null,
+        preview_image_decoration_type: null,
+        cta_buttons: null,
+        is_quoted: false,
+        is_borderless: false,
+        is_sharable: true,
+        verified_type: null,
+        sticker_type: 'music_sticker',
+        doodle_space_height: null,
+        accessibility_summary_text: null,
+        accessibility_summary_hint: 'Double tap to open this reels audio page in Instagram.',
+        collapsible_id: null,
+        countdown_timestamp_ms: null,
+        presence_source: null,
+        should_respect_server_preview_size: null,
+        accessory_preview_url_info: null,
+        accessory_playable_url_info: null,
+        playable_audio_url: null,
+        preview_icon_info: null,
+        quoted_attribution_text: null,
+        quoted_caption_body_text: null,
+        quoted_title_text: null,
+        quoted_favicon_url_info: null,
+        quoted_author_verified_type: null,
+        parent_post_title_text: null,
+        parent_post_caption_body_text: null,
+        parent_post_favicon_url_info: null,
+        parent_post_author_verified_type: null,
+        parent_post_preview_url_info: null,
+        facepile_info: null,
+        logging_generic_xma_content_type: 'IG_MUSIC_STICKER',
+        logging_generic_xma_content_id: contentId,
+        should_refresh: true,
+        audio_segment_start_time_ms: content.startTimeMs ?? null,
+        audio_segment_duration_ms: content.durationMs ?? null,
+        audio_filter: null,
+        preview_extra_urls_info: null,
+        preview_layout_type: 0,
+        ...asRecord(content.xma)
+    }
+
+    return {
+        item_type: 'placeholder',
+        generic_xma: [xma],
+        placeholder: {
+            is_linked: false,
+            title: 'Content Unavailable',
+            message: 'This content is unavailable.',
+            reason: 1004,
+            detail_reason: null,
+            metadata: null
+        }
     }
 }
 

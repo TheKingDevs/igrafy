@@ -407,4 +407,58 @@ describe('MessageCoordinator', () => {
         assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/generic_share/')
         assert.equal(calls[0].options.data?.recipient_users, '[[42]]')
     })
+
+    it('sends a music card from a track through generic share', async () => {
+        const { calls, deps, events } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.sendMusicCard(
+            { threadId: 123 },
+            {
+                audio_asset_id: 'audio-1',
+                audio_cluster_id: 'cluster-1',
+                title: 'Música',
+                display_artist: 'Artista',
+                cover_artwork_uri: 'https://exemplo.com/capa.jpg',
+                highlight_start_times_in_ms: [1500]
+            },
+            { durationMs: 30000 }
+        )
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/reels_audio_share/')
+        const data = calls[0].options.data ?? {}
+        assert.equal(data.audio_id, 'audio-1')
+        assert.equal(data.audio_cluster_id, 'cluster-1')
+        assert.equal(calls[0].options.signed, false)
+        const payload = JSON.parse(String(data.json_params)) as {
+            item_type: string
+            generic_xma: Array<Record<string, unknown>>
+            placeholder: Record<string, unknown>
+        }
+        assert.equal(payload.item_type, 'placeholder')
+        assert.equal(payload.placeholder.reason, 1004)
+        assert.equal(payload.generic_xma.length, 1)
+        const xma = payload.generic_xma[0]
+        assert.equal(xma.sticker_type, 'music_sticker')
+        assert.equal(xma.logging_generic_xma_content_type, 'IG_MUSIC_STICKER')
+        assert.equal(
+            xma.target_url,
+            'https://www.instagram.com/_n/reels_audio_page?audio_id=audio-1'
+        )
+        assert.equal(xma.title_text, 'Música')
+        assert.equal(xma.subtitle_text, 'Artista')
+        assert.equal(xma.preview_url, 'https://exemplo.com/capa.jpg')
+        assert.equal(xma.audio_segment_duration_ms, 30000)
+        assert.equal(events[0].event, 'message_send')
+    })
+
+    it('rejects a music card without an audio id', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.sendMusicCard({ threadId: 123 }, {}),
+            /Music card requires an audio id/i
+        )
+    })
 })

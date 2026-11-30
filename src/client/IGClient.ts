@@ -57,6 +57,7 @@ import type { DeviceSettings } from '../domain/types/device.js'
 import type { IGClientOptions } from '../domain/types/client.js'
 import type {
     IGMediaUploadResult,
+    IGMusicCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
     IGRecipient,
@@ -730,6 +731,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
         return this.message.sendCutoutSticker(to, stickerPk, options)
+    }
+
+    public sendMusicCard(
+        to: IGRecipient,
+        source: string | number | Record<string, unknown>,
+        options: IGSendMessageOptions & IGMusicCardOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendMusicCard(to, source, options)
     }
 
     public uploadSticker(

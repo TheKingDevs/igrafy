@@ -19,6 +19,7 @@ Nenhum segredo é gravado no código. Credenciais vêm de `IG_TEST_USER`, `IG_TE
 | `sessao`       | `stores.ts`             | Stores em memória e em arquivo                      |
 | `mensagens`    | `envio-unificado.ts`    | `send()` com texto e resposta, validação de retry   |
 | `mensagens`    | `notas.ts`              | Notas de texto e música com audiências              |
+| `mensagens`    | `card-de-musica.ts`     | Envio de card de música no Direct                   |
 | `direct`       | `resposta-de-audio.ts`  | Áudio e waveform                                    |
 | `instants`     | `historico-e-envio.ts`  | Histórico e publicação de Instant sem exclusão      |
 | `entidades`    | `usuarios-e-posts.ts`   | Busca de usuários e consulta de posts por shortcode |
