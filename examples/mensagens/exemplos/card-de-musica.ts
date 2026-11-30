@@ -10,10 +10,7 @@ async function main(): Promise<void> {
     const track = tracks[0]
     if (!track) throw new Error('Nenhuma faixa disponível para o card de música')
 
-    const sent = await client.sendMusicCard({ threadId }, track, {
-        startTimeMs: 0,
-        durationMs: 30000
-    })
+    const sent = await client.sendMusicCard({ threadId }, track)
     console.log('card de música enviado', sent.status, sent.id)
 }
 
