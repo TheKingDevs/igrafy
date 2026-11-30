@@ -16,7 +16,7 @@ Este diretório reúne as regras de trabalho do repositório, separadas por tema
 ## Os três pilares
 
 1. **Commits convencionais** (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, ...), agrupados por contexto.
-2. **Branchs semânticas** (`feat/`, `fix/`, ...), em que o prefixo determina o que a branch pode conter.
+2. **Branches semânticas** (`feat`, `fix`, `docs`, ... — exatamente o nome do tipo, sem sufixo), em que o nome determina o que a branch pode conter.
 3. **Clean Code e Clean Architecture**, com dependência sempre apontando para dentro (`domain ← application ← infrastructure ← client`), exports nomeados, sem `enum` e sem `export default`.
 
 ## Ordem de leitura sugerida

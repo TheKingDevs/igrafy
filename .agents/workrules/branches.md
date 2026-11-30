@@ -1,28 +1,29 @@
-# Branchs Semânticas
+# Branches Semânticas
 
-Crie uma branch por unidade de trabalho. O prefixo determina **o que a branch pode conter** — não misture tipos.
+Crie uma branch por unidade de trabalho. O nome da branch é exatamente o tipo permitido — **sem sufixo, sem descrição e sem barras**.
 
-| Prefixo     | Conteúdo permitido                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------- |
-| `feat/`     | **Apenas novos recursos.** Nada de correção de bug, refatoração ou documentação nessa mesma branch. |
-| `fix/`      | **Apenas correções de bug.** Nada de novo recurso nessa mesma branch.                               |
-| `docs/`     | Apenas documentação.                                                                                |
-| `refactor/` | Apenas refatoração de código existente (sem mudar comportamento).                                   |
-| `test/`     | Apenas acréscimo ou correção de testes.                                                             |
-| `perf/`     | Apenas melhorias de desempenho.                                                                     |
-| `build/`    | Apenas alterações de build/CI.                                                                      |
-| `chore/`    | Apenas manutenção (ex: `.gitignore`, dependências de dev).                                          |
+| Branch     | Conteúdo permitido                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `feat`     | **Apenas novos recursos.** Nada de correção de bug, refatoração ou documentação nessa mesma branch. |
+| `fix`      | **Apenas correções de bug.** Nada de novo recurso nessa mesma branch.                               |
+| `docs`     | Apenas documentação.                                                                                |
+| `refactor` | Apenas refatoração de código existente (sem mudar comportamento).                                   |
+| `test`     | Apenas acréscimo ou correção de testes.                                                             |
+| `perf`     | Apenas melhorias de desempenho (sem adicionar funcionalidade).                                      |
+| `build`    | Apenas alterações de build/CI.                                                                      |
+| `style`    | Apenas formatação que não altera comportamento.                                                     |
+| `chore`    | Apenas manutenção (ex: `.gitignore`, dependências de dev).                                          |
 
 ## Nomes
 
-- Formato: `<tipo>/<descricao-resumida>`, em kebab-case: `feat/coordenador-de-threads`.
-- Descrição curta, em português ou inglês, sem acentos nem espaços: `fix/parse-timestamp-mensagem`.
-- Uma branch por assunto; evite branches longevas que acumulam tipos diferentes.
+- Formato fixo: `<tipo>`, por exemplo `feat`, `fix`, `docs`.
+- **Não use** `feat/...`, `fix/...`, `docs/...` nem qualquer outro sufixo.
+- Uma branch por assunto; se precisar de tipos diferentes, faça commits/branches separadas e mescle na principal.
 
 ## Regras de uso
 
 - **Não trabalhe na branch principal** (`main`/`master`). Crie sempre uma branch a partir dela.
-- Uma branch `feat/` não deve conter `fix`, e uma `fix/` não deve conter `feat`. Se precisar de ambos, abra duas branches e dois PRs.
+- Uma branch `feat` não deve conter `fix`, e uma `fix` não deve conter `feat`. Se precisar de ambos, abra duas branches e dois PRs.
 - Antes de abrir o PR, faça **rebase** sobre a principal mais recente para manter o histórico linear:
     ```bash
     git fetch origin

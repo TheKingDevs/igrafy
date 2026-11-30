@@ -6,7 +6,7 @@
     ```bash
     git checkout main
     git pull --ff-only
-    git checkout -b feat/coordenador-de-threads
+    git checkout -b feat
     ```
 2. **Desenvolva** seguindo [`architecture.md`](./architecture.md) e [`code-style.md`](./code-style.md).
 3. **Valide localmente** (obrigatório antes de commitar):
@@ -27,6 +27,12 @@
     git rebase origin/main
     ```
 6. **Abra o PR** com título convencional, descrição do quê/por quê, passos de teste e impacto.
+7. **Ao finalizar a entrega**, crie ou atualize `resume.md` na raiz com o resumo final completo:
+    - o que foi implementado/corrigido;
+    - validações estáticas e resultados (`format:check`, `typecheck`, `lint`, `test`, `build`, smokes, `npm pack`);
+    - validações ao vivo com **somente IDs e status** — nunca cookies, tokens, sessionids, corpos de mensagem ou credenciais;
+    - estado final do git (branches sem sufixo, commits e merges em `main`);
+    - pendências e recomendações de segurança.
 
 ## Comandos do projeto
 
@@ -44,7 +50,7 @@
 
 ## Checklist de PR
 
-- [ ] Branch semântica correta (`feat/`, `fix/`, ...) e rebaseada sobre `main`.
+- [ ] Branch semântica correta (`feat`, `fix`, `docs`, ... — sem sufixo) e rebaseada sobre `main`.
 - [ ] Commits convencionais, agrupados por contexto.
 - [ ] `typecheck`, `lint`, `format:check` e `test` verdes.
 - [ ] Testes cobrindo o comportamento novo/corrigido.
@@ -60,3 +66,4 @@
 - Revisão aprovada.
 - Sem conflitos com `main`.
 - Documentação e exemplos coerentes com a mudança.
+- `resume.md` criado/atualizado com o resumo final completo e sem segredos.
