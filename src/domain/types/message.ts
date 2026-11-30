@@ -84,7 +84,7 @@ export interface IGQuotableMessage {
 export type IGQuote = string | number | IGQuotableMessage
 
 export interface IGMessageContextInfo {
-    readonly quote?: unknown
+    readonly quote?: IGQuote
     readonly mentions?: ReadonlyArray<string | number>
 }
 
@@ -191,6 +191,12 @@ export interface IGSendStickerMessage {
     readonly stickerPk: string | number
 }
 
+export interface IGSendLinkMessage {
+    readonly type: 'link'
+    readonly text: string
+    readonly links?: ReadonlyArray<string>
+}
+
 export type IGSendMessageContent =
     | string
     | IGSendTextMessage
@@ -200,6 +206,7 @@ export type IGSendMessageContent =
     | IGSendRevokeMessage
     | IGSendMediaShareMessage
     | IGSendStickerMessage
+    | IGSendLinkMessage
 
 export interface IGMessagePublishResult {
     readonly id: string

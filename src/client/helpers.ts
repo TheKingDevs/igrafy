@@ -8,7 +8,9 @@ import type {
     IGRecipient,
     IGStickerUploadResult
 } from '../domain/types/message.js'
+import type { InstantHistory, InstantPublishResult } from '../domain/types/instants.js'
 import type { CutoutStickerOptions } from '../infrastructure/media/cutout-sticker-client.js'
+import type { InstantSendOptions } from '../application/coordinators/instants-coordinator.js'
 import type {
     MarkOnlineOptions,
     MarkOnlineResult,
@@ -66,6 +68,14 @@ export const sendImageFromFile = (
     options: IGSendMessageOptions = {}
 ): Promise<IGMessagePublishResult> => client.sendImageFromFile(to, filePath, options)
 
+/** Standalone alias for `client.sendImageFromURL(...)`. */
+export const sendImageFromURL = (
+    client: IGClient,
+    to: IGRecipient,
+    url: string,
+    options: IGSendMessageOptions = {}
+): Promise<IGMessagePublishResult> => client.sendImageFromURL(to, url, options)
+
 /** Standalone alias for `client.sendVideoFromFile(...)`. */
 export const sendVideoFromFile = (
     client: IGClient,
@@ -73,6 +83,14 @@ export const sendVideoFromFile = (
     filePath: string,
     options: IGSendMessageOptions = {}
 ): Promise<IGMessagePublishResult> => client.sendVideoFromFile(to, filePath, options)
+
+/** Standalone alias for `client.sendVideoFromURL(...)`. */
+export const sendVideoFromURL = (
+    client: IGClient,
+    to: IGRecipient,
+    url: string,
+    options: IGSendMessageOptions = {}
+): Promise<IGMessagePublishResult> => client.sendVideoFromURL(to, url, options)
 
 /** Standalone alias for `client.upload(...)`. */
 export const uploadMedia = (
@@ -112,6 +130,38 @@ export const uploadSticker = (
     options: CutoutStickerOptions = {}
 ): Promise<IGStickerUploadResult> => client.uploadSticker(source, options)
 
+/** Standalone alias for `client.stickerTray()`. */
+export const stickerTray = (client: IGClient): Promise<Record<string, unknown>> =>
+    client.stickerTray()
+
+/** Standalone alias for `client.sendReaction(...)`. */
+export const sendReaction = (
+    client: IGClient,
+    threadId: string | number,
+    messageId: string | number,
+    emoji = '❤',
+    action: 'created' | 'deleted' = 'created'
+): Promise<boolean> => client.sendReaction(threadId, messageId, emoji, action)
+
+/** Standalone alias for `client.unsend(...)`. */
+export const unsend = (
+    client: IGClient,
+    threadId: string | number,
+    messageId: string | number
+): Promise<boolean> => client.unsend(threadId, messageId)
+
+/** Standalone alias for `client.sendSeen(...)`. */
+export const sendSeen = (
+    client: IGClient,
+    threadId: string | number,
+    messageId: string | number,
+    options: IGSendMessageOptions = {}
+): Promise<boolean> => client.sendSeen(threadId, messageId, options)
+
+/** Standalone alias for `client.markUnread(...)`. */
+export const markUnread = (client: IGClient, threadId: string | number): Promise<boolean> =>
+    client.markUnread(threadId)
+
 /** Standalone alias for `client.expose()`. */
 export const expose = (client: IGClient): Promise<Record<string, unknown>> => client.expose()
 
@@ -136,3 +186,21 @@ export const reactionEffect = (
     emoji = '❤',
     options: ReactionEffectOptions = {}
 ): Promise<Record<string, unknown>> => client.reactionEffect(threadId, itemId, emoji, options)
+
+/** Standalone alias for `client.instants.history(...)`. */
+export const instantHistory = (
+    client: IGClient,
+    amount = 20,
+    endCursor?: string
+): Promise<InstantHistory> => client.instants.history(amount, endCursor)
+
+/** Standalone alias for `client.instants.send(...)`. */
+export const sendInstant = (
+    client: IGClient,
+    source: Parameters<IGClient['instants']['send']>[0],
+    options: InstantSendOptions = {}
+): Promise<InstantPublishResult> => client.instants.send(source, options)
+
+/** Standalone alias for `client.instants.delete(...)`. */
+export const deleteInstant = (client: IGClient, mediaId: string | number): Promise<boolean> =>
+    client.instants.delete(mediaId)

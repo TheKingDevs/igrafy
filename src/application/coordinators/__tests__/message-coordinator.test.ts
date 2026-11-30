@@ -221,6 +221,43 @@ describe('MessageCoordinator', () => {
         )
     })
 
+    it('sends explicit link content through link endpoint', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await coordinator.send(
+            { threadId: 123 },
+            { type: 'link', text: 'olha isso', links: ['https://example.com'] }
+        )
+
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/link/')
+        assert.equal(calls[0].options.data?.link_text, 'olha isso')
+        assert.equal(calls[0].options.data?.link_urls, '["https://example.com"]')
+    })
+
+    it('rejects unsupported document attachments explicitly', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.send(
+                { threadId: 123 },
+                { type: 'document', media: Buffer.from([1, 2, 3]), mimetype: 'application/pdf' }
+            ),
+            /Direct document\/file attachments are not supported/
+        )
+    })
+
+    it('rejects unsupported mentions option explicitly', async () => {
+        const { deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+
+        await assert.rejects(
+            coordinator.sendText({ threadId: 123 }, 'oi', { mentions: [1] }),
+            /Direct mentions are not supported/
+        )
+    })
+
     it('emits a sanitized media_upload event for explicit uploads', async () => {
         const { deps, events } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
