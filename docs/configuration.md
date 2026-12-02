@@ -2,49 +2,26 @@
 
 ## `IGClientOptions`
 
-| Campo                | Tipo                                             | Default             | Descrição                                            |
-| -------------------- | ------------------------------------------------ | ------------------- | ---------------------------------------------------- |
-| `sessionPath`        | `string`                                         | —                   | Caminho do JSON ou do banco SQLite                   |
-| `sessionStore`       | `'memory' \| 'json' \| 'sqlite' \| SessionStore` | memória             | Store de sessão                                      |
-| `device`             | `Partial<DeviceSettings>`                        | `IG_DEFAULT_DEVICE` | Dispositivo Android simulado                         |
-| `locale`             | `string`                                         | `en_US`             | Locale enviado nos cabeçalhos                        |
-| `country`            | `string`                                         | `US`                | País da sessão                                       |
-| `countryCode`        | `number`                                         | `1`                 | Código telefônico                                    |
-| `timezoneOffset`     | `number`                                         | `0`                 | Offset em segundos                                   |
-| `domain`             | `string`                                         | `i.instagram.com`   | Domínio das requisições privadas                     |
-| `proxy`              | `string`                                         | —                   | URL do proxy                                         |
-| `fetchImpl`          | `typeof fetch`                                   | `globalThis.fetch`  | Transporte HTTP injetado                             |
-| `requestTimeout`     | `number`                                         | interno             | Timeout por requisição (ms)                          |
-| `retries`            | `number`                                         | interno             | Tentativas de transporte                             |
-| `delayRange`         | `[number, number]`                               | interno             | Intervalo de jitter (ms)                             |
-| `maxAttempts`        | `number`                                         | interno             | Tentativas de envio de mensagem                      |
-| `retryDelayMs`       | `number`                                         | interno             | Delay entre tentativas de envio                      |
-| `ackTimeoutMs`       | `number`                                         | interno             | Espera pelo ACK do realtime                          |
-| `realtime`           | `IGRealtimeOptions`                              | ver abaixo          | MQTT/FBNS                                            |
-| `loginThrottleRetry` | `ThrottleRetryOptions`                           | desativado          | Retry opt-in para HTTP 429 no envio de credenciais   |
-| `unipile`            | `IGUnipileOptions`                               | desativado          | Credenciais opcionais para ações de chat via Unipile |
-
-## `IGUnipileOptions`
-
-| Campo       | Tipo                     | Default                      | Descrição                                                                 |
-| ----------- | ------------------------ | ---------------------------- | ------------------------------------------------------------------------- |
-| `apiKey`    | `string`                 | —                            | Chave enviada em `X-API-KEY`; nunca registre em logs                      |
-| `accountId` | `string`                 | —                            | Conta Unipile (`acc_...`) anexada ao path                                 |
-| `baseUrl`   | `string`                 | `https://api.unipile.com/v2` | Base da API; use `https://api.unipile.com/api/v2` se o seu gateway exigir |
-| `headers`   | `Record<string, string>` | —                            | Cabeçalhos extras; não substitui `X-API-KEY`                              |
-
-```ts
-const client = new IGClient({
-    sessionPath: './sessao.json',
-    unipile: {
-        apiKey: process.env.UNIPILE_API_KEY!,
-        accountId: 'acc_123456789'
-    }
-})
-```
-
-Essa integração é opcional e separada da sessão do Instagram. Os IDs de `chatId`/`messageId`
-usados por `pinMessage`, `unpinMessage` e `setChatPicture` são do Unipile.
+| Campo                | Tipo                                             | Default             | Descrição                                          |
+| -------------------- | ------------------------------------------------ | ------------------- | -------------------------------------------------- |
+| `sessionPath`        | `string`                                         | —                   | Caminho do JSON ou do banco SQLite                 |
+| `sessionStore`       | `'memory' \| 'json' \| 'sqlite' \| SessionStore` | memória             | Store de sessão                                    |
+| `device`             | `Partial<DeviceSettings>`                        | `IG_DEFAULT_DEVICE` | Dispositivo Android simulado                       |
+| `locale`             | `string`                                         | `en_US`             | Locale enviado nos cabeçalhos                      |
+| `country`            | `string`                                         | `US`                | País da sessão                                     |
+| `countryCode`        | `number`                                         | `1`                 | Código telefônico                                  |
+| `timezoneOffset`     | `number`                                         | `0`                 | Offset em segundos                                 |
+| `domain`             | `string`                                         | `i.instagram.com`   | Domínio das requisições privadas                   |
+| `proxy`              | `string`                                         | —                   | URL do proxy                                       |
+| `fetchImpl`          | `typeof fetch`                                   | `globalThis.fetch`  | Transporte HTTP injetado                           |
+| `requestTimeout`     | `number`                                         | interno             | Timeout por requisição (ms)                        |
+| `retries`            | `number`                                         | interno             | Tentativas de transporte                           |
+| `delayRange`         | `[number, number]`                               | interno             | Intervalo de jitter (ms)                           |
+| `maxAttempts`        | `number`                                         | interno             | Tentativas de envio de mensagem                    |
+| `retryDelayMs`       | `number`                                         | interno             | Delay entre tentativas de envio                    |
+| `ackTimeoutMs`       | `number`                                         | interno             | Espera pelo ACK do realtime                        |
+| `realtime`           | `IGRealtimeOptions`                              | ver abaixo          | MQTT/FBNS                                          |
+| `loginThrottleRetry` | `ThrottleRetryOptions`                           | desativado          | Retry opt-in para HTTP 429 no envio de credenciais |
 
 ## `IGRealtimeOptions`
 

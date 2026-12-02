@@ -45,9 +45,6 @@ import {
     leaveThread,
     muteThreadMentions,
     unmuteThreadMentions,
-    pinMessage,
-    unpinMessage,
-    setChatPicture,
     unsend,
     updateThreadTitle
 } from '../helpers.js'
@@ -137,9 +134,6 @@ const fakeClient = (calls: Call[]): IGClient =>
             calls.push(['unmuteThreadMentions', args]),
             true
         ),
-        pinMessage: async (...args: unknown[]) => (calls.push(['pinMessage', args]), true),
-        unpinMessage: async (...args: unknown[]) => (calls.push(['unpinMessage', args]), true),
-        setChatPicture: async (...args: unknown[]) => (calls.push(['setChatPicture', args]), true),
         createThreadGroup: async (...args: unknown[]) => (
             calls.push(['createThreadGroup', args]),
             'thread-1'
@@ -226,9 +220,6 @@ describe('public message helpers', () => {
         assert.equal(await leaveThread(client, 123), true)
         assert.equal(await muteThreadMentions(client, 123, true), true)
         assert.equal(await unmuteThreadMentions(client, 123), true)
-        assert.equal(await pinMessage(client, 'chat-1', 'msg-1', true), true)
-        assert.equal(await unpinMessage(client, 'chat-1', 'msg-1'), true)
-        assert.equal(await setChatPicture(client, 'chat-1', './foto.jpg'), true)
         assert.equal(await addThreadUsers(client, 123, [1, 2]), true)
         assert.equal(await createThreadGroup(client, [1, 2], 'Grupo'), 'thread-1')
         assert.equal(await approveThreadRequest(client, 123), true)
@@ -289,9 +280,6 @@ describe('public message helpers', () => {
                 'leaveThread',
                 'muteThreadMentions',
                 'unmuteThreadMentions',
-                'pinMessage',
-                'unpinMessage',
-                'setChatPicture',
                 'addThreadUsers',
                 'createThreadGroup',
                 'approveThreadRequest',

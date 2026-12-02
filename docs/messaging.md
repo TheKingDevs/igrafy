@@ -104,70 +104,6 @@ Na leitura de mensagens recebidas, a igrafy expõe metadados nativos de efeito d
 `voice_media` traz `ai_voice_effect_applied`, `ai_voice_effect_name`, `ai_voice_effect_type` e
 `is_custom_voice_effect` em `message.voiceMedia.effect`.
 
-## Notas e respostas a notas
-
-A igrafy expõe leitura de notas (`client.content.notesList/create/delete`) e normaliza respostas a
-notas recebidas como `generic_xma` com `auxiliaryText`, `isNoteReply` e `noteReplyPk` quando o
-payload traz `instagram://direct-notes?note_pk=...`.
-
-O envio programático de resposta a nota não é exposto como API pública sem contrato privado
-confirmado por captura real; o endpoint público do Meta para "private reply" cobre respostas a
-comentários, não respostas a notas do Direct.
-
-## Ações administrativas de grupo
-
-Além de `muteThread`/`unmuteThread`, `updateThreadTitle`, `hideThread`, `addThreadUsers` e
-`createThreadGroup`, o cliente expõe ações administrativas de Direct:
-
-```ts
-await client.addThreadUsers(threadId, [userId])
-await client.removeThreadUsers(threadId, [userId])
-await client.addThreadAdmins(threadId, [userId])
-await client.removeThreadAdmins(threadId, [userId])
-await client.leaveThread(threadId)
-await client.muteThreadMentions(threadId) // revert: true para reativar
-await client.unmuteThreadMentions(threadId)
-```
-
-Essas ações usam endpoints privados do Direct (`add_user`, `remove_users`, `add_admins`,
-`remove_admins`, `leave`, `mute_mentions`/`unmute_mentions`). Como dependem do comportamento
-privado do Instagram, valide em ambiente controlado antes de uso em produção.
-
-## Fixar e desafixar mensagem
-
-A fixação de mensagem não está disponível no Direct privado. O cliente oferece um adaptador
-opcional para o Unipile:
-
-```ts
-const client = new IGClient({
-    sessionPath: './sessao.json',
-    unipile: {
-        apiKey: process.env.UNIPILE_API_KEY!,
-        accountId: 'acc_123456789', // opcional quando a baseUrl já inclui a conta
-        baseUrl: 'https://api.unipile.com/v2'
-    }
-})
-
-await client.pinMessage(chatId, messageId) // pin_status: true
-await client.unpinMessage(chatId, messageId) // pin_status: false
-```
-
-O contrato enviado é `POST /chats/{chat_id}/messages/{message_id}/pin` com o corpo
-`{ "pin_status": true }` para fixar e `{ "pin_status": false }` para desafixar. Os IDs são do
-Unipile (`chat_id`/`message_id`), não do Direct privado do Instagram.
-
-## Trocar a foto do grupo
-
-Use `setChatPicture` com um caminho local, URL, bytes, stream ou `MediaInput`:
-
-```ts
-await client.setChatPicture(chatId, './foto-do-grupo.jpg')
-```
-
-O adaptador envia `PATCH /chats/{chat_id}` com o objeto `picture` do Unipile
-(`content` em base64, `content_type` e `filename`) e retorna `true` quando a resposta é 2xx.
-A conta do Unipile precisa ser administradora do grupo.
-
 ```ts
 import { createFfmpegRecordingEffect, IGClient } from 'igrafy'
 
@@ -207,6 +143,35 @@ Um adaptador próprio pode ser injetado com `apply({ data, mimeType, effect })` 
 `{ data, mimeType?, fileName? }`. O waveform é calculado sobre o áudio **já processado**, a menos que
 você informe `waveform` explicitamente. Veja também [eventos](./events.md) e
 [mídia de visualização única](./view-once.md).
+
+## Notas e respostas a notas
+
+A igrafy expõe leitura de notas (`client.content.notesList/create/delete`) e normaliza respostas a
+notas recebidas como `generic_xma` com `auxiliaryText`, `isNoteReply` e `noteReplyPk` quando o
+payload traz `instagram://direct-notes?note_pk=...`.
+
+O envio programático de resposta a nota não é exposto como API pública sem contrato privado
+confirmado por captura real; o endpoint público do Meta para "private reply" cobre respostas a
+comentários, não respostas a notas do Direct.
+
+## Ações administrativas de grupo
+
+Além de `muteThread`/`unmuteThread`, `updateThreadTitle`, `hideThread`, `addThreadUsers` e
+`createThreadGroup`, o cliente expõe ações administrativas de Direct:
+
+```ts
+await client.addThreadUsers(threadId, [userId])
+await client.removeThreadUsers(threadId, [userId])
+await client.addThreadAdmins(threadId, [userId])
+await client.removeThreadAdmins(threadId, [userId])
+await client.leaveThread(threadId)
+await client.muteThreadMentions(threadId) // revert: true para reativar
+await client.unmuteThreadMentions(threadId)
+```
+
+Essas ações usam endpoints privados do Direct (`add_user`, `remove_users`, `add_admins`,
+`remove_admins`, `leave`, `mute_mentions`/`unmute_mentions`). Como dependem do comportamento
+privado do Instagram, valide em ambiente controlado antes de uso em produção.
 
 ## Entidades
 

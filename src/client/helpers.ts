@@ -17,7 +17,6 @@ import type {
     IGThreadThemeChangeResult
 } from '../domain/types/thread-theme.js'
 import type { CutoutStickerOptions } from '../infrastructure/media/cutout-sticker-client.js'
-import type { MediaSource } from '../infrastructure/media/media.js'
 import type { InstantSendOptions } from '../application/coordinators/instants-coordinator.js'
 import type {
     MarkOnlineOptions,
@@ -262,28 +261,6 @@ export const unmuteThreadMentions = (
     client: IGClient,
     threadId: string | number
 ): Promise<boolean> => client.unmuteThreadMentions(threadId)
-
-/** Standalone alias for `client.pinMessage(...)` through Unipile. */
-export const pinMessage = (
-    client: IGClient,
-    chatId: string | number,
-    messageId: string | number,
-    pinStatus = true
-): Promise<boolean> => client.pinMessage(chatId, messageId, pinStatus)
-
-/** Standalone alias for `client.unpinMessage(...)` through Unipile. */
-export const unpinMessage = (
-    client: IGClient,
-    chatId: string | number,
-    messageId: string | number
-): Promise<boolean> => client.unpinMessage(chatId, messageId)
-
-/** Standalone alias for `client.setChatPicture(...)` through Unipile. */
-export const setChatPicture = (
-    client: IGClient,
-    chatId: string | number,
-    source: MediaSource
-): Promise<boolean> => client.setChatPicture(chatId, source)
 
 /** Standalone alias for `client.createThreadGroup(...)`. */
 export const createThreadGroup = (

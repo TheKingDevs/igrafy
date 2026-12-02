@@ -11,7 +11,6 @@ import type { RequestContext } from '../infrastructure/http/private-api.js'
 import { PrivateApi } from '../infrastructure/http/private-api.js'
 import { PublicApi } from '../infrastructure/http/public-api.js'
 import { GraphQlApi } from '../infrastructure/http/graphql-api.js'
-import { UnipileApi } from '../infrastructure/http/unipile-api.js'
 import { ConsoleLogger } from '../infrastructure/logging/console-logger.js'
 import {
     AccountCoordinator,
@@ -93,7 +92,6 @@ import {
     MemorySessionStore
 } from '../infrastructure/session/index.js'
 import { RuploadClient } from '../infrastructure/media/rupload-client.js'
-import type { MediaSource } from '../infrastructure/media/media.js'
 import {
     CutoutStickerClient,
     type CutoutStickerOptions
@@ -122,7 +120,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private readonly api: PrivateApi
     private readonly publicApiImpl: PublicApi
     private readonly graphqlApiImpl: GraphQlApi
-    private readonly unipileApiImpl: UnipileApi
     private readyPromise: Promise<void> | null = null
     private readonly anyListeners = new Set<
         (event: keyof IGClientEventMap | string, payload: unknown) => void
@@ -224,7 +221,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.api = new PrivateApi(context)
         this.publicApiImpl = new PublicApi(context)
         this.graphqlApiImpl = new GraphQlApi(context, this.api)
-        this.unipileApiImpl = new UnipileApi(context, options.unipile)
         const uploader = new RuploadClient(context)
         const stickers = new CutoutStickerClient(context, this.api)
 
@@ -344,13 +340,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         request: PrivateApi['request']
         publicApi: PublicApi
         graphql: GraphQlApi
-        unipile: UnipileApi
     } {
         return {
             request: (endpoint, options) => this.api.request(endpoint, options),
             publicApi: this.publicApiImpl,
-            graphql: this.graphqlApiImpl,
-            unipile: this.unipileApiImpl
+            graphql: this.graphqlApiImpl
         }
     }
 
@@ -369,11 +363,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public get graphql(): GraphQlApi {
         return this.graphqlApiImpl
-    }
-
-    /** Optional Unipile adapter for chat actions not exposed by Instagram. */
-    public get unipile(): UnipileApi {
-        return this.unipileApiImpl
     }
 
     public get state(): IGClientState {
@@ -923,43 +912,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public unmuteThreadMentions(threadId: string | number): Promise<boolean> {
         return this.threads.unmuteMentions(threadId)
-    }
-
-    /**
-     * Pin or unpin an existing chat message through Unipile.
-     *
-     * Uses Unipile `chat_id`/`message_id` values, not Instagram thread/message IDs.
-     */
-    public pinMessage(
-        chatId: string | number,
-        messageId: string | number,
-        pinStatus = true,
-        options: { readonly signal?: AbortSignal } = {}
-    ): Promise<boolean> {
-        return this.unipileApiImpl.pinMessage(chatId, messageId, pinStatus, options)
-    }
-
-    /** Unpin an existing chat message through Unipile. */
-    public unpinMessage(
-        chatId: string | number,
-        messageId: string | number,
-        options: { readonly signal?: AbortSignal } = {}
-    ): Promise<boolean> {
-        return this.unipileApiImpl.unpinMessage(chatId, messageId, options)
-    }
-
-    /**
-     * Change a group/chat picture through Unipile.
-     *
-     * Accepts a local path, URL, bytes, stream or `MediaInput`; the image is sent
-     * as base64 in the `picture` field of `PATCH /chats/{chat_id}`.
-     */
-    public setChatPicture(
-        chatId: string | number,
-        source: MediaSource,
-        options: { readonly signal?: AbortSignal } = {}
-    ): Promise<boolean> {
-        return this.unipileApiImpl.setChatPicture(chatId, source, options)
     }
 
     public createThreadGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
