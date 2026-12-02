@@ -39,6 +39,10 @@ import {
     threadTheme,
     typingEffect,
     unmuteThread,
+    removeThreadUsers,
+    addThreadAdmins,
+    removeThreadAdmins,
+    leaveThread,
     unsend,
     updateThreadTitle
 } from '../helpers.js'
@@ -107,6 +111,19 @@ const fakeClient = (calls: Call[]): IGClient =>
         muteThread: async (...args: unknown[]) => (calls.push(['muteThread', args]), true),
         unmuteThread: async (...args: unknown[]) => (calls.push(['unmuteThread', args]), true),
         addThreadUsers: async (...args: unknown[]) => (calls.push(['addThreadUsers', args]), true),
+        removeThreadUsers: async (...args: unknown[]) => (
+            calls.push(['removeThreadUsers', args]),
+            true
+        ),
+        addThreadAdmins: async (...args: unknown[]) => (
+            calls.push(['addThreadAdmins', args]),
+            true
+        ),
+        removeThreadAdmins: async (...args: unknown[]) => (
+            calls.push(['removeThreadAdmins', args]),
+            true
+        ),
+        leaveThread: async (...args: unknown[]) => (calls.push(['leaveThread', args]), true),
         createThreadGroup: async (...args: unknown[]) => (
             calls.push(['createThreadGroup', args]),
             'thread-1'
@@ -187,6 +204,11 @@ describe('public message helpers', () => {
         assert.equal(await muteThread(client, 123, false), true)
         assert.equal(await unmuteThread(client, 123), true)
         assert.equal(await addThreadUsers(client, 123, [1, 2]), true)
+        assert.equal(await removeThreadUsers(client, 123, [2]), true)
+        assert.equal(await addThreadAdmins(client, 123, [1]), true)
+        assert.equal(await removeThreadAdmins(client, 123, [1]), true)
+        assert.equal(await leaveThread(client, 123), true)
+        assert.equal(await addThreadUsers(client, 123, [1, 2]), true)
         assert.equal(await createThreadGroup(client, [1, 2], 'Grupo'), 'thread-1')
         assert.equal(await approveThreadRequest(client, 123), true)
         assert.equal(await threadTheme(client, 123), null)
@@ -239,6 +261,11 @@ describe('public message helpers', () => {
                 'updateThreadTitle',
                 'muteThread',
                 'unmuteThread',
+                'addThreadUsers',
+                'removeThreadUsers',
+                'addThreadAdmins',
+                'removeThreadAdmins',
+                'leaveThread',
                 'addThreadUsers',
                 'createThreadGroup',
                 'approveThreadRequest',

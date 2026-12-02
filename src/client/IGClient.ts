@@ -813,7 +813,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendReelsAudioCard(to, source, options)
     }
 
-
     /** Alias compatível: mantém o card de áudio do Reels já validado. */
     public sendMusicCard(
         to: IGRecipient,
@@ -880,6 +879,31 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         userIds: ReadonlyArray<string | number>
     ): Promise<boolean> {
         return this.threads.addUsers(threadId, userIds)
+    }
+
+    public removeThreadUsers(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        return this.threads.removeUsers(threadId, userIds)
+    }
+
+    public addThreadAdmins(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        return this.threads.addAdmins(threadId, userIds)
+    }
+
+    public removeThreadAdmins(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        return this.threads.removeAdmins(threadId, userIds)
+    }
+
+    public leaveThread(threadId: string | number): Promise<boolean> {
+        return this.threads.leaveThread(threadId)
     }
 
     public createThreadGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
