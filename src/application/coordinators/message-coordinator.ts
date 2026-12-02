@@ -490,10 +490,7 @@ export class MessageCoordinator {
         return this.send(to, content, options)
     }
 
-    /**
-     * Alias compatível: envia o card de áudio do Reels (`reels_audio_share`).
-     * Para o sticker de música do Direct (Stickers → Música), use `sendMusicSticker()`.
-     */
+    /** Alias compatível: envia o card de áudio do Reels (`reels_audio_share`). */
     public sendMusicCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
