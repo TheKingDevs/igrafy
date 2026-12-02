@@ -906,6 +906,22 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.leaveThread(threadId)
     }
 
+    public muteThreadMentions(threadId: string | number, revert = false): Promise<boolean> {
+        return this.threads.muteMentions(threadId, revert)
+    }
+
+    public unmuteThreadMentions(threadId: string | number): Promise<boolean> {
+        return this.threads.unmuteMentions(threadId)
+    }
+
+    public pinThread(threadId: string | number, revert = false): Promise<boolean> {
+        return this.threads.pin(threadId, revert)
+    }
+
+    public unpinThread(threadId: string | number): Promise<boolean> {
+        return this.threads.unpin(threadId)
+    }
+
     public createThreadGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
         return this.threads.createGroup(userIds, title)
     }

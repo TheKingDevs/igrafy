@@ -459,6 +459,30 @@ export class ThreadCoordinator {
         return this.muteVideoCall(threadId, true)
     }
 
+    public async muteMentions(threadId: string | number, revert = false): Promise<boolean> {
+        const endpoint = revert ? 'unmute_mentions' : 'mute_mentions'
+        await this.deps.api.request(`direct_v2/threads/${threadId}/${endpoint}/`, {
+            _uuid: this.deps.session.uuids.uuid
+        })
+        return true
+    }
+
+    public unmuteMentions(threadId: string | number): Promise<boolean> {
+        return this.muteMentions(threadId, true)
+    }
+
+    public async pin(threadId: string | number, revert = false): Promise<boolean> {
+        const endpoint = revert ? 'unpin' : 'pin'
+        await this.deps.api.request(`direct_v2/threads/${threadId}/${endpoint}/`, {
+            _uuid: this.deps.session.uuids.uuid
+        })
+        return true
+    }
+
+    public unpin(threadId: string | number): Promise<boolean> {
+        return this.pin(threadId, true)
+    }
+
     public async setE2eeEligibility(eligibility = 4): Promise<boolean> {
         await this.deps.api.request(
             'direct_v2/set_e2ee_eligibility/',
