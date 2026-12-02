@@ -1,6 +1,6 @@
 # Autenticação
 
-## Login por sessão (recomendado para exemplos)
+## Login por sessão (recomendado para bots)
 
 ```ts
 import { IGClient } from 'igrafy'
@@ -10,6 +10,36 @@ await client.loginBySessionId(process.env.IG_SESSION_ID!)
 ```
 
 Use `IG_SESSION_ID` por variável de ambiente. Nunca coloque o valor no código nem em logs.
+
+## Login por link assistido (Chrome/WebView/app)
+
+Para usuários que não querem fornecer senha ao bot, a lib pode gerar um link de login. O ponto importante: **um link aberto em um navegador externo comum não consegue entregar cookies de `instagram.com` para a lib automaticamente**. A captura da sessão precisa acontecer em um componente controlado pelo integrador.
+
+```ts
+import { IGClient } from 'igrafy'
+
+const client = new IGClient({ sessionStore: 'json', sessionPath: './sessao.json' })
+
+const link = client.createLoginLink({
+    expiresInMs: 10 * 60_000,
+    // loginUrl: 'https://www.instagram.com/accounts/login/', // padrão
+    // callbackUrl: 'https://meuapp.com/ig-auth/callback',   // opcional
+})
+console.log(link.url) // mostre ao usuário
+
+// Depois que seu WebView/app capturar a sessão:
+await client.completeLoginLink(link.id, { sessionId: process.env.IG_SESSION_ID! })
+// ou: await client.completeLoginLink(link.id, { cookies: { sessionid, ds_user_id, csrftoken } })
+// ou: await client.completeLoginLink(link.id, { settings: exportedSettings })
+```
+
+Estratégias suportadas:
+
+- **Chrome/WebView embutido (recomendado para apps/bots com UI):** abra `link.url`, deixe o usuário fazer login no Instagram e capture cookies da sessão no WebView. Envie `sessionid` (ou cookies/settings) para `completeLoginLink`.
+- **Navegador externo (Chrome comum):** mostre `link.url` para o usuário entrar, mas a conclusão precisa de uma ação manual assistida — por exemplo, extensão interna, copiar `sessionid` de ferramenta de dev, ou fluxo do próprio integrador. A lib não lê cookies do Chrome do usuário.
+- **Backend/próprio site:** use `callbackUrl` para seu app saber qual `authId` concluir; o backend só deve aceitar a sessão por HTTPS, expirar rápido e usar o `id` uma vez.
+
+Métodos relacionados: `createLoginLink`, `getLoginLink`, `cancelLoginLink`, `completeLoginLink`. Os métodos existentes (`login`, `loginBySessionId`, `importSettings`) continuam funcionando.
 
 ## Login por senha
 

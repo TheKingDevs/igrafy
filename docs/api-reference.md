@@ -25,7 +25,7 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 `auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `instants`, `discovery`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `relationships`, `signupFlow`, `realtime`, `presence`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
 
-`instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md). `notes` expõe `create(text, audience)`, `createMusic(track, options?)`, `musicBrowser()`, `musicTracks()`, `directMusicBrowser()`, `directMusicTracks()`, `list()`, `delete(noteId)` e `updateLastSeen()`. `sendMusicCard(to, source, options?)` envia um card de áudio nativo pelo Direct; veja [Mensagens](./messaging.md).
+`instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md). `notes` expõe `create(text, audience)`, `createMusic(track, options?)`, `musicBrowser()`, `musicTracks()`, `directMusicBrowser()`, `directMusicTracks()`, `list()`, `delete(noteId)` e `updateLastSeen()`. `sendReelsAudioCard(to, source, options?)` envia o card de áudio do Reels. `sendMusicCard(...)` permanece como alias compatível de `sendReelsAudioCard(...)`; veja [Mensagens](./messaging.md). Para gerenciamento rápido de threads, `IGClient` também expõe `hideThread`, `updateThreadTitle`, `muteThread`, `unmuteThread`, `addThreadUsers`, `createThreadGroup`, `approveThreadRequest`, `threadTheme`, `getThreadTheme`, `selectableThreadThemes`, `listThreadThemes`, `setThreadTheme` e `changeThreadTheme`. A leitura de tema usa os campos `theme`/`theme_data` já presentes na resposta privada da thread. A listagem e a escrita seguem o contrato documentado do igpapi (`direct_v2/selectable_themes/` e `direct_v2/threads/{threadId}/set_theme/{themeId}/`) e foram validadas ao vivo com sessão de teste. Temas com imagem personalizada criados no app oficial são lidos pelo tema atual, mas a criação/upload de tema customizado não tem contrato público confirmado.
 
 ### Getters
 
@@ -33,18 +33,32 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 ### Métodos
 
-| Método                                                                              | Uso                                                        |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `init()`                                                                            | Hidrata sessão/dispositivo sem rede                        |
-| `connect()`                                                                         | Conecta realtime quando habilitado                         |
-| `disconnect()`                                                                      | Encerra MQTT sem fazer logout                              |
-| `login(username, password, options?)`                                               | Login com senha (2FA via opções)                           |
-| `loginBySessionId(sessionId)`                                                       | Restaura sessão sem senha                                  |
-| `logout()`                                                                          | Encerra sessão e limpa store                               |
-| `sendText(recipient, text, options?)`                                               | Atalho de envio de texto                                   |
-| `exportSettings()` / `importSettings(value)`                                        | Exporta/importa configuração (sensível)                    |
-| `setDevice`, `setLocale`, `setCountry`, `setTimezoneOffset`, `setUuids`, `setProxy` | Configuração em runtime                                    |
-| `getLoginThrottleRetry()`                                                           | Consulta a política de retry/throttle de login configurada |
+| Método                                                                              | Uso                                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `init()`                                                                            | Hidrata sessão/dispositivo sem rede                                                  |
+| `connect()`                                                                         | Conecta realtime quando habilitado                                                   |
+| `disconnect()`                                                                      | Encerra MQTT sem fazer logout                                                        |
+| `login(username, password, options?)`                                               | Login com senha (2FA via opções)                                                     |
+| `loginBySessionId(sessionId)`                                                       | Restaura sessão sem senha                                                            |
+| `createLoginLink(options?)`                                                         | Cria link de login assistido (Chrome/WebView/app)                                    |
+| `getLoginLink(id)` / `cancelLoginLink(id)`                                          | Consulta/cancela link de login assistido                                             |
+| `completeLoginLink(id, input)`                                                      | Conclui link com `sessionId`, cookies ou settings exportadas                         |
+| `logout()`                                                                          | Encerra sessão e limpa store                                                         |
+| `sendText(recipient, text, options?)`                                               | Atalho de envio de texto                                                             |
+| `hideThread(threadId, moveToSpam?)`                                                 | Oculta thread; opcionalmente move futuras solicitações para spam                     |
+| `updateThreadTitle(threadId, title)`                                                | Renomeia grupo/thread                                                                |
+| `muteThread(threadId, revert?)` / `unmuteThread(threadId)`                          | Silencia/reativa thread                                                              |
+| `addThreadUsers(threadId, userIds)`                                                 | Adiciona participantes a um grupo                                                    |
+| `createThreadGroup(userIds, title?)`                                                | Cria grupo Direct                                                                    |
+| `approveThreadRequest(threadId)`                                                    | Aprova solicitação pendente                                                          |
+| `threadTheme(threadId)` / `getThreadTheme(threadId)`                                | Lê tema atual (`IGThreadTheme`) da resposta privada da thread                        |
+| `selectableThreadThemes()` / `listThreadThemes()`                                   | Lista temas do seletor (`IGSelectableThreadTheme[]`)                                 |
+| `setThreadTheme(threadId, themeId)` / `changeThreadTheme(...)`                      | Aplica tema documentado; escrita não validada ao vivo                                |
+| `exportSettings()` / `importSettings(value)`                                        | Exporta/importa configuração (sensível)                                              |
+| `setDevice`, `setLocale`, `setCountry`, `setTimezoneOffset`, `setUuids`, `setProxy` | Configuração em runtime                                                              |
+| `getLoginThrottleRetry()`                                                           | Consulta a política de retry/throttle de login configurada                           |
+| `onAny(listener)`                                                                   | Escuta todos os eventos emitidos; útil para debug/interceptação                      |
+| `setHttpCapture(enabled, options?)`                                                 | Captura `raw_request`/`raw_response`; `raw: true` expõe corpos sem filtro (sensível) |
 
 ## Erros
 

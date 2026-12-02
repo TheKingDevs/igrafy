@@ -201,23 +201,76 @@ em faixas prontas para `createMusic()`. `updateLastSeen()` marca o feed de notas
 // Exemplo completo: examples/mensagens/exemplos/notas.ts
 ```
 
-## Card de música no Direct
+## Temas de thread
 
-O envio usa o broadcast `direct_v2/threads/broadcast/reels_audio_share/`. O servidor responde com
-um item nativo `reels_audio_share`, que é renderizado como card de áudio pelo Instagram — não como
-um link. O campo decisivo é `audio_id`: ele deve receber o **`audio_cluster_id`** da faixa, e não o
-`audio_asset_id`. Enviar o id do asset faz o endpoint responder `404` (`error_code 1545130`).
+O tema atual já vem na resposta privada da thread nos campos `theme` e `theme_data`. A leitura é
+exposta sem exigir realtime:
 
 ```ts
-const faixas = await client.notes.directMusicTracks()
-const card = await client.sendMusicCard({ threadId: process.env.IG_THREAD_ID! }, faixas[0])
-
-console.log(card.status, card.id)
+const tema = await client.threadTheme(process.env.IG_THREAD_ID!)
+console.log(tema?.id, tema?.name, tema?.gradientColors)
 ```
 
-`directMusicTracks()` usa `music/direct_music_sticker_audio_browser/`, o seletor específico do
-Direct. Também é possível passar diretamente o id do cluster de áudio. O `audio_asset_id` da faixa
-é enviado apenas como informação complementar quando disponível.
+O retorno é `IGThreadTheme | null`, com `id`, `name`, `themeType`, `gradientColors`,
+`alternatives` e `raw`. `IGThread.theme` oferece o mesmo resultado a partir de um objeto de thread
+já carregado, e `threadTheme(client, threadId)` é o alias standalone.
+
+O seletor do aplicativo (`Customize chat → Theme`) também é exposto:
+
+```ts
+const temas = await client.selectableThreadThemes()
+const escolhido = temas.find((tema) => tema.name === 'Love')
+if (escolhido) {
+    const resultado = await client.setThreadTheme(process.env.IG_THREAD_ID!, escolhido.id)
+    console.log(resultado.ok, resultado.statusCode)
+}
+```
+
+`IGSelectableThreadTheme` traz `id`, `name`, `subtitle`, `themeType`, `isDeprecated`,
+`gradientColors`, `backgroundPreviewUrl`, `iconUrl`, `alternatives` e `raw`. `setThreadTheme`
+retorna `IGThreadThemeChangeResult` (`ok`, `status`, `statusCode`), exige que `themeId` e
+`threadId` sejam dígitos e envia `theme_id`/`thread_v2_id` para
+`direct_v2/threads/{threadId}/set_theme/{themeId}/`. Os aliases `listThreadThemes`,
+`changeThreadTheme`, `getThreadTheme` e os helpers standalone equivalentes estão disponíveis.
+
+Use `selectableThreadThemes()` para obter temas oficiais do app (incluindo temas escuros/claros do
+seletor). Para aplicar: escolha pelo `id` ou pelo `name` e chame `setThreadTheme`. Isso funciona
+mesmo quando o usuário não tem imagem própria.
+
+Temas com **imagem/foto personalizada** são criados no app oficial do Instagram; a API pública
+desta lib não implementa upload/criação de tema customizado por falta de contrato confirmado.
+Quando o app já aplicou um tema com imagem, `threadTheme()`/`IGThread.theme` ainda expõe o tema
+atual lido da resposta privada.
+
+Contrato validado ao vivo: listagem e escrita confirmadas com sessão de teste (leitura,
+seletor com 73 temas, `setThreadTheme` retornando `ok=true status=ok code=200` e leitura posterior
+confirmando o tema aplicado). Para depurar tráfego, use `client.onAny()` e
+`client.setHttpCapture(true, { raw: true })`; o modo bruto expõe sessão/tokens e dados sensíveis,
+trate e descarte o log com cuidado.
+
+## Cards de música no Direct
+
+Existem dois cards nativos de música no Direct, com contratos diferentes:
+
+### 1) Card de áudio do Reels
+
+É o card nativo de compartilhamento de áudio do Reels. O envio usa
+`direct_v2/threads/broadcast/reels_audio_share/` e o item recebido fica como
+`item_type: "reels_audio_share"`. `sendMusicCard()` foi mantido como alias compatível desse card
+porque ele já foi validado ao vivo anteriormente.
+
+```ts
+const reelsCard = await client.sendReelsAudioCard(
+    { threadId: process.env.IG_THREAD_ID! },
+    faixas[0]
+)
+// Equivalente compatível:
+await client.sendMusicCard({ threadId: process.env.IG_THREAD_ID! }, faixas[0])
+```
+
+Em ambos os casos, o campo decisivo é o **`audio_cluster_id`** da faixa. `directMusicTracks()` usa
+`music/direct_music_sticker_audio_browser/`, o seletor específico do Direct. Também é possível
+passar diretamente o id do cluster de áudio.
 
 ```ts
 // Exemplo completo: examples/mensagens/exemplos/card-de-musica.ts

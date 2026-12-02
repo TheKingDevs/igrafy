@@ -10,8 +10,9 @@ async function main(): Promise<void> {
     const track = tracks[0]
     if (!track) throw new Error('Nenhuma faixa disponível para o card de música')
 
-    const sent = await client.sendMusicCard({ threadId }, track)
-    console.log('card de música enviado', sent.status, sent.id)
+    // Card nativo do Reels (mantido; sendMusicCard é alias compatível)
+    const reelsCard = await client.sendReelsAudioCard({ threadId }, track)
+    console.log('card de áudio do reels enviado', reelsCard.status, reelsCard.id)
 }
 
 void main()

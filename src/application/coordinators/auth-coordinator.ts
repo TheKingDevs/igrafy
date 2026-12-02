@@ -2,7 +2,14 @@ import type { Logger } from '../ports/logger.js'
 import type { RequestContext } from '../../infrastructure/http/private-api.js'
 import type { PrivateApi } from '../../infrastructure/http/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
-import type { IGAuthResult } from '../../domain/types/auth.js'
+import type {
+    IGAuthResult,
+    IGLoginLink,
+    IGLoginLinkCompletion,
+    IGLoginLinkCreateOptions,
+    IGLoginLinkSessionInput,
+    IGLoginLinkStatus
+} from '../../domain/types/auth.js'
 import { ChallengeRequired, InstagramError, TwoFactorRequired } from '../../domain/errors.js'
 import { buildAuthorizationHeader, generateJazoest, generateUuid } from '../../shared/utils.js'
 import { encryptPassword } from '../../infrastructure/auth/password.js'
@@ -23,10 +30,23 @@ export interface AuthCoordinatorDependencies {
     readonly logger: Logger
     persist(): Promise<void>
     clearPersistence(): Promise<void>
+    importSettings(settings: string | Record<string, unknown>): Promise<void>
+}
+
+interface LoginLinkRecord {
+    readonly id: string
+    readonly loginUrl: string
+    readonly createdAt: string
+    readonly expiresAtMs: number
+    readonly callbackUrl?: string
+    readonly metadata?: Readonly<Record<string, unknown>>
+    status: IGLoginLinkStatus | 'completing'
 }
 
 /** Application service for Instagram authentication and session lifecycle. */
 export class AuthCoordinator {
+    private readonly loginLinks = new Map<string, LoginLinkRecord>()
+
     public constructor(private readonly deps: AuthCoordinatorDependencies) {}
 
     public async login(
@@ -257,6 +277,78 @@ export class AuthCoordinator {
         await this.deps.clearPersistence()
     }
 
+    /**
+     * Cria um link de login para fluxos assistidos (Chrome/WebView/app).
+     * A lib não captura cookies de um navegador externo comum; o integrador deve
+     * concluir enviando sessionId/cookies/settings para `completeLoginLink()`.
+     */
+    public createLoginLink(options: IGLoginLinkCreateOptions = {}): IGLoginLink {
+        this.cleanupExpiredLoginLinks()
+        const id = generateUuid()
+        const expiresInMs = Math.max(30_000, Math.trunc(options.expiresInMs ?? 10 * 60_000))
+        const createdAt = new Date()
+        const expiresAtMs = createdAt.getTime() + expiresInMs
+        const loginUrl = this.normalizeLoginUrl(options.loginUrl)
+        const callbackUrl = this.normalizeCallbackUrl(options.callbackUrl)
+        const record: LoginLinkRecord = {
+            id,
+            loginUrl,
+            createdAt: createdAt.toISOString(),
+            expiresAtMs,
+            callbackUrl,
+            metadata: options.metadata,
+            status: 'pending'
+        }
+        this.loginLinks.set(id, record)
+        return this.toLoginLink(record)
+    }
+
+    public getLoginLink(id: string): IGLoginLink | null {
+        this.cleanupExpiredLoginLinks()
+        const record = this.loginLinks.get(id)
+        return record ? this.toLoginLink(record) : null
+    }
+
+    public cancelLoginLink(id: string): IGLoginLink {
+        const record = this.requireLoginLink(id)
+        if (record.status === 'pending' || record.status === 'completing') {
+            record.status = 'cancelled'
+        }
+        return this.toLoginLink(record)
+    }
+
+    /** Conclui um link de login com sessionId, cookies ou settings exportadas. */
+    public async completeLoginLink(
+        id: string,
+        input: IGLoginLinkSessionInput
+    ): Promise<IGLoginLinkCompletion> {
+        this.cleanupExpiredLoginLinks()
+        const record = this.loginLinks.get(id)
+        if (!record) throw new InstagramError('Login link not found', { loginLinkId: id })
+        if (record.status === 'completed') {
+            throw new InstagramError('Login link already completed', { loginLinkId: id })
+        }
+        if (record.status === 'completing') {
+            throw new InstagramError('Login link completion already in progress', {
+                loginLinkId: id
+            })
+        }
+        if (record.status !== 'pending') {
+            throw new InstagramError(`Login link is ${record.status}`, { loginLinkId: id })
+        }
+
+        record.status = 'completing'
+        try {
+            const auth = await this.applyLoginLinkInput(input)
+            record.status = 'completed'
+            this.deps.logger.info('login link completed', { loginLinkId: id, userId: auth.userId })
+            return { link: this.toLoginLink(record), auth }
+        } catch (error) {
+            if (record.status === 'completing') record.status = 'pending'
+            throw error
+        }
+    }
+
     public credentials(): IGAuthResult {
         const { session } = this.deps
         const sessionId = session.cookies.sessionid ?? ''
@@ -264,6 +356,128 @@ export class AuthCoordinator {
             throw new InstagramError('Authentication required')
         }
         return { userId: session.userId, username: session.username ?? null, sessionId }
+    }
+
+    private async applyLoginLinkInput(input: IGLoginLinkSessionInput): Promise<IGAuthResult> {
+        if (typeof input === 'string') return this.loginBySessionId(input)
+        if (!isRecord(input)) throw new InstagramError('Invalid login link input')
+
+        if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
+            return this.loginBySessionId(input.sessionId)
+        }
+
+        const cookies = isRecord(input.cookies) ? stringRecord(input.cookies) : null
+        const sessionIdFromCookies = cookies?.sessionid
+        if (typeof sessionIdFromCookies === 'string' && sessionIdFromCookies.length > 0) {
+            const auth = await this.loginBySessionId(sessionIdFromCookies)
+            if (cookies) {
+                const { session, context } = this.deps
+                session.cookies = { ...session.cookies, ...cookies }
+                context.cookies = session.cookies
+                if (typeof cookies.csrftoken === 'string' && cookies.csrftoken) {
+                    session.token = cookies.csrftoken
+                    context.token = cookies.csrftoken
+                }
+                await this.deps.persist()
+            }
+            return auth
+        }
+
+        if (input.settings !== undefined) {
+            await this.deps.importSettings(input.settings)
+            const { session, context } = this.deps
+            const sessionId = session.cookies.sessionid
+            if (!sessionId) throw new InstagramError('Imported settings do not contain sessionid')
+            if (!session.userId) {
+                const match = /^\d+/.exec(sessionId)
+                if (match) {
+                    session.userId = match[0]
+                    context.userId = match[0]
+                }
+            }
+            if (session.userId) {
+                session.authorizationData = {
+                    ...(session.authorizationData ?? {}),
+                    ds_user_id: session.userId,
+                    sessionid: sessionId,
+                    should_use_header_over_cookies: true
+                }
+                context.authorizationData = session.authorizationData
+                context.authorization = buildAuthorizationHeader(session.authorizationData)
+            }
+            await this.deps.persist()
+            return this.credentials()
+        }
+
+        throw new InstagramError(
+            'Login link input requires sessionId, cookies.sessionid, or settings'
+        )
+    }
+
+    private requireLoginLink(id: string): LoginLinkRecord {
+        this.cleanupExpiredLoginLinks()
+        const record = this.loginLinks.get(id)
+        if (!record) throw new InstagramError('Login link not found', { loginLinkId: id })
+        if (record.status === 'pending' && record.expiresAtMs <= Date.now()) {
+            record.status = 'expired'
+        }
+        return record
+    }
+
+    private cleanupExpiredLoginLinks(): void {
+        const now = Date.now()
+        for (const record of this.loginLinks.values()) {
+            if (record.status === 'pending' && record.expiresAtMs <= now) record.status = 'expired'
+        }
+    }
+
+    private toLoginLink(record: LoginLinkRecord): IGLoginLink {
+        if (record.status === 'pending' && record.expiresAtMs <= Date.now()) {
+            record.status = 'expired'
+        }
+        const status = record.status === 'completing' ? 'pending' : record.status
+        const url = this.buildLoginLinkUrl(record)
+        return {
+            id: record.id,
+            url,
+            loginUrl: record.loginUrl,
+            status,
+            createdAt: record.createdAt,
+            expiresAt: new Date(record.expiresAtMs).toISOString(),
+            ...(record.callbackUrl ? { callbackUrl: record.callbackUrl } : {}),
+            ...(record.metadata ? { metadata: record.metadata } : {})
+        }
+    }
+
+    private buildLoginLinkUrl(record: LoginLinkRecord): string {
+        const url = new URL(record.loginUrl)
+        url.searchParams.set('igrafy_login_link', record.id)
+        if (record.callbackUrl) url.searchParams.set('callback', record.callbackUrl)
+        return url.toString()
+    }
+
+    private normalizeLoginUrl(value: string | undefined): string {
+        const raw = value ?? 'https://www.instagram.com/accounts/login/'
+        let url: URL
+        try {
+            url = new URL(raw)
+        } catch {
+            throw new TypeError('loginUrl must be a valid URL')
+        }
+        if (url.protocol !== 'https:') throw new TypeError('loginUrl must use https')
+        return url.toString()
+    }
+
+    private normalizeCallbackUrl(value: string | undefined): string | undefined {
+        if (value === undefined) return undefined
+        let url: URL
+        try {
+            url = new URL(value)
+        } catch {
+            throw new TypeError('callbackUrl must be a valid URL')
+        }
+        if (url.protocol !== 'https:') throw new TypeError('callbackUrl must use https')
+        return url.toString()
     }
 
     private async validateStoredSession(): Promise<IGAuthResult | null> {
@@ -304,3 +518,14 @@ export class AuthCoordinator {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+
+const stringRecord = (value: Record<string, unknown>): Record<string, string> => {
+    const out: Record<string, string> = {}
+    for (const [key, entry] of Object.entries(value)) {
+        if (DANGEROUS_RECORD_KEYS.has(key)) continue
+        if (typeof entry === 'string') out[key] = entry
+    }
+    return out
+}

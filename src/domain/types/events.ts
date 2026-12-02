@@ -62,7 +62,7 @@ export interface IGMediaUploadEvent {
     readonly entityName: string
 }
 
-/** Sanitized transport metadata; request and response bodies are never included. */
+/** Sanitized transport metadata; bodies are included only when capture is explicitly enabled. */
 export interface IGRawRequestEvent {
     readonly method: string
     readonly url: string
@@ -70,6 +70,7 @@ export interface IGRawRequestEvent {
     readonly attempt: number
     readonly hasBody: boolean
     readonly bodyBytes: number
+    readonly body?: unknown
 }
 
 export interface IGRawResponseEvent {
@@ -80,6 +81,7 @@ export interface IGRawResponseEvent {
     readonly ok: boolean
     readonly durationMs: number
     readonly attempt: number
+    readonly response?: unknown
 }
 
 export interface IGClientEventMap {

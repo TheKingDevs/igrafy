@@ -197,8 +197,8 @@ export interface IGSendLinkMessage {
     readonly links?: ReadonlyArray<string>
 }
 
-/** Optional fields used to send a native audio card in Direct. */
-export interface IGMusicCardOptions {
+/** Opções para o card de áudio do Reels enviado pelo broadcast `reels_audio_share`. */
+export interface IGReelsAudioCardOptions {
     /**
      * ID do cluster de áudio, enviado como `audio_id` no broadcast.
      * É o valor usado pelo Instagram em `reels_audio_page?audio_id=...`.
@@ -210,12 +210,20 @@ export interface IGMusicCardOptions {
     readonly audioAssetId?: string | number
 }
 
-export interface IGSendMusicCardMessage {
-    readonly type: 'music_card'
+export interface IGSendReelsAudioCardMessage {
+    readonly type: 'reels_audio_card'
     /** ID do cluster de áudio, equivalente ao campo `audio_id` do broadcast. */
     readonly audioId: string | number
     readonly audioAssetId?: string | number
 }
+
+/**
+ * Alias de compatibilidade: `sendMusicCard` mantém o envio do card de áudio do Reels
+ * (`reels_audio_share`), que já foi validado ao vivo como card nativo.
+ */
+export type IGMusicCardOptions = IGReelsAudioCardOptions
+
+export type IGSendMusicCardMessage = IGSendReelsAudioCardMessage
 
 export type IGSendMessageContent =
     | string
@@ -228,6 +236,7 @@ export type IGSendMessageContent =
     | IGSendStickerMessage
     | IGSendLinkMessage
     | IGSendMusicCardMessage
+    | IGSendReelsAudioCardMessage
 
 export interface IGMessagePublishResult {
     readonly id: string

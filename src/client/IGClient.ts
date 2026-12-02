@@ -58,6 +58,7 @@ import type { IGClientOptions } from '../domain/types/client.js'
 import type {
     IGMediaUploadResult,
     IGMusicCardOptions,
+    IGReelsAudioCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
     IGRecipient,
@@ -65,6 +66,11 @@ import type {
     IGStickerUploadResult
 } from '../domain/types/message.js'
 import type { IGAuthResult } from '../domain/types/auth.js'
+import type {
+    IGSelectableThreadTheme,
+    IGThreadTheme,
+    IGThreadThemeChangeResult
+} from '../domain/types/thread-theme.js'
 import { InstagramError, toError } from '../domain/errors.js'
 import {
     asRecord,
@@ -115,6 +121,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private readonly publicApiImpl: PublicApi
     private readonly graphqlApiImpl: GraphQlApi
     private readyPromise: Promise<void> | null = null
+    private readonly anyListeners = new Set<
+        (event: keyof IGClientEventMap | string, payload: unknown) => void
+    >()
     private currentState: IGClientState = 'logged_out'
     private proxyDsn?: string
 
@@ -221,7 +230,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             session,
             logger,
             persist: () => this.persistSession(),
-            clearPersistence: () => store.clear()
+            clearPersistence: () => store.clear(),
+            importSettings: (settings) => this.importSettings(settings)
         })
         this.authExtra = new AuthExtraCoordinator({ api: this.api, context, session, logger })
         this.authFlow = new AuthFlowCoordinator({ api: this.api, context, session, logger })
@@ -306,10 +316,23 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): boolean
     public override emit(event: string | symbol, ...args: unknown[]): boolean
     public override emit(event: string | symbol, ...args: unknown[]): boolean {
+        const key = typeof event === 'string' ? event : String(event)
+        const payload = args[0]
+        for (const listener of [...this.anyListeners]) {
+            try {
+                listener(key, payload)
+            } catch (error) {
+                this.env.logger.error('onAny listener failed', {
+                    event: key,
+                    error: toError(error).message
+                })
+            }
+        }
         if (event === 'error' && this.listenerCount('error') === 0) {
             this.env.logger.error('unhandled client error', { error: toError(args[0]).message })
-            return false
+            return this.anyListeners.size > 0
         }
+        if (this.listenerCount(event) === 0) return this.anyListeners.size > 0
         return super.emit(event, ...args)
     }
 
@@ -537,6 +560,32 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.proxyDsn = proxy
     }
 
+    /**
+     * Habilita captura HTTP em eventos raw_request/raw_response.
+     * Por padrão, corpos são redigidos. Com `raw: true`, os corpos são expostos sem filtro.
+     * AVISO: modo raw pode expor tokens, sessionid/cookies, senhas e dados sensíveis.
+     * Quem habilitar é responsável por filtrar, armazenar e descartar esses dados com segurança.
+     */
+    public setHttpCapture(enabled: boolean, options: { raw?: boolean } = {}): void {
+        this.env.context.captureHttpBodies = enabled
+        this.env.context.rawHttpCapture = enabled && options.raw === true
+        if (this.env.context.rawHttpCapture) {
+            this.env.logger.warn(
+                'Raw HTTP capture enabled: raw_request/raw_response may expose session cookies, tokens, passwords and message bodies. Handle and store captured data carefully.'
+            )
+        }
+    }
+
+    /** Escuta todos os eventos tipados do client; útil para interceptar/debug. */
+    public onAny(
+        listener: (event: keyof IGClientEventMap | string, payload: unknown) => void
+    ): () => void {
+        this.anyListeners.add(listener)
+        return () => {
+            this.anyListeners.delete(listener)
+        }
+    }
+
     /** Load the persisted session. Called automatically by login/connect. */
     public async init(): Promise<void> {
         if (!this.readyPromise) {
@@ -590,6 +639,29 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         const result = await this.auth.loginBySessionId(sessionId)
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
+        return result
+    }
+
+    public createLoginLink(options: Parameters<AuthCoordinator['createLoginLink']>[0] = {}) {
+        return this.auth.createLoginLink(options)
+    }
+
+    public getLoginLink(id: string) {
+        return this.auth.getLoginLink(id)
+    }
+
+    public cancelLoginLink(id: string) {
+        return this.auth.cancelLoginLink(id)
+    }
+
+    public async completeLoginLink(
+        id: string,
+        input: Parameters<AuthCoordinator['completeLoginLink']>[1]
+    ) {
+        await this.init()
+        const result = await this.auth.completeLoginLink(id, input)
+        this.currentState = 'logged_in'
+        this.safeEmit('auth', { ...result.auth })
         return result
     }
 
@@ -733,6 +805,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendCutoutSticker(to, stickerPk, options)
     }
 
+    public sendReelsAudioCard(
+        to: IGRecipient,
+        source: string | number | Record<string, unknown>,
+        options: IGSendMessageOptions & IGReelsAudioCardOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendReelsAudioCard(to, source, options)
+    }
+
+
+    /** Alias compatível: mantém o card de áudio do Reels já validado. */
     public sendMusicCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
@@ -775,6 +857,77 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public markUnread(threadId: string | number): Promise<boolean> {
         return this.message.markUnread(threadId)
+    }
+
+    public hideThread(threadId: string | number, moveToSpam = false): Promise<boolean> {
+        return this.threads.hide(threadId, moveToSpam)
+    }
+
+    public updateThreadTitle(threadId: string | number, title: string): Promise<boolean> {
+        return this.threads.updateTitle(threadId, title)
+    }
+
+    public muteThread(threadId: string | number, revert = false): Promise<boolean> {
+        return this.threads.mute(threadId, revert)
+    }
+
+    public unmuteThread(threadId: string | number): Promise<boolean> {
+        return this.threads.unmute(threadId)
+    }
+
+    public addThreadUsers(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        return this.threads.addUsers(threadId, userIds)
+    }
+
+    public createThreadGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
+        return this.threads.createGroup(userIds, title)
+    }
+
+    public approveThreadRequest(threadId: string | number): Promise<boolean> {
+        return this.threads.requestApprove(threadId)
+    }
+
+    /** Lê o tema atual de uma thread sem depender de eventos em tempo real. */
+    public async threadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
+        const thread = await this.threads.thread(threadId, 1)
+        return thread.theme
+    }
+
+    /** Alias descritivo de `threadTheme`. */
+    public getThreadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
+        return this.threadTheme(threadId)
+    }
+
+    /** Lista os temas que o Direct oferece para a thread (Customize chat → Theme). */
+    public selectableThreadThemes(): Promise<IGSelectableThreadTheme[]> {
+        return this.threads.selectableThemes()
+    }
+
+    /** Alias descritivo de `selectableThreadThemes`. */
+    public listThreadThemes(): Promise<IGSelectableThreadTheme[]> {
+        return this.selectableThreadThemes()
+    }
+
+    /**
+     * Aplica um tema a uma thread. Contrato documentado pelo igpapi; a validação
+     * ao vivo do endpoint de escrita ainda não foi feita.
+     */
+    public setThreadTheme(
+        threadId: string | number,
+        themeId: string | number
+    ): Promise<IGThreadThemeChangeResult> {
+        return this.threads.setTheme(threadId, themeId)
+    }
+
+    /** Alias descritivo de `setThreadTheme`. */
+    public changeThreadTheme(
+        threadId: string | number,
+        themeId: string | number
+    ): Promise<IGThreadThemeChangeResult> {
+        return this.setThreadTheme(threadId, themeId)
     }
 
     public markOnline(options: MarkOnlineOptions = {}): Promise<MarkOnlineResult> {
@@ -961,9 +1114,12 @@ export const IGClient = IGClientImpl as unknown as {
     new (options?: IGClientOptions, logger?: Logger): IGClient
 }
 
+const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+
 const stringRecord = (value: unknown): Record<string, string> => {
     const result: Record<string, string> = {}
     for (const [key, item] of Object.entries(asRecord(value))) {
+        if (DANGEROUS_RECORD_KEYS.has(key)) continue
         if (typeof item === 'string') result[key] = item
     }
     return result

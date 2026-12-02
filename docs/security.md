@@ -43,6 +43,12 @@ Renderizadores SVG/PNG são gerados localmente por utilitários do pacote. Para 
 - Extractors normalizam dados vindos da API e não confiam em formato de `payload`.
 - Stores em disco gravam apenas dados da sessão, sem execução de conteúdo: JSON é analisado como dados, não como código.
 
+## Captura HTTP de baixo nível
+
+- `client.onAny(...)` e `client.setHttpCapture(...)` são ferramentas de depuração/interceptação.
+- `setHttpCapture(true)` inclui corpos redigidos em `raw_request`/`raw_response`; `setHttpCapture(true, { raw: true })` expõe corpos sem filtro.
+- O modo raw pode expor tokens, `sessionid`, cookies, senhas e conteúdo de mensagens. Habilite apenas em ambiente controlado e trate/descartar os dados capturados com cuidado.
+
 ## Reportar vulnerabilidades
 
 Não abra issue pública. Envie o relato para `thekingkodersdevs@gmail.com` conforme [`SECURITY.md`](../SECURITY.md), incluindo versão, passos de reprodução e impacto — sem anexar credenciais reais.

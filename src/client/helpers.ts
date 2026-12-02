@@ -2,6 +2,7 @@ import type { IGClient } from './IGClient.js'
 import type {
     IGMediaUploadResult,
     IGMusicCardOptions,
+    IGReelsAudioCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
     IGMessagePublishResult,
@@ -10,6 +11,11 @@ import type {
     IGStickerUploadResult
 } from '../domain/types/message.js'
 import type { InstantHistory, InstantPublishResult } from '../domain/types/instants.js'
+import type {
+    IGSelectableThreadTheme,
+    IGThreadTheme,
+    IGThreadThemeChangeResult
+} from '../domain/types/thread-theme.js'
 import type { CutoutStickerOptions } from '../infrastructure/media/cutout-sticker-client.js'
 import type { InstantSendOptions } from '../application/coordinators/instants-coordinator.js'
 import type {
@@ -19,6 +25,13 @@ import type {
     TypingEffectOptions,
     TypingEffectResult
 } from '../application/use-cases/index.js'
+import type {
+    IGAuthResult,
+    IGLoginLink,
+    IGLoginLinkCompletion,
+    IGLoginLinkCreateOptions,
+    IGLoginLinkSessionInput
+} from '../domain/types/auth.js'
 
 /** Standalone alias for `client.send(to, content, options)`. */
 export const send = (
@@ -124,7 +137,15 @@ export const sendCutoutSticker = (
     options: IGSendMessageOptions = {}
 ): Promise<IGMessagePublishResult> => client.sendCutoutSticker(to, stickerPk, options)
 
-/** Standalone alias for `client.sendMusicCard(...)`. */
+/** Standalone alias for `client.sendReelsAudioCard(...)`. */
+export const sendReelsAudioCard = (
+    client: IGClient,
+    to: IGRecipient,
+    source: string | number | Record<string, unknown>,
+    options: IGSendMessageOptions & IGReelsAudioCardOptions = {}
+): Promise<IGMessagePublishResult> => client.sendReelsAudioCard(to, source, options)
+
+/** Alias compatível para `client.sendMusicCard(...)` (card de áudio do Reels). */
 export const sendMusicCard = (
     client: IGClient,
     to: IGRecipient,
@@ -171,6 +192,85 @@ export const sendSeen = (
 export const markUnread = (client: IGClient, threadId: string | number): Promise<boolean> =>
     client.markUnread(threadId)
 
+/** Standalone alias for `client.hideThread(...)`. */
+export const hideThread = (
+    client: IGClient,
+    threadId: string | number,
+    moveToSpam = false
+): Promise<boolean> => client.hideThread(threadId, moveToSpam)
+
+/** Standalone alias for `client.updateThreadTitle(...)`. */
+export const updateThreadTitle = (
+    client: IGClient,
+    threadId: string | number,
+    title: string
+): Promise<boolean> => client.updateThreadTitle(threadId, title)
+
+/** Standalone alias for `client.muteThread(...)`. */
+export const muteThread = (
+    client: IGClient,
+    threadId: string | number,
+    revert = false
+): Promise<boolean> => client.muteThread(threadId, revert)
+
+/** Standalone alias for `client.unmuteThread(...)`. */
+export const unmuteThread = (client: IGClient, threadId: string | number): Promise<boolean> =>
+    client.unmuteThread(threadId)
+
+/** Standalone alias for `client.addThreadUsers(...)`. */
+export const addThreadUsers = (
+    client: IGClient,
+    threadId: string | number,
+    userIds: ReadonlyArray<string | number>
+): Promise<boolean> => client.addThreadUsers(threadId, userIds)
+
+/** Standalone alias for `client.createThreadGroup(...)`. */
+export const createThreadGroup = (
+    client: IGClient,
+    userIds: ReadonlyArray<string | number>,
+    title = ''
+): Promise<string> => client.createThreadGroup(userIds, title)
+
+/** Standalone alias for `client.approveThreadRequest(...)`. */
+export const approveThreadRequest = (
+    client: IGClient,
+    threadId: string | number
+): Promise<boolean> => client.approveThreadRequest(threadId)
+
+/** Standalone alias for `client.threadTheme(...)`. */
+export const threadTheme = (
+    client: IGClient,
+    threadId: string | number
+): Promise<IGThreadTheme | null> => client.threadTheme(threadId)
+
+/** Standalone alias for `client.getThreadTheme(...)`. */
+export const getThreadTheme = (
+    client: IGClient,
+    threadId: string | number
+): Promise<IGThreadTheme | null> => client.getThreadTheme(threadId)
+
+/** Standalone alias for `client.selectableThreadThemes(...)`. */
+export const selectableThreadThemes = (client: IGClient): Promise<IGSelectableThreadTheme[]> =>
+    client.selectableThreadThemes()
+
+/** Standalone alias for `client.listThreadThemes(...)`. */
+export const listThreadThemes = (client: IGClient): Promise<IGSelectableThreadTheme[]> =>
+    client.listThreadThemes()
+
+/** Standalone alias for `client.setThreadTheme(...)`. */
+export const setThreadTheme = (
+    client: IGClient,
+    threadId: string | number,
+    themeId: string | number
+): Promise<IGThreadThemeChangeResult> => client.setThreadTheme(threadId, themeId)
+
+/** Standalone alias for `client.changeThreadTheme(...)`. */
+export const changeThreadTheme = (
+    client: IGClient,
+    threadId: string | number,
+    themeId: string | number
+): Promise<IGThreadThemeChangeResult> => client.changeThreadTheme(threadId, themeId)
+
 /** Standalone alias for `client.expose()`. */
 export const expose = (client: IGClient): Promise<Record<string, unknown>> => client.expose()
 
@@ -213,3 +313,28 @@ export const sendInstant = (
 /** Standalone alias for `client.instants.delete(...)`. */
 export const deleteInstant = (client: IGClient, mediaId: string | number): Promise<boolean> =>
     client.instants.delete(mediaId)
+
+/** Cria um link de login assistido; a conclusão depende do integrador capturar sessão/cookies. */
+export const createLoginLink = (
+    client: IGClient,
+    options: IGLoginLinkCreateOptions = {}
+): IGLoginLink => client.createLoginLink(options)
+
+/** Consulta status de um link de login assistido. */
+export const getLoginLink = (client: IGClient, id: string): IGLoginLink | null =>
+    client.getLoginLink(id)
+
+/** Cancela um link de login assistido pendente. */
+export const cancelLoginLink = (client: IGClient, id: string): IGLoginLink =>
+    client.cancelLoginLink(id)
+
+/** Conclui um link de login assistido com sessionId/cookies/settings. */
+export const completeLoginLink = (
+    client: IGClient,
+    id: string,
+    input: IGLoginLinkSessionInput
+): Promise<IGLoginLinkCompletion> => client.completeLoginLink(id, input)
+
+/** Alias standalone para login por sessionId. */
+export const loginBySessionId = (client: IGClient, sessionId: string): Promise<IGAuthResult> =>
+    client.loginBySessionId(sessionId)

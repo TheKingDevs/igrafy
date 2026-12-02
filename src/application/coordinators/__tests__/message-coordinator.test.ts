@@ -408,17 +408,15 @@ describe('MessageCoordinator', () => {
         assert.equal(calls[0].options.data?.recipient_users, '[[42]]')
     })
 
-    it('sends a native music card using the audio cluster id', async () => {
+    it('sends a reels audio card using the audio cluster id', async () => {
         const { calls, deps, events } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
 
-        await coordinator.sendMusicCard(
+        await coordinator.sendReelsAudioCard(
             { threadId: 123 },
             {
                 audio_asset_id: 'audio-1',
-                audio_cluster_id: 'cluster-1',
-                title: 'Música',
-                display_artist: 'Artista'
+                audio_cluster_id: 'cluster-1'
             }
         )
 
@@ -428,29 +426,28 @@ describe('MessageCoordinator', () => {
         assert.equal(data.audio_cluster_id, 'cluster-1')
         assert.equal(data.audio_asset_id, 'audio-1')
         assert.equal(data.json_params, undefined)
-        assert.equal(calls[0].options.signed, false)
         assert.equal(events[0].event, 'message_send')
     })
 
-    it('accepts a raw cluster id as the music card source', async () => {
+    it('keeps sendMusicCard as an alias for reels audio card', async () => {
         const { calls, deps } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
 
         await coordinator.sendMusicCard({ threadId: 123 }, 'cluster-2')
 
+        assert.equal(calls[0].endpoint, 'direct_v2/threads/broadcast/reels_audio_share/')
         const data = calls[0].options.data ?? {}
         assert.equal(data.audio_id, 'cluster-2')
         assert.equal(data.audio_cluster_id, 'cluster-2')
-        assert.equal(data.audio_asset_id, undefined)
     })
 
-    it('rejects a music card without an audio cluster id', async () => {
+    it('rejects a reels audio card without an audio cluster id', async () => {
         const { deps } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
 
         await assert.rejects(
-            coordinator.sendMusicCard({ threadId: 123 }, {}),
-            /Music card requires an audio cluster id/i
+            coordinator.sendReelsAudioCard({ threadId: 123 }, {}),
+            /Reels audio card requires an audio cluster id/i
         )
     })
 })

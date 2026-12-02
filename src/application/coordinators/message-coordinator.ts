@@ -7,7 +7,7 @@ import type { SessionData } from '../../domain/types/session.js'
 import type {
     IGSendMessageContent,
     IGSendMessageOptions,
-    IGSendMusicCardMessage,
+    IGSendReelsAudioCardMessage,
     IGMediaInput,
     IGMediaUploadResult,
     IGMessagePublishResult,
@@ -17,7 +17,8 @@ import type {
     IGRecordingEffect,
     IGStickerUploadResult,
     IGMediaViewMode,
-    IGMusicCardOptions
+    IGMusicCardOptions,
+    IGReelsAudioCardOptions
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
 import { retryOperation } from '../../core/retry.js'
@@ -449,16 +450,17 @@ export class MessageCoordinator {
     }
 
     /**
-     * Envia um card de áudio nativo do Direct pelo broadcast `reels_audio_share`.
+     * Envia o card de áudio do Reels pelo broadcast `reels_audio_share`.
+     * Este é o card nativo que aparece como compartilhamento de áudio do Reels.
      * @param { IGRecipient } to - Destinatário: thread, usuário ou lista de usuários.
      * @param { string | number | Record<string, unknown> } source - Id do cluster de áudio ou faixa retornada por `client.notes.directMusicTracks()`.
-     * @param { IGSendMessageOptions & IGMusicCardOptions } [options] - Opções de envio e sobrescrita de ids.
+     * @param { IGSendMessageOptions & IGReelsAudioCardOptions } [options] - Opções de envio e sobrescrita de ids.
      * @returns { Promise<IGMessagePublishResult> } Resultado com status e identificadores.
      */
-    public async sendMusicCard(
+    public async sendReelsAudioCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
-        options: IGSendMessageOptions & IGMusicCardOptions = {}
+        options: IGSendMessageOptions & IGReelsAudioCardOptions = {}
     ): Promise<IGMessagePublishResult> {
         const track = typeof source === 'object' ? asRecord(source) : null
         const rawClusterId =
@@ -474,11 +476,11 @@ export class MessageCoordinator {
             (typeof rawClusterId === 'string' && rawClusterId.length === 0)
         ) {
             throw new TypeError(
-                'Music card requires an audio cluster id (use `audio_cluster_id` from a track)'
+                'Reels audio card requires an audio cluster id (use `audio_cluster_id` from a track)'
             )
         }
-        const content: IGSendMusicCardMessage = {
-            type: 'music_card',
+        const content: IGSendReelsAudioCardMessage = {
+            type: 'reels_audio_card',
             audioId: rawClusterId,
             audioAssetId:
                 typeof rawAssetId === 'string' || typeof rawAssetId === 'number'
@@ -486,6 +488,18 @@ export class MessageCoordinator {
                     : undefined
         }
         return this.send(to, content, options)
+    }
+
+    /**
+     * Alias compatível: envia o card de áudio do Reels (`reels_audio_share`).
+     * Para o sticker de música do Direct (Stickers → Música), use `sendMusicSticker()`.
+     */
+    public sendMusicCard(
+        to: IGRecipient,
+        source: string | number | Record<string, unknown>,
+        options: IGSendMessageOptions & IGMusicCardOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.sendReelsAudioCard(to, source, options)
     }
 
     /**
@@ -661,7 +675,7 @@ export class MessageCoordinator {
             }
         }
 
-        if (resolved.type === 'music_card') {
+        if (resolved.type === 'reels_audio_card') {
             const recipient = await this.resolveRecipient(to, false)
             return {
                 endpoint: 'direct_v2/threads/broadcast/reels_audio_share/',
@@ -678,6 +692,7 @@ export class MessageCoordinator {
                 threadId: recipient.threadId
             }
         }
+
 
         const requireThread = resolved.type !== 'text' && resolved.type !== 'reply'
         const recipient = await this.resolveRecipient(to, requireThread)
@@ -1110,6 +1125,13 @@ export class MessageCoordinator {
         return null
     }
 }
+
+const firstStringValue = (value: unknown): string | undefined => {
+    if (typeof value === 'string' && value.length > 0) return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return undefined
+}
+
 
 const pickMediaOptions = (
     options: IGSendMessageOptions
