@@ -60,6 +60,21 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 | `onAny(listener)`                                                                   | Escuta todos os eventos emitidos; útil para debug/interceptação                      |
 | `setHttpCapture(enabled, options?)`                                                 | Captura `raw_request`/`raw_response`; `raw: true` expõe corpos sem filtro (sensível) |
 
+## Mensagens (`IGMessage`)
+
+`IGMessage` normaliza itens do Direct. Além de `id`, `threadId`, `userId`, `timestamp`, `itemType`, `text`, `clientContext`, `reply`, `reactions` e `raw`, expõe campos ricos quando confirmados pelo payload:
+
+- `animatedMedia`: sticker/GIF animado (`item_type: animated_media`) com `id`, `isSticker`, `isRandom`, `stickerId` e `images`.
+- `voiceMedia`: metadados de áudio de voz (`item_type: voice_media`) com `durationMs`, `waveformData`, `waveformSamplingFrequencyHz`, `audioSrc`, `mediaId`, `mediaType`, `productType`, `viewMode` e `effect`.
+- `voiceMedia.effect`: efeito nativo do app quando presente (`applied`, `name`, `type`, `isCustom`), ex.: Autotune/Whisper capturados ao vivo.
+- `xmaClips`: itens `xma_clip` normalizados com `layoutType`, `igProductType`, `targetUrl`, `titleText`, `headerTitleText`, `previewUrl`, `playableUrl`.
+- `genericXmas`: itens `generic_xma` normalizados com `layoutType`, `titleText`, `subtitleText`, `targetUrl`, `headerTitleText`, `previewUrl`, `playableUrl`, `cta1Title`, `cta1Type`.
+- `auxiliaryText`: texto auxiliar do item (ex.: resposta a nota).
+- `visualMedia`: payload visual de `visual_media`/`raven_media` com `mediaType`, `viewMode`, `seenCount`, `replayExpiringAtUs`, `urlExpireAtSecs`, `playbackDurationSecs`.
+- `isNoteReply` e `noteReplyPk`: detectam respostas a notas recebidas por `generic_xma`/`instagram://direct-notes?note_pk=...`.
+
+`hasMedia` considera também `animated_media`, `voice_media`, `xma_clip`, `generic_xma` e `raven_media`.
+
 ## Erros
 
 `InstagramError` é a base. Especializações comuns: `ClientThrottledError`, `ClientLoginRequired`, `ChallengeRequired`, `TwoFactorRequired`, `ReloginAttemptExceeded`, `UnsupportedError`, `ValidationError`. Helpers: `errorFromResponse`, `toError`, `isRetryableSendError`.

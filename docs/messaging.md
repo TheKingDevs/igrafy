@@ -96,10 +96,21 @@ ergonômico de `recordingEffect`; ambos aceitam um nome ou um adaptador injetado
 Os nomes exibidos no gravador do Direct (`chipmunk`, `demon`, `alien`, `robot`, `underwater`,
 `stadium`, `wobble`, `fishbowl`, `goal`, `pirate`, `autotune`, `whisper`, `grandpa`, `grandma` e
 `princess`) são aceitos como **aproximações locais**. `deep` e `echo` permanecem disponíveis por
-compatibilidade. A Meta não documenta um campo de efeito na Graph API nem na API privada, e a busca
-em código, histórico e documentação não encontrou um identificador confirmado; portanto a igrafy
-**não afirma aplicar o efeito nativo**. O destinatário não verá o rótulo nem o botão de reutilização
-do efeito do aplicativo.
+compatibilidade. Para envio, a igrafy **não afirma aplicar o efeito nativo do app** sem contrato
+confirmado; use `nativeVoiceEffect` com um mapper quando o campo privado real for conhecido por
+captura autorizada.
+
+Na leitura de mensagens recebidas, a igrafy expõe metadados nativos de efeito de voz quando o item
+`voice_media` traz `ai_voice_effect_applied`, `ai_voice_effect_name`, `ai_voice_effect_type` e
+`is_custom_voice_effect` em `message.voiceMedia.effect`.
+
+## Notas e respostas a notas
+
+A igrafy expõe leitura de notas (`client.content.notesList/create/delete`) e normaliza respostas a
+notas recebidas como `generic_xma` com `auxiliaryText`, `isNoteReply` e `noteReplyPk` quando o
+payload traz `instagram://direct-notes?note_pk=...`. O envio programático de resposta a nota não é
+exposto como API pública sem contrato privado confirmado por captura real; o endpoint público do
+Meta para "private reply" cobre respostas a comentários, não respostas a notas do Direct.
 
 ```ts
 import { createFfmpegRecordingEffect, IGClient } from 'igrafy'
