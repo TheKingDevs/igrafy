@@ -362,6 +362,64 @@ export class ThreadCoordinator {
         return true
     }
 
+    public async removeUsers(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        const ids = idList([...userIds])
+        if (!ids.length) throw new InstagramError('user_ids cannot be empty')
+        await this.deps.api.request(
+            `direct_v2/threads/${threadId}/remove_users/`,
+            {
+                _uuid: this.deps.session.uuids.uuid,
+                user_ids: JSON.stringify(ids)
+            },
+            { signed: false }
+        )
+        return true
+    }
+
+    public async addAdmins(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        const ids = idList([...userIds])
+        if (!ids.length) throw new InstagramError('user_ids cannot be empty')
+        await this.deps.api.request(
+            `direct_v2/threads/${threadId}/add_admins/`,
+            {
+                _uuid: this.deps.session.uuids.uuid,
+                user_ids: JSON.stringify(ids)
+            },
+            { signed: false }
+        )
+        return true
+    }
+
+    public async removeAdmins(
+        threadId: string | number,
+        userIds: ReadonlyArray<string | number>
+    ): Promise<boolean> {
+        const ids = idList([...userIds])
+        if (!ids.length) throw new InstagramError('user_ids cannot be empty')
+        await this.deps.api.request(
+            `direct_v2/threads/${threadId}/remove_admins/`,
+            {
+                _uuid: this.deps.session.uuids.uuid,
+                user_ids: JSON.stringify(ids)
+            },
+            { signed: false }
+        )
+        return true
+    }
+
+    public async leaveThread(threadId: string | number): Promise<boolean> {
+        await this.deps.api.request(`direct_v2/threads/${threadId}/leave/`, {
+            _uuid: this.deps.session.uuids.uuid
+        })
+        return true
+    }
+
     public async createGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
         const ids = idList([...userIds])
         if (ids.length < 2)

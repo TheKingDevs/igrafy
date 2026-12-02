@@ -224,6 +224,31 @@ export const addThreadUsers = (
     userIds: ReadonlyArray<string | number>
 ): Promise<boolean> => client.addThreadUsers(threadId, userIds)
 
+/** Standalone alias for `client.removeThreadUsers(...)`. */
+export const removeThreadUsers = (
+    client: IGClient,
+    threadId: string | number,
+    userIds: ReadonlyArray<string | number>
+): Promise<boolean> => client.removeThreadUsers(threadId, userIds)
+
+/** Standalone alias for `client.addThreadAdmins(...)`. */
+export const addThreadAdmins = (
+    client: IGClient,
+    threadId: string | number,
+    userIds: ReadonlyArray<string | number>
+): Promise<boolean> => client.addThreadAdmins(threadId, userIds)
+
+/** Standalone alias for `client.removeThreadAdmins(...)`. */
+export const removeThreadAdmins = (
+    client: IGClient,
+    threadId: string | number,
+    userIds: ReadonlyArray<string | number>
+): Promise<boolean> => client.removeThreadAdmins(threadId, userIds)
+
+/** Standalone alias for `client.leaveThread(...)`. */
+export const leaveThread = (client: IGClient, threadId: string | number): Promise<boolean> =>
+    client.leaveThread(threadId)
+
 /** Standalone alias for `client.createThreadGroup(...)`. */
 export const createThreadGroup = (
     client: IGClient,
