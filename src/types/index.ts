@@ -7,3 +7,14 @@ export type * from '../domain/types/instants.js'
 export type * from '../domain/types/message.js'
 export type * from '../domain/types/session.js'
 export type * from '../domain/types/thread-theme.js'
+export type {
+    IGAnimatedMedia,
+    IGAnimatedMediaImage,
+    IGGenericXma,
+    IGMessageReaction,
+    IGMessageReactions,
+    IGVisualMedia,
+    IGVoiceMedia,
+    IGVoiceMediaEffect,
+    IGXmaClip
+} from '../domain/entities/message.js'
