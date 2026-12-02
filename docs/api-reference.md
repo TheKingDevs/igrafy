@@ -83,9 +83,42 @@ O `IGClient` expõe ações administrativas de Direct:
 - `addThreadAdmins(threadId, userIds)` / `removeThreadAdmins(threadId, userIds)`
 - `leaveThread(threadId)`
 - `muteThreadMentions(threadId, revert?)` / `unmuteThreadMentions(threadId)`
-- `pinThread(threadId, revert?)` / `unpinThread(threadId)`
 
 Esses métodos usam endpoints privados do Direct e devem ser validados em ambiente controlado.
+
+## Pin/unpin de mensagem (Unipile)
+
+O Instagram não expõe fixação de mensagem no Direct privado. Para essa ação, o cliente oferece
+um adaptador opcional para o endpoint de mensagens do Unipile:
+
+```ts
+const client = new IGClient({
+    sessionPath: './sessao.json',
+    unipile: {
+        apiKey: process.env.UNIPILE_API_KEY!,
+        accountId: 'acc_123456789', // opcional quando a baseUrl já inclui a conta
+        baseUrl: 'https://api.unipile.com/v2'
+    }
+})
+
+await client.pinMessage(chatId, messageId) // pin_status: true
+await client.unpinMessage(chatId, messageId) // pin_status: false
+```
+
+O adaptador envia `POST /chats/{chat_id}/messages/{message_id}/pin` com
+`{ pin_status: true | false }`. `chatId` e `messageId` são identificadores do Unipile, não do
+Direct privado. Também é possível usar `client.unipile.pinMessage(...)` e
+`client.unipile.request(...)` para chamadas de baixo nível.
+
+Para trocar a foto de um grupo, use `setChatPicture`:
+
+```ts
+await client.setChatPicture(chatId, './foto-do-grupo.jpg')
+```
+
+O adaptador envia `PATCH /chats/{chat_id}` com o objeto `picture` do Unipile
+(`content` em base64, `content_type` e `filename`). Também aceita URL, bytes, stream ou
+`MediaInput`. A conta do Unipile precisa ter permissão de administrador no grupo.
 
 ## Erros
 
@@ -96,6 +129,8 @@ Esses métodos usam endpoints privados do Direct e devem ser validados em ambien
 - `PrivateApi.request(endpoint, data?, options?)`, `headers(url)`.
 - `PublicApi.request/head/topSearch/graphqlRequest/docIdGraphqlRequest`.
 - `GraphQlApi.privateRequest/wwwRequest/queryRequest`.
+- `UnipileApi.pinMessage/unpinMessage/setChatPicture/updateChat/request` — integração opcional
+  para ações de chat que o Direct privado não expõe.
 - `createNodeHttpTransport(options)` — HTTP/HTTPS/HTTP2 por ALPN, proxy, redirects e compressão via builtins.
 - `createFetchHttpTransport(fetchImpl?)` — adaptador sobre `fetch`.
 - `impersonationUnsupported(...)`, `nodeTlsOptions`, `normalizeCurlOptions`, `decompressResponseBody`.

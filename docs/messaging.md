@@ -127,13 +127,46 @@ await client.removeThreadAdmins(threadId, [userId])
 await client.leaveThread(threadId)
 await client.muteThreadMentions(threadId) // revert: true para reativar
 await client.unmuteThreadMentions(threadId)
-await client.pinThread(threadId) // revert: true para desafixar
-await client.unpinThread(threadId)
 ```
 
 Essas ações usam endpoints privados do Direct (`add_user`, `remove_users`, `add_admins`,
-`remove_admins`, `leave`, `mute_mentions`/`unmute_mentions`, `pin`/`unpin`). Como dependem do
-comportamento privado do Instagram, valide em ambiente controlado antes de uso em produção.
+`remove_admins`, `leave`, `mute_mentions`/`unmute_mentions`). Como dependem do comportamento
+privado do Instagram, valide em ambiente controlado antes de uso em produção.
+
+## Fixar e desafixar mensagem
+
+A fixação de mensagem não está disponível no Direct privado. O cliente oferece um adaptador
+opcional para o Unipile:
+
+```ts
+const client = new IGClient({
+    sessionPath: './sessao.json',
+    unipile: {
+        apiKey: process.env.UNIPILE_API_KEY!,
+        accountId: 'acc_123456789', // opcional quando a baseUrl já inclui a conta
+        baseUrl: 'https://api.unipile.com/v2'
+    }
+})
+
+await client.pinMessage(chatId, messageId) // pin_status: true
+await client.unpinMessage(chatId, messageId) // pin_status: false
+```
+
+O contrato enviado é `POST /chats/{chat_id}/messages/{message_id}/pin` com o corpo
+`{ "pin_status": true }` para fixar e `{ "pin_status": false }` para desafixar. Os IDs são do
+Unipile (`chat_id`/`message_id`), não do Direct privado do Instagram.
+
+## Trocar a foto do grupo
+
+Use `setChatPicture` com um caminho local, URL, bytes, stream ou `MediaInput`:
+
+```ts
+await client.setChatPicture(chatId, './foto-do-grupo.jpg')
+```
+
+O adaptador envia `PATCH /chats/{chat_id}` com o objeto `picture` do Unipile
+(`content` em base64, `content_type` e `filename`) e retorna `true` quando a resposta é 2xx.
+A conta do Unipile precisa ser administradora do grupo.
 
 ```ts
 import { createFfmpegRecordingEffect, IGClient } from 'igrafy'

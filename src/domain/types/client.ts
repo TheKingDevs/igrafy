@@ -26,6 +26,17 @@ export interface IGRealtimeOptions {
     readonly reconnectMaxDelayMs?: number
 }
 
+export interface IGUnipileOptions {
+    /** Unipile API key sent as the `X-API-KEY` header. */
+    readonly apiKey: string
+    /** Unipile account id appended to the base URL when present. */
+    readonly accountId?: string
+    /** Unipile API base URL. Defaults to `https://api.unipile.com/v2`. */
+    readonly baseUrl?: string
+    /** Extra headers merged into every Unipile request. */
+    readonly headers?: Readonly<Record<string, string>>
+}
+
 export interface IGClientOptions {
     /** Path to the JSON session file or SQLite database. Defaults to no persistence. */
     readonly sessionPath?: string
@@ -49,4 +60,6 @@ export interface IGClientOptions {
     readonly realtime?: IGRealtimeOptions
     /** Opt-in bounded retry for HTTP 429 on credential-sending login requests. */
     readonly loginThrottleRetry?: ThrottleRetryOptions
+    /** Optional Unipile credentials for chat actions that Instagram does not expose. */
+    readonly unipile?: IGUnipileOptions
 }

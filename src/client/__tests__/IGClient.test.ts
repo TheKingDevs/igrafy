@@ -60,6 +60,54 @@ describe('IGClient', () => {
         )
     })
 
+    it('delegates message pin and unpin to the Unipile adapter', async () => {
+        const urls: string[] = []
+        const bodies: string[] = []
+        const fetchImpl: typeof fetch = async (input, init) => {
+            urls.push(String(input))
+            bodies.push(String(init?.body ?? ''))
+            return new Response(JSON.stringify({ object: 'Message' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const client = new IGClient(
+            {
+                sessionStore: new MemorySessionStore(),
+                fetchImpl,
+                realtime: { autoConnect: false },
+                unipile: { apiKey: 'secret-key', accountId: 'acc_123' }
+            },
+            createNoopLogger()
+        )
+
+        assert.equal(client.unipile.configured, true)
+        assert.equal(client.lowlevel.unipile, client.unipile)
+        assert.equal(await client.pinMessage('chat-1', 'msg-1'), true)
+        assert.equal(await client.unpinMessage('chat-1', 'msg-1'), true)
+        assert.equal(
+            await client.setChatPicture('chat-1', {
+                data: Buffer.from('image-bytes'),
+                mimeType: 'image/jpeg',
+                filename: 'foto.jpg'
+            }),
+            true
+        )
+        assert.deepEqual(bodies.slice(0, 2), [
+            JSON.stringify({ pin_status: true }),
+            JSON.stringify({ pin_status: false })
+        ])
+        assert.equal(urls[0], 'https://api.unipile.com/v2/acc_123/chats/chat-1/messages/msg-1/pin')
+        assert.equal(urls[2], 'https://api.unipile.com/v2/acc_123/chats/chat-1')
+        assert.deepEqual(JSON.parse(bodies[2]), {
+            picture: {
+                content: Buffer.from('image-bytes').toString('base64'),
+                content_type: 'image/jpeg',
+                filename: 'foto.jpg'
+            }
+        })
+    })
+
     it('exports and imports settings and applies runtime setters', async () => {
         const client = new IGClient(
             {
