@@ -252,21 +252,7 @@ trate e descarte o log com cuidado.
 
 Existem dois cards nativos de música no Direct, com contratos diferentes:
 
-### 1) Sticker de música (Stickers → Música)
-
-É o card que o usuário escolhe em **Stickers → Música**. O envio usa
-`direct_v2/threads/broadcast/generic_share/` com `share_type: "music"` e `json_params` contendo
-`generic_xma` com `sticker_type: "music_sticker"`. O item recebido fica como
-`item_type: "placeholder"` com XMA de música.
-
-```ts
-const faixas = await client.notes.directMusicTracks()
-const sticker = await client.sendMusicSticker({ threadId: process.env.IG_THREAD_ID! }, faixas[0])
-
-console.log(sticker.status, sticker.id)
-```
-
-### 2) Card de áudio do Reels
+### 1) Card de áudio do Reels
 
 É o card nativo de compartilhamento de áudio do Reels. O envio usa
 `direct_v2/threads/broadcast/reels_audio_share/` e o item recebido fica como

@@ -2,7 +2,6 @@ import type { IGClient } from './IGClient.js'
 import type {
     IGMediaUploadResult,
     IGMusicCardOptions,
-    IGMusicStickerOptions,
     IGReelsAudioCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
@@ -145,14 +144,6 @@ export const sendReelsAudioCard = (
     source: string | number | Record<string, unknown>,
     options: IGSendMessageOptions & IGReelsAudioCardOptions = {}
 ): Promise<IGMessagePublishResult> => client.sendReelsAudioCard(to, source, options)
-
-/** Standalone alias for `client.sendMusicSticker(...)`. */
-export const sendMusicSticker = (
-    client: IGClient,
-    to: IGRecipient,
-    source: string | number | Record<string, unknown>,
-    options: IGSendMessageOptions & IGMusicStickerOptions = {}
-): Promise<IGMessagePublishResult> => client.sendMusicSticker(to, source, options)
 
 /** Alias compatível para `client.sendMusicCard(...)` (card de áudio do Reels). */
 export const sendMusicCard = (

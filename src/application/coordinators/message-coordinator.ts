@@ -7,7 +7,6 @@ import type { SessionData } from '../../domain/types/session.js'
 import type {
     IGSendMessageContent,
     IGSendMessageOptions,
-    IGSendMusicStickerMessage,
     IGSendReelsAudioCardMessage,
     IGMediaInput,
     IGMediaUploadResult,
@@ -19,7 +18,6 @@ import type {
     IGStickerUploadResult,
     IGMediaViewMode,
     IGMusicCardOptions,
-    IGMusicStickerOptions,
     IGReelsAudioCardOptions
 } from '../../domain/types/message.js'
 import { IGMessage } from '../../domain/entities/message.js'
@@ -493,69 +491,6 @@ export class MessageCoordinator {
     }
 
     /**
-     * Envia o sticker/card de música do Direct (Stickers → Música) como `generic_xma`.
-     * O item enviado tem `item_type: placeholder` e `sticker_type: music_sticker`.
-     * @param { IGRecipient } to - Destinatário: thread, usuário ou lista de usuários.
-     * @param { string | number | Record<string, unknown> } source - Id do cluster de áudio ou faixa retornada por `client.notes.directMusicTracks()`.
-     * @param { IGSendMessageOptions & IGMusicStickerOptions } [options] - Opções de envio e campos do XMA.
-     * @returns { Promise<IGMessagePublishResult> } Resultado com status e identificadores.
-     */
-    public async sendMusicSticker(
-        to: IGRecipient,
-        source: string | number | Record<string, unknown>,
-        options: IGSendMessageOptions & IGMusicStickerOptions = {}
-    ): Promise<IGMessagePublishResult> {
-        const track = typeof source === 'object' ? asRecord(source) : null
-        const rawClusterId =
-            options.audioClusterId ??
-            options.audioId ??
-            track?.audio_cluster_id ??
-            track?.cluster_id ??
-            (typeof source === 'string' || typeof source === 'number' ? source : undefined)
-        if (
-            (typeof rawClusterId !== 'string' && typeof rawClusterId !== 'number') ||
-            (typeof rawClusterId === 'string' && rawClusterId.length === 0)
-        ) {
-            throw new TypeError(
-                'Music sticker requires an audio cluster id (use `audio_cluster_id` from a track)'
-            )
-        }
-        const rawAssetId =
-            options.audioAssetId ?? track?.audio_asset_id ?? track?.audio_id ?? track?.id
-        const rawContentId = options.contentId ?? track?.content_id
-        const rawAttachmentId = options.attachmentId
-        const content: IGSendMusicStickerMessage = {
-            type: 'music_sticker',
-            audioId: rawClusterId,
-            audioAssetId:
-                typeof rawAssetId === 'string' || typeof rawAssetId === 'number'
-                    ? rawAssetId
-                    : undefined,
-            contentId:
-                typeof rawContentId === 'string' || typeof rawContentId === 'number'
-                    ? rawContentId
-                    : undefined,
-            attachmentId:
-                typeof rawAttachmentId === 'string' || typeof rawAttachmentId === 'number'
-                    ? rawAttachmentId
-                    : undefined,
-            title: options.title ?? firstStringValue(track?.title ?? track?.track_name),
-            artist: options.artist ?? firstStringValue(track?.display_artist ?? track?.artist_name),
-            previewUrl:
-                options.previewUrl ??
-                firstStringValue(track?.cover_artwork_uri ?? track?.preview_url),
-            previewWidth: options.previewWidth,
-            previewHeight: options.previewHeight,
-            previewMimeType: options.previewMimeType,
-            targetUrl: options.targetUrl,
-            startTimeMs: options.startTimeMs,
-            durationMs: options.durationMs,
-            xma: options.xma
-        }
-        return this.send(to, content, options)
-    }
-
-    /**
      * Alias compatível: envia o card de áudio do Reels (`reels_audio_share`).
      * Para o sticker de música do Direct (Stickers → Música), use `sendMusicSticker()`.
      */
@@ -758,20 +693,6 @@ export class MessageCoordinator {
             }
         }
 
-        if (resolved.type === 'music_sticker') {
-            const recipient = await this.resolveRecipient(to, false)
-            return {
-                endpoint: 'direct_v2/threads/broadcast/generic_share/',
-                data: {
-                    ...this.baseData(recipient.data, sendAttribute, navChain, clientContext),
-                    share_type: 'music',
-                    json_params: compactJson(musicStickerPayload(resolved))
-                },
-                signed: false,
-                clientContext,
-                threadId: recipient.threadId
-            }
-        }
 
         const requireThread = resolved.type !== 'text' && resolved.type !== 'reply'
         const recipient = await this.resolveRecipient(to, requireThread)
@@ -1211,117 +1132,6 @@ const firstStringValue = (value: unknown): string | undefined => {
     return undefined
 }
 
-/**
- * Monta o payload `generic_xma` observado para o sticker/card de música do Direct.
- * O envio desse card usa `direct_v2/threads/broadcast/generic_share/` com `json_params`.
- */
-const musicStickerPayload = (content: IGSendMusicStickerMessage): Record<string, unknown> => {
-    const audioId = String(content.audioId)
-    const contentId = firstStringValue(content.contentId ?? content.audioClusterId ?? audioId)
-    const numericContentId =
-        typeof contentId === 'string' && /^\d+$/.test(contentId) ? Number(contentId) : contentId
-    const targetUrl =
-        content.targetUrl ??
-        `https://www.instagram.com/_n/reels_audio_page?audio_id=${encodeURIComponent(audioId)}`
-    const previewMimeType = content.previewMimeType ?? (content.previewUrl ? 'image/jpeg' : null)
-    const xma: Record<string, unknown> = {
-        xma_template_type: null,
-        xma_layout_type: 0,
-        preview_url: content.previewUrl ?? null,
-        preview_url_mime_type: previewMimeType,
-        preview_width: content.previewWidth ?? null,
-        preview_height: content.previewHeight ?? null,
-        title_text: content.title ?? null,
-        max_title_num_of_lines: 2,
-        max_subtitle_num_of_lines: 1,
-        subtitle_text: content.artist ?? null,
-        subtitle_decoration_type: 0,
-        default_cta_type: null,
-        default_cta_title: null,
-        header_icon_url: '',
-        header_icon_mime_type: null,
-        header_icon_width: 50,
-        header_icon_height: 50,
-        header_title_text: null,
-        header_subtitle_text: null,
-        header_cta_type: null,
-        header_cta_title: null,
-        header_icon_layout_type: null,
-        header_icons_count: null,
-        caption_body_text: null,
-        group_name: null,
-        preview_media_fbid: null,
-        target_url: targetUrl,
-        ig_template_type: null,
-        playable_width: null,
-        playable_height: null,
-        playable_url: null,
-        video_codec: null,
-        video_dash_manifest: null,
-        playable_url_mime_type: null,
-        preview_url_info: null,
-        header_icon_url_info: null,
-        header_icons_url_info: null,
-        playable_url_info: null,
-        favicon_url_info: null,
-        favicon_style: null,
-        favicons_url_info: null,
-        preview_image_decoration_type: null,
-        cta_buttons: null,
-        is_quoted: false,
-        is_borderless: false,
-        is_sharable: true,
-        verified_type: null,
-        sticker_type: 'music_sticker',
-        doodle_space_height: null,
-        accessibility_summary_text: null,
-        accessibility_summary_hint: 'Double tap to open this reels audio page in Instagram.',
-        collapsible_id: null,
-        countdown_timestamp_ms: null,
-        presence_source: null,
-        should_respect_server_preview_size: null,
-        accessory_preview_url_info: null,
-        accessory_playable_url_info: null,
-        playable_audio_url: null,
-        preview_icon_info: null,
-        quoted_attribution_text: null,
-        quoted_caption_body_text: null,
-        quoted_title_text: null,
-        quoted_favicon_url_info: null,
-        quoted_author_verified_type: null,
-        parent_post_title_text: null,
-        parent_post_caption_body_text: null,
-        parent_post_favicon_url_info: null,
-        parent_post_author_verified_type: null,
-        parent_post_preview_url_info: null,
-        facepile_info: null,
-        logging_generic_xma_content_type: 'IG_MUSIC_STICKER',
-        ...(numericContentId !== undefined
-            ? { logging_generic_xma_content_id: numericContentId }
-            : {}),
-        ...(content.attachmentId ? { attachment_id: String(content.attachmentId) } : {}),
-        should_refresh: true,
-        audio_segment_start_time_ms: content.startTimeMs ?? null,
-        audio_segment_duration_ms: content.durationMs ?? null,
-        audio_filter: null,
-        preview_extra_urls_info: null,
-        preview_layout_type: 0,
-        ...asRecord(content.xma)
-    }
-
-    return {
-        item_type: 'placeholder',
-        generic_xma: [xma],
-        placeholder: {
-            is_linked: false,
-            title: 'Content Unavailable',
-            message: 'This content is unavailable.',
-            reason: 1004,
-            detail_reason: null,
-            metadata: null
-        }
-    }
-}
 
 const pickMediaOptions = (
     options: IGSendMessageOptions

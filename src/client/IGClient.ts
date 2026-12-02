@@ -58,7 +58,6 @@ import type { IGClientOptions } from '../domain/types/client.js'
 import type {
     IGMediaUploadResult,
     IGMusicCardOptions,
-    IGMusicStickerOptions,
     IGReelsAudioCardOptions,
     IGSendMessageContent,
     IGSendMessageOptions,
@@ -814,13 +813,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendReelsAudioCard(to, source, options)
     }
 
-    public sendMusicSticker(
-        to: IGRecipient,
-        source: string | number | Record<string, unknown>,
-        options: IGSendMessageOptions & IGMusicStickerOptions = {}
-    ): Promise<IGMessagePublishResult> {
-        return this.message.sendMusicSticker(to, source, options)
-    }
 
     /** Alias compatível: mantém o card de áudio do Reels já validado. */
     public sendMusicCard(

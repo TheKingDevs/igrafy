@@ -217,31 +217,6 @@ export interface IGSendReelsAudioCardMessage {
     readonly audioAssetId?: string | number
 }
 
-/** Opções para o sticker/card de música do Direct (Stickers → Música), enviado como `generic_xma`. */
-export interface IGMusicStickerOptions {
-    readonly audioClusterId?: string | number
-    readonly audioId?: string | number
-    readonly audioAssetId?: string | number
-    readonly contentId?: string | number
-    readonly attachmentId?: string | number
-    readonly title?: string
-    readonly artist?: string
-    readonly previewUrl?: string
-    readonly previewWidth?: number
-    readonly previewHeight?: number
-    readonly previewMimeType?: string
-    readonly targetUrl?: string
-    readonly startTimeMs?: number
-    readonly durationMs?: number
-    /** Sobrescreve qualquer campo do item `generic_xma` gerado. */
-    readonly xma?: Readonly<Record<string, unknown>>
-}
-
-export interface IGSendMusicStickerMessage extends IGMusicStickerOptions {
-    readonly type: 'music_sticker'
-    readonly audioId: string | number
-}
-
 /**
  * Alias de compatibilidade: `sendMusicCard` mantém o envio do card de áudio do Reels
  * (`reels_audio_share`), que já foi validado ao vivo como card nativo.
@@ -262,7 +237,6 @@ export type IGSendMessageContent =
     | IGSendLinkMessage
     | IGSendMusicCardMessage
     | IGSendReelsAudioCardMessage
-    | IGSendMusicStickerMessage
 
 export interface IGMessagePublishResult {
     readonly id: string

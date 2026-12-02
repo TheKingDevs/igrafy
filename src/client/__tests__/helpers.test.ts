@@ -24,7 +24,6 @@ import {
     sendInstant,
     sendImageFromURL,
     sendMusicCard,
-    sendMusicSticker,
     sendReelsAudioCard,
     sendReaction,
     sendReply,
@@ -89,10 +88,6 @@ const fakeClient = (calls: Call[]): IGClient =>
         ),
         sendMusicCard: async (...args: unknown[]) => (
             calls.push(['sendMusicCard', args]),
-            { id: 'msg' }
-        ),
-        sendMusicSticker: async (...args: unknown[]) => (
-            calls.push(['sendMusicSticker', args]),
             { id: 'msg' }
         ),
         sendReelsAudioCard: async (...args: unknown[]) => (
@@ -182,7 +177,6 @@ describe('public message helpers', () => {
         assert.deepEqual(await sendCutoutSticker(client, to, 'sticker-1'), result)
         assert.deepEqual(await sendMusicCard(client, to, 'audio-1'), result)
         assert.deepEqual(await sendReelsAudioCard(client, to, 'cluster-1'), result)
-        assert.deepEqual(await sendMusicSticker(client, to, 'cluster-1'), result)
         assert.deepEqual(await stickerTray(client), { tray: [] })
         assert.equal(await sendReaction(client, 123, 'm-1', '❤', 'created'), true)
         assert.equal(await unsend(client, 123, 'm-1'), true)
@@ -236,7 +230,6 @@ describe('public message helpers', () => {
                 'sendCutoutSticker',
                 'sendMusicCard',
                 'sendReelsAudioCard',
-                'sendMusicSticker',
                 'stickerTray',
                 'sendReaction',
                 'unsend',

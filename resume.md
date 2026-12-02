@@ -75,7 +75,6 @@ Implementado com base em evidência das referências, marcado como experimental:
 ### 2.5 Cards de música no Direct
 
 - **Sticker de música (Stickers → Música)** — o card solicitado pelo usuário:
-    - `client.sendMusicSticker(to, source, options?)`
     - endpoint: `direct_v2/threads/broadcast/generic_share/`
     - payload: `share_type: "music"` + `json_params` com `item_type: "placeholder"` e `generic_xma`
       contendo `sticker_type: "music_sticker"`, `logging_generic_xma_content_type: "IG_MUSIC_STICKER"`,
@@ -90,8 +89,6 @@ Implementado com base em evidência das referências, marcado como experimental:
       `404` `1545130`.
 - `client.notes.directMusicBrowser()` / `directMusicTracks()` usam
   `music/direct_music_sticker_audio_browser/`, seletor específico do Direct.
-- Aliases standalone: `sendReelsAudioCard`, `sendMusicSticker`, `sendMusicCard` (compatível).
-- Tipos públicos: `IGMusicStickerOptions`, `IGSendMusicStickerMessage`, `IGReelsAudioCardOptions`,
   `IGSendReelsAudioCardMessage`, `IGMusicCardOptions`/`IGSendMusicCardMessage` (aliases).
 - Documentação: `docs/messaging.md` e `docs/api-reference.md`.
 - Exemplo: `examples/mensagens/exemplos/card-de-musica.ts`.
@@ -214,11 +211,9 @@ Não foi marcado como estável. O retry implementado foi exercitado; a liberaç�
 | `music/direct_music_sticker_audio_browser/`           | `ok`, 30 faixas                                                                                                                                |
 | `sendMusicCard`/`sendReelsAudioCard` com `asset_id`   | `404`, `error_code 1545130`                                                                                                                    |
 | `sendMusicCard`/`sendReelsAudioCard` com `cluster_id` | `ok` — `33131279987063774911841952856014848`, item `reels_audio_share`                                                                         |
-| `sendMusicSticker` (Stickers → Música, `generic_xma`) | implementado; tentativas ao vivo com sessão válida retornaram `403`/`1545015` e `UnknownError`/`item_ack`; payload aceito ainda não confirmado |
 | Envio por `link` (descartado)                         | `33131240753195369645648734071029760`, item `link`, rejeitado                                                                                  |
 
 O card de áudio do Reels permanece suportado e compatível via `sendMusicCard`. O
-`sendMusicSticker` segue o formato do raw fornecido (`sticker_type: "music_sticker"`,
 `logging_generic_xma_content_type: "IG_MUSIC_STICKER"`), mas não é apresentado como validado
 ao vivo: o seletor `direct_music_sticker_audio_browser/` respondeu `ok`, o envio de texto da
 mesma sessão respondeu `ok`, e apenas o broadcast `generic_share` falhou. Isso aponta para
