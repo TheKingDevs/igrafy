@@ -62,6 +62,10 @@ export interface RequestContext {
     loginRequestIntervalMs?: number
     /** Opt-in throttle retry policy for credential-sending login requests. */
     loginThrottleRetry?: ThrottleRetryOptions
+    /** When true, raw_request/raw_response include bodies. */
+    captureHttpBodies?: boolean
+    /** When true, bodies are captured without redaction. Exposes sensitive data. */
+    rawHttpCapture?: boolean
     navChain?: string
     lastJson: Record<string, unknown>
     lastResponse?: Response
@@ -293,7 +297,10 @@ export class PrivateApi {
                 endpoint,
                 attempt: currentAttempt,
                 hasBody: body !== undefined,
-                bodyBytes
+                bodyBytes,
+                ...(ctx.captureHttpBodies
+                    ? { body: captureRequestBody(body, ctx.rawHttpCapture === true) }
+                    : {})
             })
             try {
                 this.lastRequestAt = Date.now()
@@ -302,16 +309,6 @@ export class PrivateApi {
                 if (attempt++ < retries) continue
                 throw error
             }
-            ctx.emit?.('raw_response', {
-                method,
-                url: redactUrl(requestUrl),
-                endpoint,
-                status: response.status,
-                ok: response.ok,
-                durationMs: Date.now() - startedAt,
-                attempt: currentAttempt
-            })
-
             ctx.lastResponse = response
             ctx.lastHeaders = response.headers
             this.parseCookies(response)
@@ -325,6 +322,20 @@ export class PrivateApi {
                 }
             }
             ctx.lastJson = json
+            ctx.emit?.('raw_response', {
+                method,
+                url: redactUrl(requestUrl),
+                endpoint,
+                status: response.status,
+                ok: response.ok,
+                durationMs: Date.now() - startedAt,
+                attempt: currentAttempt,
+                ...(ctx.captureHttpBodies
+                    ? {
+                          response: ctx.rawHttpCapture === true ? json : redactCapturedValue(json)
+                      }
+                    : {})
+            })
             ctx.logger.debug('private api request', {
                 method,
                 url: redactUrl(requestUrl),
@@ -402,3 +413,82 @@ const formBody = (data: Record<string, unknown>): string => {
     }
     return params.toString()
 }
+
+const SENSITIVE_CAPTURE_KEYS = new Set([
+    'password',
+    'enc_password',
+    'sessionid',
+    'session_id',
+    'csrftoken',
+    'csrf_token',
+    'authorization',
+    'access_token',
+    'refresh_token',
+    'token',
+    'cookie',
+    'cookies',
+    'headers'
+])
+
+const redactCapturedValue = (value: unknown, depth = 0): unknown => {
+    if (depth > 6) return '[truncated]'
+    if (Array.isArray(value)) {
+        return value.slice(0, 20).map((item) => redactCapturedValue(item, depth + 1))
+    }
+    if (isRecord(value)) {
+        const out: Record<string, unknown> = {}
+        for (const [key, item] of Object.entries(value).slice(0, 60)) {
+            if (SENSITIVE_CAPTURE_KEYS.has(key.toLowerCase())) {
+                out[key] = '[redacted]'
+            } else {
+                out[key] = redactCapturedValue(item, depth + 1)
+            }
+        }
+        return out
+    }
+    if (typeof value === 'string' && value.length > 2000) {
+        return `${value.slice(0, 2000)}...[truncated]`
+    }
+    return value
+}
+
+const parseCapturedValue = (value: string): unknown => {
+    try {
+        return JSON.parse(value) as unknown
+    } catch {
+        return value
+    }
+}
+
+const captureRequestBody = (body: BodyInit | undefined, raw = false): unknown => {
+    if (body === undefined) return undefined
+    if (typeof body === 'string') {
+        if (body.startsWith('signed_body=')) {
+            const encoded = body.slice('signed_body=SIGNATURE.'.length)
+            try {
+                const parsed = JSON.parse(decodeURIComponent(encoded)) as unknown
+                return raw ? parsed : redactCapturedValue(parsed)
+            } catch {
+                return raw ? body : '[unreadable signed_body]'
+            }
+        }
+        const params = new URLSearchParams(body)
+        const out: Record<string, unknown> = {}
+        for (const [key, value] of params.entries()) {
+            if (!raw && SENSITIVE_CAPTURE_KEYS.has(key.toLowerCase())) {
+                out[key] = '[redacted]'
+                continue
+            }
+            out[key] = raw ? value : redactCapturedValue(parseCapturedValue(value))
+        }
+        return out
+    }
+    if (body instanceof Uint8Array) return `[binary ${body.byteLength} bytes]`
+    if (body instanceof URLSearchParams) {
+        return captureRequestBody(body.toString(), raw)
+    }
+    return '[unsupported body]'
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)

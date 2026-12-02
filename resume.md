@@ -72,30 +72,80 @@ Implementado com base em evidência das referências, marcado como experimental:
 - Documentação: `docs/messaging.md` e `docs/api-reference.md`.
 - Exemplo: `examples/mensagens/exemplos/notas.ts`.
 
-### 2.5 Card de áudio nativo no Direct
+### 2.5 Cards de música no Direct
 
-- `client.sendMusicCard(to, source, options?)` usa o broadcast
-  `direct_v2/threads/broadcast/reels_audio_share/`. Envio validado como **card nativo**, sem fallback
-  por link.
-- O campo `audio_id` do request deve ser o **`audio_cluster_id`** da faixa. Usar `audio_asset_id`
-  (ou `id`) nesse campo faz o servidor responder `404` com `error_code 1545130`.
-- Payload mínimo aceito: `audio_id` e `audio_cluster_id` com o id do cluster; `audio_asset_id` é
-  enviado apenas quando disponível. Título, artista, capa e demais campos do card são gerados pelo
-  servidor.
-- A leitura da thread confirma item do tipo `reels_audio_share` com objeto XMA e
-  `target_url: .../_n/reels_audio_page?audio_id=<cluster>` — ou seja, um card de áudio real, não um
-  item `link`.
+- **Sticker de música (Stickers → Música)** — o card solicitado pelo usuário:
+    - `client.sendMusicSticker(to, source, options?)`
+    - endpoint: `direct_v2/threads/broadcast/generic_share/`
+    - payload: `share_type: "music"` + `json_params` com `item_type: "placeholder"` e `generic_xma`
+      contendo `sticker_type: "music_sticker"`, `logging_generic_xma_content_type: "IG_MUSIC_STICKER"`,
+      `target_url` de `reels_audio_page?audio_id=<cluster>` e metadados da faixa.
+    - corresponde ao raw observado (`generic_xma.sticker_type === "music_sticker"`).
+- **Card de áudio do Reels** — mantido, sem remoção:
+    - `client.sendReelsAudioCard(to, source, options?)`
+    - endpoint: `direct_v2/threads/broadcast/reels_audio_share/`
+    - `sendMusicCard(...)` permanece como **alias compatível** de `sendReelsAudioCard(...)`, pois esse
+      card já foi validado ao vivo anteriormente.
+    - o campo `audio_id` do request deve ser o **`audio_cluster_id`**; usar `audio_asset_id` gera
+      `404` `1545130`.
 - `client.notes.directMusicBrowser()` / `directMusicTracks()` usam
-  `music/direct_music_sticker_audio_browser/`, seletor específico do Direct (validado ao vivo).
-- Alias standalone: `igrafy/helpers` → `sendMusicCard`.
-- Tipos públicos: `IGMusicCardOptions`, `IGSendMusicCardMessage`.
+  `music/direct_music_sticker_audio_browser/`, seletor específico do Direct.
+- Aliases standalone: `sendReelsAudioCard`, `sendMusicSticker`, `sendMusicCard` (compatível).
+- Tipos públicos: `IGMusicStickerOptions`, `IGSendMusicStickerMessage`, `IGReelsAudioCardOptions`,
+  `IGSendReelsAudioCardMessage`, `IGMusicCardOptions`/`IGSendMusicCardMessage` (aliases).
 - Documentação: `docs/messaging.md` e `docs/api-reference.md`.
 - Exemplo: `examples/mensagens/exemplos/card-de-musica.ts`.
 
-### 2.6 Outros ajustes de infraestrutura
+### 2.6 Login assistido por link
+
+- `client.createLoginLink(options?)`, `getLoginLink(id)`, `cancelLoginLink(id)` e
+  `completeLoginLink(id, input)`.
+- Fluxo usa navegador externo: abrir o link **não** entrega cookies/sessão automaticamente ao processo;
+  a conclusão depende de `IG_SESSION_ID`, cookies ou settings exportados.
+- `IGLoginLink`, `IGLoginLinkCreateOptions`, `IGLoginLinkCompletion` e `IGLoginLinkSessionInput`
+  são tipos públicos.
+- Concorrência de conclusão é protegida por estado interno; uma segunda conclusão em andamento é
+  rejeitada.
+- Aliases standalone e exemplo: `examples/autenticacao/exemplos/login-link-assistido.ts`.
+
+### 2.7 Observabilidade e captura HTTP
+
+- `client.onAny(listener)` observa **todos** os eventos do cliente, inclusive `raw_request` e
+  `raw_response`.
+- `client.setHttpCapture(enabled, { raw?: boolean })`:
+    - padrão: corpos redigidos (sessionid, tokens, senhas e campos sensíveis removidos);
+    - `raw: true`: corpos brutos, com aviso explícito no cliente e no mini-bot sobre exposição de
+      sessão/tokens/dados de mensagens.
+- Eventos raw tipados em `domain/types/events.ts`; documentação em `docs/events.md` e `docs/security.md`.
+
+### 2.8 Gerenciamento rápido de threads e temas
+
+- Aliases em `IGClient` e helpers standalone: `hideThread`, `updateThreadTitle`, `muteThread`,
+  `unmuteThread`, `addThreadUsers`, `createThreadGroup`, `approveThreadRequest`.
+- Tema de thread é **lido** da resposta privada já existente (`theme`/`theme_data`):
+    - `client.threadTheme(threadId)` e `client.getThreadTheme(threadId)`;
+    - `IGThread.theme` para objetos já carregados; helper `threadTheme(client, threadId)`;
+    - tipo público `IGThreadTheme` com `id`, `name`, `themeType`, `gradientColors`, `alternatives` e `raw`.
+- Temas **selecionáveis** são listados por `client.selectableThreadThemes()` (alias
+  `listThreadThemes`) via `direct_v2/selectable_themes/`. O tipo público
+  `IGSelectableThreadTheme` expõe `id`, `name`, `subtitle`, `themeType`, `isDeprecated`,
+  `gradientColors`, `backgroundPreviewUrl`, `iconUrl`, `alternatives` e `raw`.
+- Escrita implementada via `client.setThreadTheme(threadId, themeId)` (alias
+  `changeThreadTheme`), usando `direct_v2/threads/{threadId}/set_theme/{themeId}/` com
+  `theme_id`/`thread_v2_id` no corpo. `normalizeThemeId` aceita apenas dígitos porque o id é
+  um segmento do path. Retorno: `IGThreadThemeChangeResult` (`ok`, `status`, `statusCode`).
+- Contrato de escrita obtido da referência pública do igpapi (`DirectThreadSetTheme`,
+  `DirectThemeState`, `DirectThemeIdSchema`), **ainda não validado ao vivo**. Endpoints
+  adivinhados antes dessa referência retornaram `404`.
+- Para capturar o tráfego real, manter `mini-bot.mjs` ativo com `IG_CAPTURE_RAW=1`,
+  `IG_CAPTURE_FILTER='.'` e `IG_THEME_POLL=1`, e mudar o tema no app oficial durante a captura.
+
+### 2.9 Outros ajustes de infraestrutura
 
 - `fbns-client.ts` e `realtime-client.ts` respeitam `realtimeOptions.keepAliveSeconds`.
-- Exemplos/README atualizado com Instants, Notas e card de música.
+- `importSettings` e parsing de auth ignoram chaves de prototype pollution (`__proto__`,
+  `prototype`, `constructor`).
+- Exemplos/README atualizado com Instants, Notas, login assistido e card de música.
 
 ## 3. Validação ao vivo (conta de teste autorizada)
 
@@ -157,43 +207,68 @@ Cada tipo foi validado com ciclo `envia → confirma na listagem → exclui → 
 
 Não foi marcado como estável. O retry implementado foi exercitado; a liberação depende do Instagram.
 
-### 3.5 Card de áudio nativo
+### 3.5 Cards de música
 
-| Etapa                                              | Resultado                                                                    |
-| -------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `music/direct_music_sticker_audio_browser/`        | `ok`, 30 faixas                                                              |
-| Payload antigo (`audio_id` = `audio_asset_id`)     | `404`, `error_code 1545130`                                                  |
-| `generic_share` com `json_params` XMA              | `500`                                                                        |
-| Payload corrigido (`audio_id` = `audio_cluster_id`) | `ok` — `33131279987063774911841952856014848`                                 |
-| Leitura da thread após o envio                     | item `reels_audio_share` com XMA e `target_url` de `reels_audio_page`         |
-| Envio por `link` (descartado)                      | `33131240753195369645648734071029760`, item `link`, rejeitado como entrega    |
+| Etapa                                                 | Resultado                                                                                                                                      |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `music/direct_music_sticker_audio_browser/`           | `ok`, 30 faixas                                                                                                                                |
+| `sendMusicCard`/`sendReelsAudioCard` com `asset_id`   | `404`, `error_code 1545130`                                                                                                                    |
+| `sendMusicCard`/`sendReelsAudioCard` com `cluster_id` | `ok` — `33131279987063774911841952856014848`, item `reels_audio_share`                                                                         |
+| `sendMusicSticker` (Stickers → Música, `generic_xma`) | implementado; tentativas ao vivo com sessão válida retornaram `403`/`1545015` e `UnknownError`/`item_ack`; payload aceito ainda não confirmado |
+| Envio por `link` (descartado)                         | `33131240753195369645648734071029760`, item `link`, rejeitado                                                                                  |
 
-O envio por link foi abandonado: ele gera item `link`, não o card nativo exigido. A correção foi
-confirmada lendo a thread e exigindo o tipo `reels_audio_share`.
+O card de áudio do Reels permanece suportado e compatível via `sendMusicCard`. O
+`sendMusicSticker` segue o formato do raw fornecido (`sticker_type: "music_sticker"`,
+`logging_generic_xma_content_type: "IG_MUSIC_STICKER"`), mas não é apresentado como validado
+ao vivo: o seletor `direct_music_sticker_audio_browser/` respondeu `ok`, o envio de texto da
+mesma sessão respondeu `ok`, e apenas o broadcast `generic_share` falhou. Isso aponta para
+contrato de aceite ainda não capturado ou restrição da conta, não para sessão inválida.
+
+### 3.6 Tema de thread
+
+Leitura ao vivo confirmada na thread de teste: `theme.id` `2729200940784964`, nome
+`Pixel Dreamscape`, `theme_type` `2`, 1 cor de gradiente e 1 tema alternativo. Nenhum token,
+cookie ou corpo sensível foi registrado.
+
+O `theme_poll` detectou uma troca posterior para `Love` / `741311439775765` (`theme_type 2`) em
+`2026-12-01T02:49:52.749Z`, e o inbox trouxe `action_log_type: "change_thread_theme"`. A captura
+bruta registrou apenas `users/.../info/` e `direct_v2/inbox/`; nenhuma requisição de escrita do app
+oficial passou pelo `IGClient`.
+
+A documentação pública do igpapi forneceu o contrato: `DirectThreadSetTheme` recebe `themeId` e
+`threadId`; `DirectThemeState` mostra `theme_id` + `thread_v2_id`; `DirectThemeIdSchema` afirma que
+o id é um segmento do path `set_theme`; `DirectSelectableThemesInput` cita
+`/direct_v2/selectable_themes/`. Listagem (`direct_v2/selectable_themes/`) e escrita
+(`direct_v2/threads/{threadId}/set_theme/{themeId}/`) foram implementadas e **validadas ao vivo**
+com a sessão de teste: leitura do tema `Love`/`741311439775765` (type 2), seletor com 73 temas,
+e escrita idempotente retornou `ok=true status=ok code=200`. Em nova validação ao vivo, o tema
+foi alterado para escuro `Shadow`/`271607034185782`: `setThreadTheme` retornou
+`ok=true status=ok code=200` e a leitura posterior confirmou o tema aplicado (sem impressão de
+corpos/segredos).
 
 ## 4. Validação estática e de pacote
 
 Executada no estado final de `main`:
 
-| Comando                | Resultado                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `npm run format:check` | OK                                                                                          |
-| `npm run typecheck`    | OK                                                                                          |
-| `npm run lint`         | 0 erros; 12 warnings preexistentes                                                          |
-| `npm test`             | 235/235                                                                                     |
-| `npm run build`        | OK (CJS + ESM + tipos)                                                                      |
-| smoke CJS              | OK (`sendMusicCard`, `notes.directMusicTracks`, `notes.createMusic`, `instants.*`, aliases) |
-| smoke ESM              | OK (`sendMusicCard`, `notes.directMusicTracks`, `notes.createMusic`, `instants.*`, aliases) |
-| smoke MCP              | OK (5 tools; `igrafy_status` sem erro)                                                      |
-| `npm pack --dry-run`   | OK (442 arquivos; inclui `docs/instants.md` e artefatos de Instants)                        |
+| Comando                | Resultado                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `npm run format:check` | OK                                                                                            |
+| `npm run typecheck`    | OK                                                                                            |
+| `npm run lint`         | 0 erros; 12 warnings preexistentes                                                            |
+| `npm test`             | 242/242                                                                                       |
+| `npm run build`        | OK (CJS + ESM + tipos)                                                                        |
+| smoke CJS              | OK (`onAny`, captura, music sticker, login-link, atalhos de thread, leitura de tema, helpers) |
+| smoke ESM              | OK (`onAny`, captura, music sticker, login-link, leitura de tema, helpers)                    |
+| smoke MCP              | OK (5 tools; `igrafy_status` sem erro)                                                        |
+| `npm pack --dry-run`   | OK (446 arquivos; inclui docs, exemplos e artefatos de build)                                 |
 
 ## 5. Git
 
 Branches mantidas exatamente com o nome do tipo:
 
-- `feat` — Instants, aliases de Direct, nota musical, card de áudio nativo e exemplos.
+- `feat` — Instants, aliases de Direct, nota musical, cards de música (Reels + sticker XMA) e exemplos.
 - `fix` — correções live de MP4, SecFetch, cutout e keepAlive.
-- `docs` — documentação de Instants, Notas, card de áudio nativo e este resumo.
+- `docs` — documentação de Instants, Notas, cards de música e este resumo.
 - `chore` — reorganização das regras/skills do agente.
 - `style` — branch pré-existente.
 - `test` — atualizada para o mesmo commit final de `main`.
@@ -212,12 +287,16 @@ Commits/merges principais no topo do histórico:
 - `fix(direct): corrigir card de musica para item nativo`
 - `docs: documentar card nativo e atualizar resume`
 
-Sem remote configurado e sem push.
+Sem remote configurado e sem push. As alterações finais desta entrega permanecem no working tree;
+o conjunto validado é o que está em disco, não um novo commit.
 
 ## 6. Pendências e recomendações
 
 - Instants continua experimental: depende de rollout/private API; manter tratamento de erro no chamador.
-- Card de áudio: usar sempre `audio_cluster_id` em `audio_id`; com `audio_asset_id` o endpoint responde `404` (`1545130`). Não usar fallback por link como se fosse card.
+- Card de áudio do Reels: usar sempre `audio_cluster_id` em `audio_id`; com `audio_asset_id` o endpoint responde `404` (`1545130`).
+- Sticker de música (Stickers → Música): usa `generic_share` + `json_params` com `sticker_type: music_sticker`; a sessão está válida, mas o aceite do payload nesta conta ainda não foi confirmado (`403`/`1545015` ou `UnknownError`/`item_ack`). Não apresentar como validado.
+- Tema de thread: apenas leitura confirmada; escrita depende de captura real do endpoint/payload. Endpoints adivinhados retornaram `404` e não devem ser adicionados.
+- Nunca usar fallback por link como se fosse card.
 - Cutout sticker recém-criado depende da liberação da revisão de integridade do Instagram (`1545015`).
 - A sessão da conta de teste foi colada no chat em interação anterior; recomenda-se rotacioná-la.
 - Nunca reimprimir sessões, tokens, cookies ou corpos sensíveis em logs, exemplos, testes ou resumos.

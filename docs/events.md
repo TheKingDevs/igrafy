@@ -33,9 +33,10 @@ usado na API privada é `delete`, mas a biblioteca expõe `unsend()`/`revoke_mes
 | `push`                                          | `IGPushEvent`           | Notificação FBNS                                    |
 | `error`                                         | `Error`                 | Falha de listener ou transporte sem tratamento      |
 
-`raw_request` e `raw_response` são sanitizados: contêm método, endpoint, URL sem query, status,
-duração e tamanho do corpo. Nunca incluem headers, cookies, tokens, sessão, corpo da requisição ou
-corpo da resposta. Use-os para métricas, tracing e retry de baixo nível.
+`raw_request` e `raw_response` contêm método, endpoint, URL sem query, status, duração e tamanho do corpo.
+Por padrão, não incluem corpos. Com `client.setHttpCapture(true)`, passam a incluir `body`/`response` redigidos.
+Com `client.setHttpCapture(true, { raw: true })`, os corpos são expostos sem filtro para depuração de baixo nível.
+**Aviso:** o modo raw pode expor tokens, sessionid/cookies, senhas e dados sensíveis; o integrador deve filtrar, proteger e descartar esses dados.
 
 ## Uso
 

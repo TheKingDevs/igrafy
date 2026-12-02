@@ -8,3 +8,6 @@ sessao.db
 *.db
 .env
 .DS_Store
+
+# Local artifacts
+*.zip

@@ -2,11 +2,20 @@ import type { Logger } from '../ports/logger.js'
 import type { PrivateApi } from '../../infrastructure/http/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
 import type { IGSendAttribute } from '../../domain/types/message.js'
-import { IGThread } from '../../domain/entities/thread.js'
+import type {
+    IGSelectableThreadTheme,
+    IGThreadThemeChangeResult
+} from '../../domain/types/thread-theme.js'
+import {
+    IGThread,
+    normalizeThemeId,
+    parseSelectableThreadThemes
+} from '../../domain/entities/thread.js'
 import { IGMessage } from '../../domain/entities/message.js'
 import { IGUser } from '../../domain/entities/user.js'
 import { DirectThreadNotFound, InstagramError } from '../../domain/errors.js'
 import { asArray, asRecord, generateUuid, idList } from '../../shared/utils.js'
+import { get, ok, postWithDefaults } from './content-shared.js'
 
 export interface ThreadCoordinatorDependencies {
     readonly api: PrivateApi
@@ -25,6 +34,13 @@ export interface MessageSearchResult {
     readonly message: IGMessage
     readonly thread: IGThread | null
 }
+
+const statusCodeFrom = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : typeof value === 'string' && /^\d+$/.test(value)
+          ? Number(value)
+          : null
 
 /** Application service for Direct inbox, threads, requests and search. */
 export class ThreadCoordinator {
@@ -449,6 +465,38 @@ export class ThreadCoordinator {
     public async hasInteropUpgraded(): Promise<boolean> {
         const json = await this.deps.api.request('direct_v2/has_interop_upgraded/')
         return Boolean(json.has_interop_upgraded)
+    }
+
+    /** Lista os temas oferecidos pelo seletor "Customize chat → Theme". */
+    public async selectableThemes(): Promise<IGSelectableThreadTheme[]> {
+        const json = await get(this.deps.api, 'direct_v2/selectable_themes/')
+        return parseSelectableThreadThemes(json)
+    }
+
+    /**
+     * Aplica um tema do seletor a uma thread. O id do tema é validado como dígitos
+     * porque ele é usado como segmento do path `set_theme`.
+     */
+    public async setTheme(
+        threadId: string | number,
+        themeId: string | number
+    ): Promise<IGThreadThemeChangeResult> {
+        const threadKey = String(threadId)
+        if (!/^\d+$/.test(threadKey)) {
+            throw new TypeError('threadId deve conter apenas dígitos')
+        }
+        const themeKey = normalizeThemeId(themeId)
+        const json = await postWithDefaults(
+            this.deps,
+            `direct_v2/threads/${threadKey}/set_theme/${themeKey}/`,
+            { theme_id: themeKey, thread_v2_id: threadKey },
+            { signed: false }
+        )
+        return {
+            ok: ok(json),
+            status: typeof json.status === 'string' ? json.status : null,
+            statusCode: statusCodeFrom(json.status_code)
+        }
     }
 
     private toThread(value: unknown): IGThread {

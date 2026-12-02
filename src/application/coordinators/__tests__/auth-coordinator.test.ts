@@ -126,7 +126,8 @@ const coordinatorFor = (api: unknown, context: RequestContext, session: SessionD
         session,
         logger,
         persist: async () => undefined,
-        clearPersistence: async () => undefined
+        clearPersistence: async () => undefined,
+        importSettings: async () => undefined
     })
 
 describe('AuthCoordinator CAA login', () => {
@@ -210,5 +211,86 @@ describe('AuthCoordinator CAA login', () => {
 
         assert.equal(result.sessionId, 'legacy-session')
         assert.ok(calls.includes('accounts/login/'))
+    })
+    it('creates and completes an assisted login link with sessionId', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const api = makeApi(
+            {
+                'users/54750828878/info/': { user: { pk: 54750828878, username: 'tester' } }
+            },
+            calls
+        )
+        const coordinator = coordinatorFor(api, context, session)
+
+        const link = coordinator.createLoginLink({
+            expiresInMs: 60_000,
+            callbackUrl: 'https://example.com/callback'
+        })
+        assert.equal(link.status, 'pending')
+        assert.ok(link.url.includes('igrafy_login_link='))
+        assert.ok(link.url.includes('callback='))
+
+        const done = await coordinator.completeLoginLink(link.id, {
+            sessionId: '54750828878%3AYpTgN37HKnbxx9%3A10%3AAYtestsessionidvalue1234567890'
+        })
+        assert.equal(done.auth.userId, '54750828878')
+        assert.equal(done.link.status, 'completed')
+    })
+
+    it('rejects expired assisted login links', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const coordinator = coordinatorFor(makeApi({}, []), context, session)
+        const link = coordinator.createLoginLink({ expiresInMs: 30_000 })
+        const internal = coordinator as unknown as {
+            loginLinks: Map<string, { expiresAtMs: number; status: string }>
+        }
+        const rec = internal.loginLinks.get(link.id)
+        if (rec) {
+            rec.expiresAtMs = Date.now() - 1
+            rec.status = 'pending'
+        }
+        await assert.rejects(
+            () =>
+                coordinator.completeLoginLink(link.id, {
+                    sessionId: '54750828878%3AYpTgN37HKnbxx9%3A10%3AAYtestsessionidvalue1234567890'
+                }),
+            /expired/i
+        )
+    })
+
+    it('rejects completion while assisted login link is in progress', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        let release: () => void = () => undefined
+        const blocker = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        const api = {
+            request: async (endpoint: string) => {
+                if (endpoint === 'accounts/current_user/?edit=true') {
+                    await blocker
+                    return { user: { pk: 54750828878, username: 'tester' } }
+                }
+                throw new Error(`unexpected endpoint: ${endpoint}`)
+            }
+        }
+        const coordinator = coordinatorFor(api, context, session)
+        const link = coordinator.createLoginLink({ expiresInMs: 60_000 })
+        const first = coordinator.completeLoginLink(link.id, {
+            sessionId: '54750828878%3AYpTgN37HKnbxx9%3A10%3AAYtestsessionidvalue1234567890'
+        })
+        await assert.rejects(
+            () =>
+                coordinator.completeLoginLink(link.id, {
+                    sessionId: '54750828878%3AYpTgN37HKnbxx9%3A10%3AAYtestsessionidvalue1234567890'
+                }),
+            /in progress/i
+        )
+        release()
+        const done = await first
+        assert.equal(done.link.status, 'completed')
     })
 })

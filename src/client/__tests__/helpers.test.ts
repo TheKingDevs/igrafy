@@ -2,11 +2,19 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { IGClient } from '../IGClient.js'
 import {
+    addThreadUsers,
+    approveThreadRequest,
+    changeThreadTheme,
+    createThreadGroup,
     deleteInstant,
     expose,
+    getThreadTheme,
+    listThreadThemes,
+    hideThread,
     instantHistory,
     markOnline,
     markUnread,
+    muteThread,
     reactionEffect,
     send,
     sendAudioFromFile,
@@ -16,17 +24,24 @@ import {
     sendInstant,
     sendImageFromURL,
     sendMusicCard,
+    sendMusicSticker,
+    sendReelsAudioCard,
     sendReaction,
     sendReply,
     sendSeen,
     sendStickerFromFile,
     sendStickerFromURL,
+    selectableThreadThemes,
     sendText,
     sendVideoFromFile,
     sendVideoFromURL,
+    setThreadTheme,
     stickerTray,
+    threadTheme,
     typingEffect,
-    unsend
+    unmuteThread,
+    unsend,
+    updateThreadTitle
 } from '../helpers.js'
 
 type Call = [name: string, args: unknown[]]
@@ -76,11 +91,47 @@ const fakeClient = (calls: Call[]): IGClient =>
             calls.push(['sendMusicCard', args]),
             { id: 'msg' }
         ),
+        sendMusicSticker: async (...args: unknown[]) => (
+            calls.push(['sendMusicSticker', args]),
+            { id: 'msg' }
+        ),
+        sendReelsAudioCard: async (...args: unknown[]) => (
+            calls.push(['sendReelsAudioCard', args]),
+            { id: 'msg' }
+        ),
         stickerTray: async () => (calls.push(['stickerTray', []]), { tray: [] }),
         sendReaction: async (...args: unknown[]) => (calls.push(['sendReaction', args]), true),
         unsend: async (...args: unknown[]) => (calls.push(['unsend', args]), true),
         sendSeen: async (...args: unknown[]) => (calls.push(['sendSeen', args]), true),
         markUnread: async (...args: unknown[]) => (calls.push(['markUnread', args]), true),
+        hideThread: async (...args: unknown[]) => (calls.push(['hideThread', args]), true),
+        updateThreadTitle: async (...args: unknown[]) => (
+            calls.push(['updateThreadTitle', args]),
+            true
+        ),
+        muteThread: async (...args: unknown[]) => (calls.push(['muteThread', args]), true),
+        unmuteThread: async (...args: unknown[]) => (calls.push(['unmuteThread', args]), true),
+        addThreadUsers: async (...args: unknown[]) => (calls.push(['addThreadUsers', args]), true),
+        createThreadGroup: async (...args: unknown[]) => (
+            calls.push(['createThreadGroup', args]),
+            'thread-1'
+        ),
+        approveThreadRequest: async (...args: unknown[]) => (
+            calls.push(['approveThreadRequest', args]),
+            true
+        ),
+        threadTheme: async (...args: unknown[]) => (calls.push(['threadTheme', args]), null),
+        getThreadTheme: async (...args: unknown[]) => (calls.push(['getThreadTheme', args]), null),
+        selectableThreadThemes: async () => (calls.push(['selectableThreadThemes', []]), []),
+        listThreadThemes: async () => (calls.push(['listThreadThemes', []]), []),
+        setThreadTheme: async (...args: unknown[]) => (
+            calls.push(['setThreadTheme', args]),
+            { ok: true, status: 'ok', statusCode: 200 }
+        ),
+        changeThreadTheme: async (...args: unknown[]) => (
+            calls.push(['changeThreadTheme', args]),
+            { ok: true, status: 'ok', statusCode: 200 }
+        ),
         expose: async () => (calls.push(['expose', []]), { status: 'ok' }),
         markOnline: async (...args: unknown[]) => (
             calls.push(['markOnline', args]),
@@ -130,11 +181,34 @@ describe('public message helpers', () => {
         assert.deepEqual(await sendStickerFromURL(client, to, 'https://e.com/s.png'), result)
         assert.deepEqual(await sendCutoutSticker(client, to, 'sticker-1'), result)
         assert.deepEqual(await sendMusicCard(client, to, 'audio-1'), result)
+        assert.deepEqual(await sendReelsAudioCard(client, to, 'cluster-1'), result)
+        assert.deepEqual(await sendMusicSticker(client, to, 'cluster-1'), result)
         assert.deepEqual(await stickerTray(client), { tray: [] })
         assert.equal(await sendReaction(client, 123, 'm-1', '❤', 'created'), true)
         assert.equal(await unsend(client, 123, 'm-1'), true)
         assert.equal(await sendSeen(client, 123, 'm-1'), true)
         assert.equal(await markUnread(client, 123), true)
+        assert.equal(await hideThread(client, 123, true), true)
+        assert.equal(await updateThreadTitle(client, 123, 'Titulo'), true)
+        assert.equal(await muteThread(client, 123, false), true)
+        assert.equal(await unmuteThread(client, 123), true)
+        assert.equal(await addThreadUsers(client, 123, [1, 2]), true)
+        assert.equal(await createThreadGroup(client, [1, 2], 'Grupo'), 'thread-1')
+        assert.equal(await approveThreadRequest(client, 123), true)
+        assert.equal(await threadTheme(client, 123), null)
+        assert.equal(await getThreadTheme(client, 123), null)
+        assert.deepEqual(await selectableThreadThemes(client), [])
+        assert.deepEqual(await listThreadThemes(client), [])
+        assert.deepEqual(await setThreadTheme(client, 123, 456), {
+            ok: true,
+            status: 'ok',
+            statusCode: 200
+        })
+        assert.deepEqual(await changeThreadTheme(client, 123, 456), {
+            ok: true,
+            status: 'ok',
+            statusCode: 200
+        })
         assert.deepEqual(await expose(client), { status: 'ok' })
         await markOnline(client)
         await typingEffect(client, 123)
@@ -161,11 +235,26 @@ describe('public message helpers', () => {
                 'sendStickerFromURL',
                 'sendCutoutSticker',
                 'sendMusicCard',
+                'sendReelsAudioCard',
+                'sendMusicSticker',
                 'stickerTray',
                 'sendReaction',
                 'unsend',
                 'sendSeen',
                 'markUnread',
+                'hideThread',
+                'updateThreadTitle',
+                'muteThread',
+                'unmuteThread',
+                'addThreadUsers',
+                'createThreadGroup',
+                'approveThreadRequest',
+                'threadTheme',
+                'getThreadTheme',
+                'selectableThreadThemes',
+                'listThreadThemes',
+                'setThreadTheme',
+                'changeThreadTheme',
                 'expose',
                 'markOnline',
                 'typingEffect',
