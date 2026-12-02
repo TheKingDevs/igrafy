@@ -108,9 +108,32 @@ Na leitura de mensagens recebidas, a igrafy expõe metadados nativos de efeito d
 
 A igrafy expõe leitura de notas (`client.content.notesList/create/delete`) e normaliza respostas a
 notas recebidas como `generic_xma` com `auxiliaryText`, `isNoteReply` e `noteReplyPk` quando o
-payload traz `instagram://direct-notes?note_pk=...`. O envio programático de resposta a nota não é
-exposto como API pública sem contrato privado confirmado por captura real; o endpoint público do
-Meta para "private reply" cobre respostas a comentários, não respostas a notas do Direct.
+payload traz `instagram://direct-notes?note_pk=...`.
+
+O envio programático de resposta a nota não é exposto como API pública sem contrato privado
+confirmado por captura real; o endpoint público do Meta para "private reply" cobre respostas a
+comentários, não respostas a notas do Direct.
+
+## Ações administrativas de grupo
+
+Além de `muteThread`/`unmuteThread`, `updateThreadTitle`, `hideThread`, `addThreadUsers` e
+`createThreadGroup`, o cliente expõe ações administrativas de Direct:
+
+```ts
+await client.addThreadUsers(threadId, [userId])
+await client.removeThreadUsers(threadId, [userId])
+await client.addThreadAdmins(threadId, [userId])
+await client.removeThreadAdmins(threadId, [userId])
+await client.leaveThread(threadId)
+await client.muteThreadMentions(threadId) // revert: true para reativar
+await client.unmuteThreadMentions(threadId)
+await client.pinThread(threadId) // revert: true para desafixar
+await client.unpinThread(threadId)
+```
+
+Essas ações usam endpoints privados do Direct (`add_user`, `remove_users`, `add_admins`,
+`remove_admins`, `leave`, `mute_mentions`/`unmute_mentions`, `pin`/`unpin`). Como dependem do
+comportamento privado do Instagram, valide em ambiente controlado antes de uso em produção.
 
 ```ts
 import { createFfmpegRecordingEffect, IGClient } from 'igrafy'

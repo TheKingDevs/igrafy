@@ -43,6 +43,10 @@ import {
     addThreadAdmins,
     removeThreadAdmins,
     leaveThread,
+    muteThreadMentions,
+    unmuteThreadMentions,
+    pinThread,
+    unpinThread,
     unsend,
     updateThreadTitle
 } from '../helpers.js'
@@ -124,6 +128,16 @@ const fakeClient = (calls: Call[]): IGClient =>
             true
         ),
         leaveThread: async (...args: unknown[]) => (calls.push(['leaveThread', args]), true),
+        muteThreadMentions: async (...args: unknown[]) => (
+            calls.push(['muteThreadMentions', args]),
+            true
+        ),
+        unmuteThreadMentions: async (...args: unknown[]) => (
+            calls.push(['unmuteThreadMentions', args]),
+            true
+        ),
+        pinThread: async (...args: unknown[]) => (calls.push(['pinThread', args]), true),
+        unpinThread: async (...args: unknown[]) => (calls.push(['unpinThread', args]), true),
         createThreadGroup: async (...args: unknown[]) => (
             calls.push(['createThreadGroup', args]),
             'thread-1'
@@ -208,6 +222,10 @@ describe('public message helpers', () => {
         assert.equal(await addThreadAdmins(client, 123, [1]), true)
         assert.equal(await removeThreadAdmins(client, 123, [1]), true)
         assert.equal(await leaveThread(client, 123), true)
+        assert.equal(await muteThreadMentions(client, 123, true), true)
+        assert.equal(await unmuteThreadMentions(client, 123), true)
+        assert.equal(await pinThread(client, 123, true), true)
+        assert.equal(await unpinThread(client, 123), true)
         assert.equal(await addThreadUsers(client, 123, [1, 2]), true)
         assert.equal(await createThreadGroup(client, [1, 2], 'Grupo'), 'thread-1')
         assert.equal(await approveThreadRequest(client, 123), true)
@@ -266,6 +284,10 @@ describe('public message helpers', () => {
                 'addThreadAdmins',
                 'removeThreadAdmins',
                 'leaveThread',
+                'muteThreadMentions',
+                'unmuteThreadMentions',
+                'pinThread',
+                'unpinThread',
                 'addThreadUsers',
                 'createThreadGroup',
                 'approveThreadRequest',

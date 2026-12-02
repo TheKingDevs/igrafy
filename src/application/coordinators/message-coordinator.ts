@@ -693,7 +693,6 @@ export class MessageCoordinator {
             }
         }
 
-
         const requireThread = resolved.type !== 'text' && resolved.type !== 'reply'
         const recipient = await this.resolveRecipient(to, requireThread)
         const base = this.baseData(recipient.data, sendAttribute, navChain, clientContext)
@@ -1125,13 +1124,6 @@ export class MessageCoordinator {
         return null
     }
 }
-
-const firstStringValue = (value: unknown): string | undefined => {
-    if (typeof value === 'string' && value.length > 0) return value
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-    return undefined
-}
-
 
 const pickMediaOptions = (
     options: IGSendMessageOptions

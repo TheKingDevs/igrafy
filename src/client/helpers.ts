@@ -249,6 +249,30 @@ export const removeThreadAdmins = (
 export const leaveThread = (client: IGClient, threadId: string | number): Promise<boolean> =>
     client.leaveThread(threadId)
 
+/** Standalone alias for `client.muteThreadMentions(...)`. */
+export const muteThreadMentions = (
+    client: IGClient,
+    threadId: string | number,
+    revert = false
+): Promise<boolean> => client.muteThreadMentions(threadId, revert)
+
+/** Standalone alias for `client.unmuteThreadMentions(...)`. */
+export const unmuteThreadMentions = (
+    client: IGClient,
+    threadId: string | number
+): Promise<boolean> => client.unmuteThreadMentions(threadId)
+
+/** Standalone alias for `client.pinThread(...)`. */
+export const pinThread = (
+    client: IGClient,
+    threadId: string | number,
+    revert = false
+): Promise<boolean> => client.pinThread(threadId, revert)
+
+/** Standalone alias for `client.unpinThread(...)`. */
+export const unpinThread = (client: IGClient, threadId: string | number): Promise<boolean> =>
+    client.unpinThread(threadId)
+
 /** Standalone alias for `client.createThreadGroup(...)`. */
 export const createThreadGroup = (
     client: IGClient,

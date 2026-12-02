@@ -75,6 +75,18 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 `hasMedia` considera também `animated_media`, `voice_media`, `xma_clip`, `generic_xma` e `raven_media`.
 
+## Ações de thread/grupo
+
+O `IGClient` expõe ações administrativas de Direct:
+
+- `addThreadUsers(threadId, userIds)` / `removeThreadUsers(threadId, userIds)`
+- `addThreadAdmins(threadId, userIds)` / `removeThreadAdmins(threadId, userIds)`
+- `leaveThread(threadId)`
+- `muteThreadMentions(threadId, revert?)` / `unmuteThreadMentions(threadId)`
+- `pinThread(threadId, revert?)` / `unpinThread(threadId)`
+
+Esses métodos usam endpoints privados do Direct e devem ser validados em ambiente controlado.
+
 ## Erros
 
 `InstagramError` é a base. Especializações comuns: `ClientThrottledError`, `ClientLoginRequired`, `ChallengeRequired`, `TwoFactorRequired`, `ReloginAttemptExceeded`, `UnsupportedError`, `ValidationError`. Helpers: `errorFromResponse`, `toError`, `isRetryableSendError`.
