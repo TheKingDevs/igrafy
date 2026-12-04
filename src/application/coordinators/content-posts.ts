@@ -210,21 +210,41 @@ export class PostsCoordinator {
         )
     }
 
+    private buildSeenReels(
+        mediaIds: ReadonlyArray<string | number>
+    ): Record<string, string[]> {
+        const result: Record<string, string[]> = {}
+        const now = Math.floor(Date.now() / 1000)
+        for (const mediaId of mediaIds) {
+            const raw = String(mediaId)
+            const [pk, userId] = raw.includes('_') ? raw.split('_') : [raw, this.deps.session.userId ?? '0']
+            const end = now
+            const begin = Math.max(0, end - (100 + Math.floor(Math.random() * 2900)))
+            result[`${pk}_${userId}_${userId}`] = [`${begin}_${end}`]
+        }
+        return result
+    }
+
     public async seen(
         mediaIds: ReadonlyArray<string | number>,
         skipped: ReadonlyArray<string | number> = []
     ): Promise<JsonRecord> {
-        const timestamp = Math.floor(Date.now() / 1000)
-        const reels: Record<string, string[]> = {}
-        for (const id of mediaIds) {
-            reels[String(id)] = [`${timestamp}_${timestamp}`]
-        }
-        return postWithDefaults(this.deps, 'media/seen/', {
-            reels,
-            nuxes_skipped: skipped.map(String),
-            nuxes: [],
-            container_module: 'feed_timeline'
+        return postWithDefaults(this.deps, '/v2/media/seen/', {
+            container_module: 'feed_timeline',
+            live_vods_skipped: {},
+            nuxes_skipped: {},
+            nuxes: {},
+            reels: this.buildSeenReels(mediaIds),
+            live_vods: {},
+            reel_media_skipped: this.buildSeenReels(skipped)
         })
+    }
+
+    public mediaSeen(
+        mediaIds: ReadonlyArray<string | number>,
+        skipped: ReadonlyArray<string | number> = []
+    ): Promise<JsonRecord> {
+        return this.seen(mediaIds, skipped)
     }
 
     public async save(

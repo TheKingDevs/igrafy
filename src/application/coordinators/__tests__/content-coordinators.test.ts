@@ -348,6 +348,14 @@ describe('content coordinators', () => {
         assert.deepEqual(tracks, [{ audio_asset_id: 'direct-1', audio_cluster_id: 'c-1' }])
     })
 
+    it('StoriesCoordinator.pkFromUrl extracts story pk', () => {
+        const coordinator = new StoriesCoordinator({ api: {} as never, session: makeSession() })
+        assert.equal(
+            coordinator.pkFromUrl('https://www.instagram.com/stories/dhbastards/2581281926631793076/'),
+            '2581281926631793076'
+        )
+    })
+
     it('StoriesCoordinator.like posts story like', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new StoriesCoordinator({ api: api as never, session: makeSession() })
