@@ -9,6 +9,7 @@ import {
     get,
     mediaIdToPk,
     paginate,
+    post,
     postWithDefaults,
     type ContentCoordinatorDependencies,
     type JsonRecord
@@ -43,9 +44,114 @@ export class PostsCoordinator {
     }
 
     public async info(mediaPk: string | number, _useCache = true): Promise<JsonRecord> {
-        const response = await get(this.deps.api, `media/${mediaIdToPk(mediaPk)}/info/`)
-        const items = Array.isArray(response.items) ? response.items : []
-        return items.length > 0 ? asRecord(items[0]) : response
+        try {
+            const response = await get(this.deps.api, `media/${mediaIdToPk(mediaPk)}/info/`)
+            const items = Array.isArray(response.items) ? response.items : []
+            if (items.length > 0) return asRecord(items[0])
+            if (Object.keys(asRecord(response.media_or_ad)).length > 0) {
+                return asRecord(response.media_or_ad)
+            }
+        } catch {
+            // Fall through to the discover metadata endpoint.
+        }
+        return this.infoV2(mediaPk)
+    }
+
+    /** Fallback metadata endpoint used for sponsored and ad-tagged media. */
+    public async infoV2(mediaPk: string | number): Promise<JsonRecord> {
+        const id = mediaIdToPk(mediaPk).split('_')[0]
+        const response = await get(this.deps.api, 'discover/media_metadata/', { media_id: id })
+        const media = asRecord(response.media_or_ad)
+        if (Object.keys(media).length === 0) {
+            throw new Error(`Media ${id} not found in discover/media_metadata/`)
+        }
+        return media
+    }
+
+    /** Create a note attached to a feed post or Reel. */
+    public createNote(
+        mediaId: string | number,
+        text = '',
+        options: {
+            audience?: number
+            noteStyle?: number
+            extraData?: Readonly<Record<string, unknown>>
+        } = {}
+    ): Promise<JsonRecord> {
+        return post(
+            this.deps.api,
+            'media/create_note/v2/',
+            {
+                inventory_source: 'recommended_clips_chaining_model',
+                media_client_position: '0',
+                media_id: mediaIdToPk(mediaId),
+                note_style: String(options.noteStyle ?? 13),
+                carousel_index: '-1',
+                text,
+                _uuid: this.deps.session.uuids.uuid,
+                audience: String(options.audience ?? 7),
+                event_source: 'ufi',
+                container_module: 'clips_viewer_clips_tab',
+                ...(options.extraData ?? {})
+            },
+            { signed: false }
+        )
+    }
+
+    /** Delete a note previously attached to a feed post or Reel. */
+    public async deleteNote(
+        noteId: string | number,
+        extraData: Readonly<Record<string, unknown>> = {}
+    ): Promise<boolean> {
+        return boolFromStatus(
+            await post(
+                this.deps.api,
+                'media/delete_note/',
+                {
+                    inventory_source: 'recommended_clips_chaining_model',
+                    carousel_index: '-1',
+                    _uuid: this.deps.session.uuids.uuid,
+                    event_source: 'ufi',
+                    container_module: 'clips_viewer_clips_tab',
+                    note_id: String(noteId),
+                    ...extraData
+                },
+                { signed: false }
+            )
+        )
+    }
+
+    /** Extract the share code from an Instagram share URL. */
+    public shareCodeFromUrl(url: string): string {
+        const raw = url.trim()
+        if (!raw) throw new Error('Share URL is required')
+        try {
+            const parsed = new URL(raw)
+            const parts = parsed.pathname.split('/').filter(Boolean)
+            if (parts[0] === 'share' && parts[1]) return parts[1]
+            if (parts[0] === 'stories' && parts[2]) return parts[2]
+        } catch {
+            // Fall back to the path pattern below for non-absolute URLs.
+        }
+        const match = raw.match(/\/(?:share|stories)\/(?:[^/]+\/)?([A-Za-z0-9_-]+)/)
+        if (!match?.[1]) throw new Error(`Unable to extract share code from ${raw}`)
+        return match[1]
+    }
+
+    /** Decode a share code into its type and pk, mirroring instagrapi. */
+    public shareInfo(codeOrUrl: string): { type: string; pk: string } {
+        const code = /^https?:\/\//i.test(codeOrUrl) ? this.shareCodeFromUrl(codeOrUrl) : codeOrUrl
+        const normalized = code.replace(/-/g, '+').replace(/_/g, '/')
+        const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
+        const decoded = Buffer.from(padded, 'base64').toString('utf8')
+        const [type, pk] = decoded.split('\x1d')
+        if (!type || !pk) throw new Error(`Invalid Instagram share code: ${code}`)
+        return { type, pk }
+    }
+
+    /** Resolve a share URL into its type and pk. */
+    public shareInfoByUrl(url: string): { type: string; pk: string } {
+        return this.shareInfo(this.shareCodeFromUrl(url))
     }
 
     public async like(mediaId: string | number, revert = false): Promise<boolean> {
@@ -140,20 +246,37 @@ export class PostsCoordinator {
         return this.save(mediaId, collectionPk, true)
     }
 
-    public async pin(pk: string | number, revert = false): Promise<boolean> {
+    /**
+     * Pin/unpin any timeline media (posts, reels/clips, etc.).
+     * `profileGrid` controls the target grid: omit for main profile grid, 'clips' for Reels grid.
+     */
+    public async pin(
+        pk: string | number,
+        revert = false,
+        options: { profileGrid?: 'clips' | 'main' | string } = {}
+    ): Promise<boolean> {
         const id = mediaIdToPk(pk)
         const action = revert ? 'unpin' : 'pin'
+        const data: Record<string, unknown> = { post_id: id }
+        if (options.profileGrid) data.profile_grid = options.profileGrid
         return boolFromStatus(
-            await postWithDefaults(
-                this.deps,
-                `users/${this.deps.session.userId ?? '0'}/media/${id}/${action}/`,
-                {}
-            )
+            await postWithDefaults(this.deps, `users/${action}_timeline_media/`, data)
         )
     }
 
-    public async unpin(pk: string | number): Promise<boolean> {
-        return this.pin(pk, true)
+    public async unpin(
+        pk: string | number,
+        options: { profileGrid?: 'clips' | 'main' | string } = {}
+    ): Promise<boolean> {
+        return this.pin(pk, true, options)
+    }
+
+    public async clipPin(pk: string | number, revert = false): Promise<boolean> {
+        return this.pin(pk, revert, { profileGrid: 'clips' })
+    }
+
+    public async clipUnpin(pk: string | number): Promise<boolean> {
+        return this.clipPin(pk, true)
     }
 
     public uploadStatus(postClientId: string): Promise<JsonRecord> {

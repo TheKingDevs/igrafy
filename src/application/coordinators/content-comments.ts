@@ -9,6 +9,7 @@ import {
     type ContentCoordinatorDependencies,
     type JsonRecord
 } from './content-shared.js'
+import { asArray, asRecord } from '../../shared/utils.js'
 
 export interface CommentsCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -29,6 +30,52 @@ export class CommentsCoordinator {
             amount,
             ['comments']
         )
+    }
+
+    /** Bulk comment summaries for one or more media items. */
+    public commentInfos(mediaIds: ReadonlyArray<string | number> | string): Promise<JsonRecord> {
+        const joined = Array.isArray(mediaIds)
+            ? mediaIds.map((id) => mediaIdToPk(id)).join(',')
+            : String(mediaIds)
+        return get(this.deps.api, 'media/comment_infos/', {
+            can_support_carousel_mentions: 'false',
+            media_ids: joined
+        })
+    }
+
+    /** Stream comments with the app's min/max cursors. */
+    public async streamComments(
+        mediaId: string | number,
+        options: { minId?: string; maxId?: string; amount?: number } = {}
+    ): Promise<{ comments: JsonRecord[]; minId?: string; maxId?: string }> {
+        const id = mediaIdToPk(mediaId)
+        const params: Record<string, string> = {
+            can_support_threading: 'true',
+            inventory_source: 'explore_story',
+            analytics_module: 'comments_v2_feed_timeline',
+            is_carousel_bumped_post: 'false',
+            feed_position: '1'
+        }
+        if (options.minId) params.min_id = options.minId
+        if (options.maxId) params.max_id = options.maxId
+        const response = await get(this.deps.api, `media/${id}/stream_comments/`, params)
+        const rows = Array.isArray(response.stream_rows) ? response.stream_rows : [response]
+        const comments: JsonRecord[] = []
+        for (const row of rows) {
+            const record = asRecord(row)
+            for (const comment of asArray(record.comments)) {
+                comments.push(asRecord(comment))
+                if (options.amount && comments.length >= options.amount) break
+            }
+            if (options.amount && comments.length >= options.amount) break
+        }
+        const minId = response.next_min_id ?? response.min_id
+        const maxId = response.next_max_id ?? response.max_id
+        return {
+            comments,
+            minId: typeof minId === 'string' ? minId : undefined,
+            maxId: typeof maxId === 'string' ? maxId : undefined
+        }
     }
 
     public replies(

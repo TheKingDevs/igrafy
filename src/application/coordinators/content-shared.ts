@@ -101,9 +101,11 @@ export const paginate = async (
     if (limit === 0) return []
     const results: JsonRecord[] = []
     let maxId: string | undefined
-    let seenCursor: string | undefined
+    const seenCursors = new Set<string>()
+    let pages = 0
+    const maxPages = 200
 
-    while (true) {
+    while (pages++ < maxPages) {
         const page = await fetchPage(maxId)
         let items = extractItems(page, keys)
         if (items.length === 0) {
@@ -128,10 +130,11 @@ export const paginate = async (
                 break
             }
         }
-        if (!next || next === seenCursor || items.length === 0) return results
-        seenCursor = next
+        if (!next || seenCursors.has(next) || items.length === 0) return results
+        seenCursors.add(next)
         maxId = next
     }
+    return results
 }
 
 export const mediaIdToPk = (value: string | number | bigint): string => {
