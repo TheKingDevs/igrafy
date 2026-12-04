@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import { asArray, asRecord } from '../../shared/utils.js'
@@ -16,6 +17,7 @@ import {
 
 export interface StoriesCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort
+    readonly context: RequestContext
     readonly session: SessionData
 }
 
@@ -150,21 +152,88 @@ export class StoriesCoordinator {
         )
     }
 
-    public async download(storyPk: string | number, folder = '.'): Promise<string> {
-        const story = await this.info(storyPk)
-        const candidates = [
-            ...asArray(asRecord(story.video_versions)).map((item) => asRecord(item).url),
-            ...asArray(asRecord(asRecord(story.image_versions2).candidates)).map(
-                (item) => asRecord(item).url
-            )
-        ].filter((value): value is string => typeof value === 'string' && value.length > 0)
-        const url = candidates[0]
+    private static pickBestUrl(candidates: unknown[]): string | undefined {
+        const records = candidates.map((item) => asRecord(item))
+        records.sort((a, b) => {
+            const aw = Number(a.width ?? 0)
+            const ah = Number(a.height ?? 0)
+            const bw = Number(b.width ?? 0)
+            const bh = Number(b.height ?? 0)
+            const ascore = aw * ah || aw || ah
+            const bscore = bw * bh || bw || bh
+            return bscore - ascore
+        })
+        for (const candidate of records) {
+            const url = candidate.url
+            if (typeof url === 'string' && url.length > 0) return url
+        }
+        return undefined
+    }
+
+    private static extractStoryMediaUrl(story: JsonRecord): string | undefined {
+        const video = this.pickBestUrl(asArray(story.video_versions))
+        if (video) return video
+        const image = this.pickBestUrl(asArray(asRecord(story.image_versions2).candidates))
+        if (image) return image
+        const carousel = asArray(story.carousel_media)
+        for (const item of carousel) {
+            const nested = this.extractStoryMediaUrl(asRecord(item))
+            if (nested) return nested
+        }
+        return undefined
+    }
+
+    public async download(
+        storyPk: string | number,
+        folder = '.',
+        storyItem?: JsonRecord
+    ): Promise<string> {
+        let story: JsonRecord | undefined = storyItem
+        let url = story ? StoriesCoordinator.extractStoryMediaUrl(story) : undefined
+        if (!url) {
+            try {
+                story = await this.info(storyPk)
+                url = StoriesCoordinator.extractStoryMediaUrl(story)
+            } catch (error) {
+                // Fallback: some story IDs are not resolvable via media/info but are downloadable from feed payload URLs.
+                if (storyItem) {
+                    url = StoriesCoordinator.extractStoryMediaUrl(storyItem)
+                }
+                if (!url) {
+                    const message = error instanceof Error ? error.message : String(error)
+                    throw new Error(`Story ${String(storyPk)} unavailable for info download (${message})`)
+                }
+            }
+        }
         if (!url) throw new Error(`No downloadable media found for story ${String(storyPk)}`)
-        const media = await resolveMedia(url, fetch, { allowLocalPaths: false })
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
         await mkdir(folder, { recursive: true })
         const safeName = basename(media.filename) || 'media.bin'
         const path = join(folder, `${mediaIdToPk(storyPk)}-${safeName}`)
         await writeFile(path, media.data)
         return path
+    }
+
+    public async downloadByUrl(url: string, folder = '.', filename?: string): Promise<string> {
+        if (url.includes('/stories/')) {
+            return this.download(this.pkFromUrl(url), folder)
+        }
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
+        await mkdir(folder, { recursive: true })
+        const safeName = basename(filename ?? media.filename ?? 'story.bin')
+        const path = join(folder, safeName)
+        await writeFile(path, media.data)
+        return path
+    }
+
+    public async downloadMany(userId: string | number, folder = '.', amount?: number): Promise<string[]> {
+        const stories = await this.userStories(userId, amount)
+        const paths: string[] = []
+        for (const story of stories) {
+            const pk = story.pk ?? story.id
+            if (pk === undefined || pk === null) continue
+            paths.push(await this.download(String(pk), folder, story))
+        }
+        return paths
     }
 }

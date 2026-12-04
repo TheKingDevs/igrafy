@@ -349,16 +349,83 @@ describe('content coordinators', () => {
     })
 
     it('StoriesCoordinator.pkFromUrl extracts story pk', () => {
-        const coordinator = new StoriesCoordinator({ api: {} as never, session: makeSession() })
+        const coordinator = new StoriesCoordinator({
+            api: {} as never,
+            session: makeSession(),
+            context: { fetchImpl: fetch as never } as never
+        })
         assert.equal(
             coordinator.pkFromUrl('https://www.instagram.com/stories/dhbastards/2581281926631793076/'),
             '2581281926631793076'
         )
     })
 
+    it('StoriesCoordinator.download uses best candidate and context fetch', async () => {
+        const { api } = makeApi({
+            items: [
+                {
+                    pk: 777,
+                    image_versions2: {
+                        candidates: [
+                            { width: 100, url: 'https://cdn/small.jpg' },
+                            { width: 1080, url: 'https://cdn/big.jpg' }
+                        ]
+                    }
+                }
+            ]
+        })
+        let seenUrl = ''
+        const fetchImpl: typeof fetch = async (input) => {
+            seenUrl = String(input)
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: { 'content-type': 'image/jpeg' }
+            })
+        }
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl } as never
+        })
+        const out = await coordinator.download('777_42', '/tmp/opencode')
+        assert.equal(seenUrl, 'https://cdn/big.jpg')
+        assert.match(out, /\/777-.*\.jpg$/)
+    })
+
+    it('StoriesCoordinator.download falls back to story item URL when info fails', async () => {
+        const api = {
+            request: async () => {
+                throw new Error('Media not found or unavailable')
+            }
+        }
+        let seenUrl = ''
+        const fetchImpl: typeof fetch = async (input) => {
+            seenUrl = String(input)
+            return new Response(new Uint8Array([9, 9]), { headers: { 'content-type': 'video/mp4' } })
+        }
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl } as never
+        })
+        const out = await coordinator.download(
+            '4044742481659031000',
+            '/tmp/opencode',
+            {
+                pk: 4044742481659031000,
+                video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
+            }
+        )
+        assert.equal(seenUrl, 'https://cdn/story.mp4')
+        assert.match(out, /4044742481659031000-.*\.mp4$/)
+    })
+
     it('StoriesCoordinator.like posts story like', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
-        const coordinator = new StoriesCoordinator({ api: api as never, session: makeSession() })
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl: fetch as never } as never
+        })
 
         const result = await coordinator.like('777_42')
 
