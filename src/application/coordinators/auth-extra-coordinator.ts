@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto'
-import type { DeviceSettings } from '../../domain/types/device.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import type { Logger } from '../ports/logger.js'
-import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
-import { safeMerge } from '../../shared/url-guard.js'
+import type { DeviceSettings } from '@domain/types/device.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
+import { safeMerge } from '@shared/url-guard.js'
 
 type JsonRecord = Record<string, unknown>
 

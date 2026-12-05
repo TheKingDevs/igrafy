@@ -1,5 +1,5 @@
-import type { RealtimeCoordinator } from '../coordinators/realtime-coordinator.js'
-import { sleep } from '../../utils/time.js'
+import type { RealtimeCoordinator } from '@application/coordinators/realtime-coordinator.js'
+import { sleep } from '@utils/time.js'
 
 export interface TypingEffectOptions {
     /** Use zero to keep the indicator active until `typingEffectStop` is called. */

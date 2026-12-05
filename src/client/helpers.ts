@@ -9,29 +9,29 @@ import type {
     IGQuote,
     IGRecipient,
     IGStickerUploadResult
-} from '../domain/types/message.js'
-import type { InstantHistory, InstantPublishResult } from '../domain/types/instants.js'
+} from '@domain/types/message.js'
+import type { InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
     IGThreadThemeChangeResult
-} from '../domain/types/thread-theme.js'
-import type { CutoutStickerOptions } from '../infra/media/cutout-sticker-client.js'
-import type { InstantSendOptions } from '../application/coordinators/instants-coordinator.js'
+} from '@domain/types/thread-theme.js'
+import type { CutoutStickerOptions } from '@infra/media/cutout-sticker-client.js'
+import type { InstantSendOptions } from '@application/coordinators/instants-coordinator.js'
 import type {
     MarkOnlineOptions,
     MarkOnlineResult,
     ReactionEffectOptions,
     TypingEffectOptions,
     TypingEffectResult
-} from '../application/use-cases/index.js'
+} from '@application/use-cases/index.js'
 import type {
     IGAuthResult,
     IGLoginLink,
     IGLoginLinkCompletion,
     IGLoginLinkCreateOptions,
     IGLoginLinkSessionInput
-} from '../domain/types/auth.js'
+} from '@domain/types/auth.js'
 
 /** Standalone alias for `client.send(to, content, options)`. */
 export const send = (

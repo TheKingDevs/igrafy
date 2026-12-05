@@ -1,13 +1,7 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
-import { withDefaultData } from '../ports/private-api.js'
-import {
-    asArray,
-    asRecord,
-    decodeShortcode,
-    encodeShortcode,
-    generateUuid
-} from '../../shared/utils.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
+import { withDefaultData } from '@application/ports/private-api.js'
+import { asArray, asRecord, decodeShortcode, encodeShortcode, generateUuid } from '@shared/utils.js'
 
 export interface ContentCoordinatorDependencies {
     readonly api: PrivateApiPort

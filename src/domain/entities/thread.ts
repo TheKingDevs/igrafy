@@ -4,8 +4,8 @@ import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
     IGThreadThemeOption
-} from '../types/thread-theme.js'
-import { asArray, asRecord, fromMicroseconds } from '../../shared/utils.js'
+} from '@domain/types/thread-theme.js'
+import { asArray, asRecord, fromMicroseconds } from '@shared/utils.js'
 
 /** Domain entity for a Direct conversation. */
 export class IGThread {

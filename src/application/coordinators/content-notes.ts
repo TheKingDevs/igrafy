@@ -1,9 +1,9 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import { asArray, asRecord } from '../../shared/utils.js'
-import { compactJson } from '../../utils/json.js'
-import { INSTAGRAM_PRIVATE_DOC_ID_GRAPHQL_URL } from '../../shared/instagram-links.js'
-import { generateUuid } from '../../utils/random.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { asArray, asRecord } from '@shared/utils.js'
+import { compactJson } from '@utils/json.js'
+import { INSTAGRAM_PRIVATE_DOC_ID_GRAPHQL_URL } from '@shared/instagram-links.js'
+import { generateUuid } from '@utils/random.js'
 import {
     boolFromStatus,
     get,

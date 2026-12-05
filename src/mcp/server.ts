@@ -1,4 +1,4 @@
-import type { IGClient } from '../client/IGClient.js'
+import type { IGClient } from '@client/IGClient.js'
 import {
     errorResponse,
     isMcpJsonObject,

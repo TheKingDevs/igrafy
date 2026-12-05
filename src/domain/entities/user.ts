@@ -1,4 +1,4 @@
-import { asRecord } from '../../shared/utils.js'
+import { asRecord } from '@shared/utils.js'
 
 /** Normalized short user profile used by Direct threads. */
 export class IGUser {

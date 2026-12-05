@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import { RelationshipsCoordinator } from '../relationships-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import { RelationshipsCoordinator } from '@application/coordinators/relationships-coordinator.js'
 
 type JsonRecord = Record<string, unknown>
 

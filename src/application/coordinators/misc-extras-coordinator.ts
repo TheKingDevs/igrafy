@@ -1,6 +1,6 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import { compactJson } from '../../shared/utils.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { compactJson } from '@shared/utils.js'
 import {
     asJsonRecord,
     get,

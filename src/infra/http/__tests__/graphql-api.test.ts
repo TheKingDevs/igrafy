@@ -4,12 +4,12 @@ import {
     normalizeRequestOptions,
     type PrivateApiPort,
     type PrivateRequestOptions
-} from '../../../application/ports/private-api.js'
-import { createNoopLogger } from '../../../application/ports/logger.js'
-import { ClientForbiddenError, InstagramError } from '../../../domain/errors.js'
-import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
-import type { RequestContext } from '../private-api.js'
-import { GraphQlApi } from '../graphql-api.js'
+} from '@application/ports/private-api.js'
+import { createNoopLogger } from '@application/ports/logger.js'
+import { ClientForbiddenError, InstagramError } from '@domain/errors.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { GraphQlApi } from '@infra/http/graphql-api.js'
 
 interface PrivateCall {
     readonly endpoint: string

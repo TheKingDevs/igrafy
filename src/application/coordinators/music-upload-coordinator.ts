@@ -1,7 +1,7 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import { resolveMedia, type MediaSource } from '../../infra/media/media.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { resolveMedia, type MediaSource } from '@infra/media/media.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 
 /** Dependencies used by the music-aware upload helpers. */
 export interface MusicUploadCoordinatorDependencies {

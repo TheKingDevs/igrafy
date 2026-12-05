@@ -1,4 +1,4 @@
-import { FileSessionStore, IGClient, MemorySessionStore } from '../../../src/index.js'
+import { FileSessionStore, IGClient, MemorySessionStore } from '@src/index.js'
 
 async function main(): Promise<void> {
     const memory = new MemorySessionStore()

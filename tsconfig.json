@@ -12,7 +12,24 @@
         "noUncheckedIndexedAccess": false,
         "noFallthroughCasesInSwitch": true,
         "noImplicitReturns": true,
-        "types": ["node"]
+        "types": ["node"],
+        "baseUrl": ".",
+        "paths": {
+            "@src/*": ["src/*"],
+            "@core/*": ["src/core/*"],
+            "@domain/*": ["src/domain/*"],
+            "@application/*": ["src/application/*"],
+            "@infra/*": ["src/infra/*"],
+            "@client/*": ["src/client/*"],
+            "@shared/*": ["src/shared/*"],
+            "@utils/*": ["src/utils/*"],
+            "@types/*": ["src/types/*"],
+            "@mcp/*": ["src/mcp/*"],
+            "@compatibility/*": ["src/compatibility/*"],
+            "@realtime/*": ["src/realtime/*"],
+            "@docs/*": ["docs/*"],
+            "@examples/*": ["examples/*"]
+        }
     },
     "include": ["src/**/*.ts", "examples/**/*.ts"]
 }

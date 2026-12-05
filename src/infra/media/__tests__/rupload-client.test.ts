@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { RequestContext } from '../../http/private-api.js'
-import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
-import { RuploadClient } from '../rupload-client.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import { RuploadClient } from '@infra/media/rupload-client.js'
 
 describe('RuploadClient', () => {
     it('sends the audio attachment type on both the probe and the upload', async () => {

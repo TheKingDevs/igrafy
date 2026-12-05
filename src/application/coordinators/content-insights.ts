@@ -1,6 +1,6 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import { asRecord } from '../../shared/utils.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { asRecord } from '@shared/utils.js'
 import { post, type ContentCoordinatorDependencies, type JsonRecord } from './content-shared.js'
 
 export interface InsightsCoordinatorDependencies extends ContentCoordinatorDependencies {

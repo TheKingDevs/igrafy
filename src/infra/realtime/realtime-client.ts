@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
-import type { IGRealtimeSession } from '../../application/ports/realtime.js'
-import type { IGRealtimeOptions } from '../../domain/types/client.js'
-import type { IGClientEventMap, IGDirectRealtimeEvent } from '../../domain/types/events.js'
-import { toError } from '../../domain/errors.js'
-import { generateUuid } from '../../shared/utils.js'
-import { IG_REALTIME_CONSTANTS } from '../config/constants.js'
+import type { IGRealtimeSession } from '@application/ports/realtime.js'
+import type { IGRealtimeOptions } from '@domain/types/client.js'
+import type { IGClientEventMap, IGDirectRealtimeEvent } from '@domain/types/events.js'
+import { toError } from '@domain/errors.js'
+import { generateUuid } from '@shared/utils.js'
+import { IG_REALTIME_CONSTANTS } from '@infra/config/constants.js'
 import {
     compressPayload,
     decodePacket,

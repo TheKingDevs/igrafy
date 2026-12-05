@@ -1,4 +1,4 @@
-import type { IGRealtimeOptions } from '../../domain/types/client.js'
+import type { IGRealtimeOptions } from '@domain/types/client.js'
 
 export interface ReconnectPolicyOptions {
     readonly enabled: boolean

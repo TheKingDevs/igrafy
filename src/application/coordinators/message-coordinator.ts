@@ -1,11 +1,11 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { Logger } from '../ports/logger.js'
-import type { PrivateApi, RequestContext } from '../../infra/http/private-api.js'
-import { withDefaultData } from '../ports/private-api.js'
-import type { IGMessageActions } from '../../domain/ports/message-actions.js'
-import type { SessionData } from '../../domain/types/session.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApi, RequestContext } from '@infra/http/private-api.js'
+import { withDefaultData } from '@application/ports/private-api.js'
+import type { IGMessageActions } from '@domain/ports/message-actions.js'
+import type { SessionData } from '@domain/types/session.js'
 import type {
     IGSendMessageContent,
     IGSendMessageOptions,
@@ -21,25 +21,25 @@ import type {
     IGMediaViewMode,
     IGMusicCardOptions,
     IGReelsAudioCardOptions
-} from '../../domain/types/message.js'
-import { IGMessage } from '../../domain/entities/message.js'
-import { retryOperation } from '../../core/retry.js'
-import { isRetryableSendError, validateSendOptions } from '../../utils/validation.js'
-import { asRecord, compactJson } from '../../utils/json.js'
-import { IG_API_CONSTANTS } from '../../infra/config/constants.js'
+} from '@domain/types/message.js'
+import { IGMessage } from '@domain/entities/message.js'
+import { retryOperation } from '@core/retry.js'
+import { isRetryableSendError, validateSendOptions } from '@utils/validation.js'
+import { asRecord, compactJson } from '@utils/json.js'
+import { IG_API_CONSTANTS } from '@infra/config/constants.js'
 import {
     computeWaveform,
     defaultWaveform,
     parseMp4Metadata,
     resolveMedia,
     type ResolvedMedia
-} from '../../infra/media/media.js'
-import { applyRecordingEffect } from '../../infra/media/recording-effect.js'
-import type { RuploadClient } from '../../infra/media/rupload-client.js'
+} from '@infra/media/media.js'
+import { applyRecordingEffect } from '@infra/media/recording-effect.js'
+import type { RuploadClient } from '@infra/media/rupload-client.js'
 import type {
     CutoutStickerClient,
     CutoutStickerOptions
-} from '../../infra/media/cutout-sticker-client.js'
+} from '@infra/media/cutout-sticker-client.js'
 
 export interface MessageCoordinatorDependencies {
     readonly api: PrivateApi

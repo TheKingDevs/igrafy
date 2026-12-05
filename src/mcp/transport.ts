@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
-import { assertSafeHttpUrl } from '../shared/url-guard.js'
+import { assertSafeHttpUrl } from '@shared/url-guard.js'
 import { parseMcpMessage } from './json-rpc.js'
 import type { McpMessage, McpTransport } from './types.js'
 

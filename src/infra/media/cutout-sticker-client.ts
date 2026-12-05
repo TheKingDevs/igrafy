@@ -1,13 +1,13 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import type { PrivateApiPort } from '../../application/ports/private-api.js'
-import type { IGStickerUploadResult } from '../../domain/types/message.js'
-import type { RequestContext } from '../http/private-api.js'
-import { compactJson } from '../../utils/json.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import type { IGStickerUploadResult } from '@domain/types/message.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { compactJson } from '@utils/json.js'
 import { resolveMedia, type MediaSource } from './media.js'
-import { safeMerge } from '../../shared/url-guard.js'
-import { instagramRuploadUrl } from '../../shared/instagram-links.js'
+import { safeMerge } from '@shared/url-guard.js'
+import { instagramRuploadUrl } from '@shared/instagram-links.js'
 
-export type { IGStickerUploadResult } from '../../domain/types/message.js'
+export type { IGStickerUploadResult } from '@domain/types/message.js'
 
 export interface CutoutStickerOptions {
     readonly manualBox?: readonly [number, number, number, number]

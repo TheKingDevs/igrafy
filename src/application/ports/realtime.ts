@@ -1,6 +1,6 @@
 import type { Logger } from './logger.js'
 import type { PrivateRequestOptions } from './private-api.js'
-import type { IGRealtimeOptions } from '../../domain/types/client.js'
+import type { IGRealtimeOptions } from '@domain/types/client.js'
 
 /** Session state the realtime adapters need from the client aggregate. */
 export interface IGRealtimeSession {

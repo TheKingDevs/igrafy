@@ -1,4 +1,4 @@
-import { IGClient } from '../../../src/index.js'
+import { IGClient } from '@src/index.js'
 
 const client = new IGClient({
     sessionStore: 'memory',

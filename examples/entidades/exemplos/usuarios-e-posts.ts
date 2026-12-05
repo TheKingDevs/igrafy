@@ -1,4 +1,4 @@
-import { asRecord, decodeShortcode, IGClient } from '../../../src/index.js'
+import { asRecord, decodeShortcode, IGClient } from '@src/index.js'
 
 const client = new IGClient({
     sessionPath: './sessao.json',

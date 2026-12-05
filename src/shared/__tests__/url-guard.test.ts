@@ -6,7 +6,7 @@ import {
     isPrivateHost,
     redactUrl,
     safeMerge
-} from '../url-guard.js'
+} from '@shared/url-guard.js'
 
 describe('url guard', () => {
     it('blocks private hosts, credentials and non-http protocols', () => {

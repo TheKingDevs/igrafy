@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { SessionData, SessionStore } from '../../domain/types/session.js'
+import type { SessionData, SessionStore } from '@domain/types/session.js'
 import { FileSessionStore, MemorySessionStore } from './session-store.js'
 
 const SESSION_KEY = 'default'

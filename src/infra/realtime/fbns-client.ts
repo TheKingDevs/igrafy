@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import type { IGRealtimeSession } from '../../application/ports/realtime.js'
-import type { IGRealtimeOptions } from '../../domain/types/client.js'
-import { toError } from '../../domain/errors.js'
-import { IG_FBNS_CONSTANTS } from '../config/constants.js'
+import type { IGRealtimeSession } from '@application/ports/realtime.js'
+import type { IGRealtimeOptions } from '@domain/types/client.js'
+import { toError } from '@domain/errors.js'
+import { IG_FBNS_CONSTANTS } from '@infra/config/constants.js'
 import {
     compressPayload,
     decodePacket,

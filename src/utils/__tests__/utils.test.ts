@@ -7,7 +7,7 @@ import {
     generateToken,
     jsonIds,
     parseAuthorizationHeader
-} from '../index.js'
+} from '@utils/index.js'
 
 describe('public utilities', () => {
     it('round-trips media ids and shortcodes', () => {

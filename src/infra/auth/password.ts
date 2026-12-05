@@ -7,8 +7,8 @@ import {
     randomBytes,
     type KeyObject
 } from 'node:crypto'
-import type { PrivateRequestOptions } from '../../application/ports/private-api.js'
-import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '../../shared/instagram-links.js'
+import type { PrivateRequestOptions } from '@application/ports/private-api.js'
+import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 
 /** Minimal HTTP surface needed to fetch and use Instagram's password key. */
 export interface PasswordApi {

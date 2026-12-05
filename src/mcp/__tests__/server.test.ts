@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { IGClient } from '../../client/IGClient.js'
-import { IgrafyMcpClient } from '../client.js'
-import { IgrafyMcpServer } from '../server.js'
-import { createIgrafyMcpTools } from '../tools.js'
-import { createInMemoryMcpTransports } from '../transport.js'
-import type { McpMessage, McpTool } from '../types.js'
+import { IGClient } from '@client/IGClient.js'
+import { IgrafyMcpClient } from '@mcp/client.js'
+import { IgrafyMcpServer } from '@mcp/server.js'
+import { createIgrafyMcpTools } from '@mcp/tools.js'
+import { createInMemoryMcpTransports } from '@mcp/transport.js'
+import type { McpMessage, McpTool } from '@mcp/types.js'
 
 const makeIgClient = (): IGClient =>
     new IGClient({

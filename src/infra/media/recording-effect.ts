@@ -2,15 +2,15 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { UnsupportedError } from '../../domain/errors.js'
-import { IG_INSTAGRAM_VOICE_EFFECTS } from '../../domain/types/message.js'
+import { UnsupportedError } from '@domain/errors.js'
+import { IG_INSTAGRAM_VOICE_EFFECTS } from '@domain/types/message.js'
 import type {
     IGRecordingEffectAdapter,
     IGRecordingEffectInput,
     IGRecordingEffectName,
     IGRecordingEffectOutput,
     IGNativeVoiceEffectName
-} from '../../domain/types/message.js'
+} from '@domain/types/message.js'
 
 interface PcmAudio {
     readonly samples: Int16Array

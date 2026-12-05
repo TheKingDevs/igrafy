@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type {
-    PrivateApiPort,
-    PrivateRequestOptions
-} from '../../../application/ports/private-api.js'
-import type { RequestContext } from '../../http/private-api.js'
-import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
-import { CutoutStickerClient } from '../cutout-sticker-client.js'
+import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import { CutoutStickerClient } from '@infra/media/cutout-sticker-client.js'
 
 describe('CutoutStickerClient', () => {
     it('uploads an image and configures it as a cutout sticker', async () => {

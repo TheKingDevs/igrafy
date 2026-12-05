@@ -1,18 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { SessionData } from '../../domain/types/session.js'
-import { instagramRuploadUrl } from '../../shared/instagram-links.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import {
-    mimeTypeFor,
-    parseMp4Metadata,
-    resolveMedia,
-    sniffMimeType
-} from '../../infra/media/media.js'
-import { asRecord } from '../../utils/json.js'
-import { generateUuid } from '../../utils/random.js'
-import { withDefaultData, type PrivateApiPort } from '../ports/private-api.js'
-import { safeMerge } from '../../shared/url-guard.js'
+import type { SessionData } from '@domain/types/session.js'
+import { instagramRuploadUrl } from '@shared/instagram-links.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { mimeTypeFor, parseMp4Metadata, resolveMedia, sniffMimeType } from '@infra/media/media.js'
+import { asRecord } from '@utils/json.js'
+import { generateUuid } from '@utils/random.js'
+import { withDefaultData, type PrivateApiPort } from '@application/ports/private-api.js'
+import { safeMerge } from '@shared/url-guard.js'
 
 /** Raw JSON returned by the private API and upload endpoints. */
 export type JsonRecord = Record<string, unknown>

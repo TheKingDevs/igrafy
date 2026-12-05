@@ -1,14 +1,14 @@
 import type { RequestContext } from './private-api.js'
-import { errorFromResponse, InstagramError } from '../../domain/errors.js'
+import { errorFromResponse, InstagramError } from '@domain/errors.js'
 import {
     INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL,
     INSTAGRAM_PUBLIC_GRAPHQL_URL,
     INSTAGRAM_TOP_SEARCH_URL,
     INSTAGRAM_WWW_ORIGIN,
     INSTAGRAM_WWW_URL
-} from '../../shared/instagram-links.js'
-import { asArray, asRecord, compactJson } from '../../utils/json.js'
-import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
+} from '@shared/instagram-links.js'
+import { asArray, asRecord, compactJson } from '@utils/json.js'
+import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '@shared/url-guard.js'
 
 const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
 const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL

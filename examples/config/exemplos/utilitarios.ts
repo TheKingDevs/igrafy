@@ -6,7 +6,7 @@ import {
     parseRetryAfterMs,
     redactUrl,
     safeMerge
-} from '../../../src/index.js'
+} from '@src/index.js'
 
 function main(): void {
     console.log('User agent:', buildUserAgent(IG_DEFAULT_DEVICE, 'pt_BR'))

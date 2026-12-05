@@ -3,11 +3,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
-import type { RequestContext } from '../../../infra/http/private-api.js'
-import type { PrivateApiPort } from '../../ports/private-api.js'
-import { MediaExtrasCoordinator } from '../media-extras-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { MediaExtrasCoordinator } from '@application/coordinators/media-extras-coordinator.js'
 
 interface ApiCall {
     readonly endpoint: string

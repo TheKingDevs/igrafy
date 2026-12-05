@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { IGClient } from '../../client/IGClient.js'
-import { createIgrafyMcpTools } from '../tools.js'
+import type { IGClient } from '@client/IGClient.js'
+import { createIgrafyMcpTools } from '@mcp/tools.js'
 
 describe('MCP tools', () => {
     it('redacts session credentials from the restore result', async () => {

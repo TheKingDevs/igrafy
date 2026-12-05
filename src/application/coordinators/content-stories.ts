@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import { asArray, asRecord } from '../../shared/utils.js'
-import { resolveMedia } from '../../infra/media/media.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { asArray, asRecord } from '@shared/utils.js'
+import { resolveMedia } from '@infra/media/media.js'
 import {
     boolFromStatus,
     get,

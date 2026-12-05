@@ -1,7 +1,7 @@
-import type { Logger } from '../ports/logger.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import type { PrivateApi } from '../../infra/http/private-api.js'
-import type { SessionData } from '../../domain/types/session.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import type { PrivateApi } from '@infra/http/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
 import type {
     IGAuthResult,
     IGLoginLink,
@@ -9,15 +9,15 @@ import type {
     IGLoginLinkCreateOptions,
     IGLoginLinkSessionInput,
     IGLoginLinkStatus
-} from '../../domain/types/auth.js'
-import { ChallengeRequired, InstagramError, TwoFactorRequired } from '../../domain/errors.js'
-import { buildAuthorizationHeader, generateJazoest, generateUuid } from '../../shared/utils.js'
-import { encryptPassword } from '../../infra/auth/password.js'
+} from '@domain/types/auth.js'
+import { ChallengeRequired, InstagramError, TwoFactorRequired } from '@domain/errors.js'
+import { buildAuthorizationHeader, generateJazoest, generateUuid } from '@shared/utils.js'
+import { encryptPassword } from '@infra/auth/password.js'
 import {
     INSTAGRAM_LOGIN_URL,
     INSTAGRAM_WWW_ORIGIN,
     INSTAGRAM_WWW_URL
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({

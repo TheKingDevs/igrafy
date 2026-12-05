@@ -1,11 +1,11 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import { asArray, asRecord, compactJson, generateUuid } from '../../shared/utils.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { asArray, asRecord, compactJson, generateUuid } from '@shared/utils.js'
 import {
     INSTAGRAM_PRIVATE_GRAPHQL_URL,
     INSTAGRAM_WEB_GRAPHQL_URL,
     INSTAGRAM_WEB_HOST
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 import { get, paginate, post, postWithDefaults, type JsonRecord } from './content-shared.js'
 
 export interface RelationshipsCoordinatorDependencies {

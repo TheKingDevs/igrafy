@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { PresenceCoordinator } from '../../coordinators/presence-coordinator.js'
-import type { RealtimeCoordinator } from '../../coordinators/realtime-coordinator.js'
-import { MarkOnlineUseCase } from '../mark-online-use-case.js'
-import { ReactionEffectUseCase } from '../reaction-effect-use-case.js'
-import { TypingEffectUseCase } from '../typing-effect-use-case.js'
+import type { PresenceCoordinator } from '@application/coordinators/presence-coordinator.js'
+import type { RealtimeCoordinator } from '@application/coordinators/realtime-coordinator.js'
+import { MarkOnlineUseCase } from '@application/use-cases/mark-online-use-case.js'
+import { ReactionEffectUseCase } from '@application/use-cases/reaction-effect-use-case.js'
+import { TypingEffectUseCase } from '@application/use-cases/typing-effect-use-case.js'
 
 const realtimeStub = (calls: Array<[string, unknown[]]>) =>
     ({

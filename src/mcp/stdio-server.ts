@@ -1,4 +1,4 @@
-import { IGClient } from '../client/IGClient.js'
+import { IGClient } from '@client/IGClient.js'
 import { IgrafyMcpServer } from './server.js'
 import { createStdioMcpTransport } from './transport.js'
 

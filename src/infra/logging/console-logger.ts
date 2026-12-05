@@ -1,4 +1,4 @@
-import type { Logger, LogLevel } from '../../application/ports/logger.js'
+import type { Logger, LogLevel } from '@application/ports/logger.js'
 
 const LEVELS: Readonly<Record<LogLevel, number>> = Object.freeze({
     debug: 10,

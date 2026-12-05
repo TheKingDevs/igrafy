@@ -1,4 +1,4 @@
-import type { IGSendMessageOptions, IGMessagePublishResult } from '../types/message.js'
+import type { IGSendMessageOptions, IGMessagePublishResult } from '@domain/types/message.js'
 
 /** Application-facing actions a message entity can delegate to. */
 export interface IGMessageActions {

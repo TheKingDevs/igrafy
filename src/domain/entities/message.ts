@@ -1,6 +1,6 @@
-import type { IGMessageActions } from '../ports/message-actions.js'
-import type { IGSendMessageOptions, IGMessagePublishResult } from '../types/message.js'
-import { asRecord, fromMicroseconds, idList } from '../../shared/utils.js'
+import type { IGMessageActions } from '@domain/ports/message-actions.js'
+import type { IGSendMessageOptions, IGMessagePublishResult } from '@domain/types/message.js'
+import { asRecord, fromMicroseconds, idList } from '@shared/utils.js'
 
 export interface IGMessageReaction {
     readonly senderId: string

@@ -1,4 +1,4 @@
-import type { ThrottleRetryOptions } from '../../core/retry.js'
+import type { ThrottleRetryOptions } from '@core/retry.js'
 
 export interface PrivateRequestOptions {
     readonly data?: Record<string, unknown>

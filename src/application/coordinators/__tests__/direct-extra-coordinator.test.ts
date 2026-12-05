@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import { DirectExtraCoordinator } from '../direct-extra-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import { DirectExtraCoordinator } from '@application/coordinators/direct-extra-coordinator.js'
 
 interface Call {
     readonly endpoint: string

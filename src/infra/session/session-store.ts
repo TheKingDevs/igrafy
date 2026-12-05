@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { SessionData, SessionStore } from '../../domain/types/session.js'
+import type { SessionData, SessionStore } from '@domain/types/session.js'
 
 /** In-memory store, the default for short-lived workers and tests. */
 export class MemorySessionStore implements SessionStore {

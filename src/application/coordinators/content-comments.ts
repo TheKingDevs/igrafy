@@ -1,5 +1,5 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     boolFromStatus,
     get,
@@ -9,7 +9,7 @@ import {
     type ContentCoordinatorDependencies,
     type JsonRecord
 } from './content-shared.js'
-import { asArray, asRecord } from '../../shared/utils.js'
+import { asArray, asRecord } from '@shared/utils.js'
 
 export interface CommentsCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort

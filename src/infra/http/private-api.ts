@@ -1,36 +1,26 @@
-import type { DeviceSettings } from '../../domain/types/device.js'
-import type { SessionUuids } from '../../domain/types/session.js'
-import type { Logger } from '../../application/ports/logger.js'
+import type { DeviceSettings } from '@domain/types/device.js'
+import type { SessionUuids } from '@domain/types/session.js'
+import type { Logger } from '@application/ports/logger.js'
 import {
     normalizeRequestOptions,
     type PrivateRequestOptions
-} from '../../application/ports/private-api.js'
-import { errorFromResponse, InstagramError } from '../../domain/errors.js'
-import {
-    idList,
-    parseAuthorizationHeader,
-    randomDelay,
-    signedBody,
-    sleep
-} from '../../shared/utils.js'
+} from '@application/ports/private-api.js'
+import { errorFromResponse, InstagramError } from '@domain/errors.js'
+import { idList, parseAuthorizationHeader, randomDelay, signedBody, sleep } from '@shared/utils.js'
 import {
     IG_ANDROID_REGION_HINT,
     IG_ANDROID_SHBID,
     IG_ANDROID_SHBTS,
     IG_API_CONSTANTS
-} from '../config/constants.js'
-import {
-    redactThrottleContext,
-    throttleDelayMs,
-    type ThrottleRetryOptions
-} from '../../core/retry.js'
+} from '@infra/config/constants.js'
+import { redactThrottleContext, throttleDelayMs, type ThrottleRetryOptions } from '@core/retry.js'
 import {
     assertSafeHttpUrl,
     isAllowedInstagramHost,
     redactUrl,
     sanitizeRecord
-} from '../../shared/url-guard.js'
-import { instagramOrigin } from '../../shared/instagram-links.js'
+} from '@shared/url-guard.js'
+import { instagramOrigin } from '@shared/instagram-links.js'
 
 export interface RequestContext {
     domain: string

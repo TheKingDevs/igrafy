@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { applyRecordingEffect, createFfmpegRecordingEffect } from '../recording-effect.js'
-import { UnsupportedError } from '../../../domain/errors.js'
+import { applyRecordingEffect, createFfmpegRecordingEffect } from '@infra/media/recording-effect.js'
+import { UnsupportedError } from '@domain/errors.js'
 
 const makeWav = (samples: readonly number[]): Uint8Array => {
     const bytes = Buffer.allocUnsafe(44 + samples.length * 2)

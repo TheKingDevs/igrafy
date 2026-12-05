@@ -1,20 +1,16 @@
-import type { Logger } from '../ports/logger.js'
-import type { PrivateApi } from '../../infra/http/private-api.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { IGSendAttribute } from '../../domain/types/message.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApi } from '@infra/http/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { IGSendAttribute } from '@domain/types/message.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadThemeChangeResult
-} from '../../domain/types/thread-theme.js'
-import {
-    IGThread,
-    normalizeThemeId,
-    parseSelectableThreadThemes
-} from '../../domain/entities/thread.js'
-import { IGMessage } from '../../domain/entities/message.js'
-import { IGUser } from '../../domain/entities/user.js'
-import { DirectThreadNotFound, InstagramError } from '../../domain/errors.js'
-import { asArray, asRecord, generateUuid, idList } from '../../shared/utils.js'
+} from '@domain/types/thread-theme.js'
+import { IGThread, normalizeThemeId, parseSelectableThreadThemes } from '@domain/entities/thread.js'
+import { IGMessage } from '@domain/entities/message.js'
+import { IGUser } from '@domain/entities/user.js'
+import { DirectThreadNotFound, InstagramError } from '@domain/errors.js'
+import { asArray, asRecord, generateUuid, idList } from '@shared/utils.js'
 import { get, ok, postWithDefaults } from './content-shared.js'
 
 export interface ThreadCoordinatorDependencies {
