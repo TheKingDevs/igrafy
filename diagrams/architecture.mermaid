@@ -1,0 +1,11 @@
+flowchart LR
+    U[User Code] --> C[IGClient]
+    C --> APP[Application Coordinators]
+    APP --> DOM[Domain / Ports]
+    APP --> INF[Infra Adapters]
+    INF --> HTTP[HTTP / GraphQL / Private API]
+    INF --> RT[Realtime MQTT/FBNS]
+    INF --> SES[Session Store]
+    INF --> MED[Media / Rupload]
+    HTTP --> IG[(Instagram Private API)]
+    RT --> IG

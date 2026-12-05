@@ -1,0 +1,9 @@
+flowchart TB
+    C[IGClient.connect] --> RT[RealtimeCoordinator]
+    RT --> MQ[MQTT Transport]
+    RT --> FB[FBNS]
+    MQ --> EV[Events: message/typing/seen/push]
+    FB --> EV
+    EV --> APP[App handlers]
+    MQ --> RC[Reconnect + backoff]
+    RC --> MQ

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant U as User Code
+    participant C as IGClient
+    participant M as MessageCoordinator
+    participant A as Private API / Rupload
+    participant I as Instagram
+    U->>C: send(to, content, options)
+    C->>M: normalize + validate
+    alt media
+        M->>A: upload media
+        A->>I: rupload
+        I-->>A: upload id / fb id
+    end
+    M->>A: broadcast/configure
+    A->>I: signed request
+    I-->>A: payload/status
+    A-->>M: result
+    M-->>U: IGMessagePublishResult
