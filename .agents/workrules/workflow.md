@@ -27,12 +27,6 @@
     git rebase origin/main
     ```
 6. **Abra o PR** com título convencional, descrição do quê/por quê, passos de teste e impacto.
-7. **Ao finalizar a entrega**, crie ou atualize `resume.md` na raiz com o resumo final completo:
-    - o que foi implementado/corrigido;
-    - validações estáticas e resultados (`format:check`, `typecheck`, `lint`, `test`, `build`, smokes, `npm pack`);
-    - validações ao vivo com **somente IDs e status** — nunca cookies, tokens, sessionids, corpos de mensagem ou credenciais;
-    - estado final do git (branches sem sufixo, commits e merges em `main`);
-    - pendências e recomendações de segurança.
 
 ## Comandos do projeto
 
@@ -66,4 +60,3 @@
 - Revisão aprovada.
 - Sem conflitos com `main`.
 - Documentação e exemplos coerentes com a mudança.
-- `resume.md` criado/atualizado com o resumo final completo e sem segredos.
