@@ -16,8 +16,6 @@ Cliente TypeScript profissional para a API privada do Instagram, com Direct, rea
 > [!WARNING]
 > Use esta biblioteca apenas com contas próprias ou com autorização explícita. Respeite os Termos do Instagram e a legislação aplicável. Automação indevida pode resultar em restrições, bloqueios ou ações na conta.
 
-> Organização: **TheKingDevs** · Autor: **Alisson .F `<MRX>`**
-
 ## Requisitos
 
 - Node.js `>= 20.9` (usa `fetch`, `node:crypto`, `node:net`, `node:tls` e `node:zlib`)
@@ -248,14 +246,14 @@ Helpers REST público e GraphQL também são expostos diretamente:
 ```ts
 await client.publicApi.head('https://www.instagram.com/')
 await client.publicApi.request('https://www.instagram.com/web/search/topsearch/', {
-    params: { query: 'alisson' }
+    params: { query: 'dev_mrx_' }
 })
-await client.publicApi.graphqlRequest({ username: 'alisson' }, 'hash')
-await client.publicApi.docIdGraphqlRequest('doc-id', { username: 'alisson' })
-await client.publicApi.topSearch('alisson')
+await client.publicApi.graphqlRequest({ username: 'dev_mrx_' }, 'hash')
+await client.publicApi.docIdGraphqlRequest('doc-id', { username: 'dev_mrx_' })
+await client.publicApi.topSearch('dev_mrx_')
 
 await client.graphql.privateRequest({ fb_api_req_friendly_name: '...' })
-await client.graphql.wwwRequest('ProfileQuery', { username: 'alisson' }, 'doc-id')
+await client.graphql.wwwRequest('ProfileQuery', { username: 'dev_mrx_' }, 'doc-id')
 await client.graphql.queryRequest('ProfileQuery', 'user', {}, 'doc-id')
 ```
 
@@ -471,3 +469,11 @@ O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`.
 - Commits convencionais agrupados por contexto (`feat: adicionar coordenador de threads`), não commits atômicos por arquivo
 - Clean code e Clean Architecture, sem `enum` e sem exports default
 - Prettier: aspas simples, sem ponto e vírgula, 4 espaços, largura 100
+
+---
+
+<div align="center">
+
+✧ Developed by TheKingDevs
+
+</div>
