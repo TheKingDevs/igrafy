@@ -6,7 +6,7 @@ import type { MessageCoordinatorDependencies } from '../message-coordinator.js'
 import { MessageCoordinator } from '../message-coordinator.js'
 import { IGMessage } from '../../../domain/entities/message.js'
 import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infrastructure/config/constants.js'
+import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
 
 interface Call {
     readonly endpoint: string
@@ -94,6 +94,31 @@ const makeDependencies = () => {
 }
 
 describe('MessageCoordinator', () => {
+    it('downloadVisualMedia downloads when URL exists and tryDownload returns null when missing', async () => {
+        const { deps } = makeDependencies()
+        const originalFetch = (deps as unknown as { context: { fetchImpl: typeof fetch } }).context.fetchImpl
+        ;(deps as unknown as { context: { fetchImpl: typeof fetch } }).context.fetchImpl = (async () =>
+            new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } })) as typeof fetch
+        const coordinator = new MessageCoordinator(deps)
+        const path = await coordinator.downloadVisualMedia(
+            {
+                visual_media: {
+                    view_mode: 'once',
+                    media: { image_versions2: { candidates: [{ width: 100, url: 'https://cdn/viewonce.jpg' }] } }
+                }
+            } as never,
+            '/tmp/opencode',
+            'viewOnce.jpg'
+        )
+        assert.match(path, /viewOnce\.jpg$/)
+        const missing = await coordinator.tryDownloadVisualMedia(
+            { visual_media: { view_mode: 'once', seen_count: 1, media: {} } } as never,
+            '/tmp/opencode'
+        )
+        assert.equal(missing, null)
+        ;(deps as unknown as { context: { fetchImpl: typeof fetch } }).context.fetchImpl = originalFetch
+    })
+
     it('sends text through the text broadcast endpoint', async () => {
         const { calls, deps, events } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)

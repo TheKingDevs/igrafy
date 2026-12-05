@@ -1,10 +1,22 @@
+<div align="center">
+
+<img src="./assets/logo-igrafy.png" alt="igrafy logo" width="220" />
+
 # igrafy
 
+Cliente TypeScript profissional para a API privada do Instagram, com Direct, realtime MQTToT/FBNS, sessão persistente e arquitetura limpa.
+
+[![Node](https://img.shields.io/badge/node-%3E%3D20.9-3C873A?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![License](https://img.shields.io/badge/license-MIT-111111)](./LICENSE)
+[![Runtime deps](https://img.shields.io/badge/runtime%20deps-0-2ea44f)](./package.json)
+
+</div>
+
+> [!WARNING]
+> Use esta biblioteca apenas com contas próprias ou com autorização explícita. Respeite os Termos do Instagram e a legislação aplicável. Automação indevida pode resultar em restrições, bloqueios ou ações na conta.
+
 > Organização: **TheKingDevs** · Autor: **Alisson .F `<MRX>`**
-
-Cliente TypeScript para a API privada do Instagram com **realtime MQTToT/FBNS integrado**. A API pública é um cliente fino, tipado por eventos, com coordenadores expostos como getters e um método unificado `send(to, content, options?)`.
-
-> **Aviso:** use esta biblioteca apenas com contas próprias ou com autorização explícita. Respeite os termos de uso do Instagram e a legislação aplicável.
 
 ## Requisitos
 
@@ -332,13 +344,29 @@ Para servir via stdio, use `createStdioMcpTransport()`. O entrypoint `dist/mcp/s
 
 ## Arquitetura
 
+```mermaid
+flowchart LR
+    U[User Code] --> C[IGClient]
+    C --> APP[Application Coordinators]
+    APP --> DOM[Domain / Ports]
+    APP --> INF[Infra Adapters]
+    INF --> HTTP[HTTP / GraphQL / Private API]
+    INF --> RT[Realtime MQTT/FBNS]
+    INF --> SES[Session Store]
+    INF --> MED[Media / Rupload]
+    HTTP --> IG[(Instagram Private API)]
+    RT --> IG
+```
+
+Fonte editável: `diagrams/architecture.mermaid`.
+
 ```text
 src/
   core/            primitives compartilhados (retry) usados pela application
   domain/          entidades, erros e portas de domínio
   types/           barrel público dos tipos de domínio
   application/     coordenadores (Direct, conteúdo, realtime), portas e casos de uso
-  infrastructure/  adaptadores HTTP, sessão, mídia, logging, realtime e config
+  infra/           adaptadores HTTP, sessão, mídia, logging, realtime e config
   realtime/        fachada pública do transporte MQTToT/FBNS
   utils/           ids, JSON, random, tempo, validação e streams
   shared/          alias de compatibilidade para os utilitários públicos
@@ -347,7 +375,62 @@ src/
   mcp/             servidor/cliente MCP isolados, sobre transportes injetados
 ```
 
-A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infrastructure`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
+A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infra`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
+
+## Fluxos
+
+### Envio Direct
+
+```mermaid
+sequenceDiagram
+    participant U as User Code
+    participant C as IGClient
+    participant M as MessageCoordinator
+    participant A as Private API / Rupload
+    participant I as Instagram
+    U->>C: send(to, content, options)
+    C->>M: normalize + validate
+    alt media
+        M->>A: upload media
+        A->>I: rupload
+        I-->>A: upload id / fb id
+    end
+    M->>A: broadcast/configure
+    A->>I: signed request
+    I-->>A: payload/status
+    A-->>M: result
+    M-->>U: IGMessagePublishResult
+```
+
+### Realtime
+
+```mermaid
+flowchart TB
+    C[IGClient.connect] --> RT[RealtimeCoordinator]
+    RT --> MQ[MQTT Transport]
+    RT --> FB[FBNS]
+    MQ --> EV[Events: message/typing/seen/push]
+    FB --> EV
+    EV --> APP[App handlers]
+    MQ --> RC[Reconnect + backoff]
+    RC --> MQ
+```
+
+### Download de Stories (com fallback)
+
+```mermaid
+flowchart LR
+    A[storyDownload / downloadMany] --> B[StoriesCoordinator]
+    B --> C{story item has URL?}
+    C -- yes --> D[resolveMedia via fetchImpl]
+    C -- no --> E[fetch media/info]
+    E --> F{info available?}
+    F -- yes --> D
+    F -- no --> G[use story item fallback URL]
+    G --> D
+    D --> H[save file to folder]
+    H --> I[path]
+```
 
 ## Exemplos
 
@@ -362,16 +445,24 @@ Os exemplos executáveis estão em [`examples/`](./examples), separados por áre
 - `mcp/exemplos/servidor-stdio.ts`: servidor MCP via stdio com sessão do ambiente
 - `mcp/exemplos/cliente-em-memoria.ts`: cliente e servidor MCP conectados em memória
 
+## Segurança operacional
+
+- Não versione `session.json`, cookies, tokens, `sessionid` ou logs brutos.
+- Prefira `IG_SESSION_ID`/variáveis de ambiente em automações locais.
+- Use `realtime.fbns` e captura de payloads apenas quando necessário para debug.
+- View-once/visual media só pode ser baixado quando a URL ainda está presente no payload (não aberta/expirada conforme disponibilidade do Instagram).
+
 ## Scripts
 
 ```bash
 npm run typecheck
+npm run lint
+npm run format:check
 npm test
-npm run format
 npm run build
 ```
 
-O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`. 
+O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`.
 
 
 ## Convenções de contribuição

@@ -1,6 +1,6 @@
 import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
-import { asRecord } from '../../shared/utils.js'
+import { asArray, asRecord } from '../../shared/utils.js'
 import {
     boolFromStatus,
     get,
@@ -24,6 +24,60 @@ export class UsersCoordinator {
 
     public infoByUsername(username: string): Promise<JsonRecord> {
         return get(this.deps.api, `users/${encodeURIComponent(username)}/usernameinfo/`)
+    }
+
+    /** Read the relationship state for one user (`friendships/show/`). */
+    public friendship(userId: string | number): Promise<JsonRecord> {
+        return get(this.deps.api, `friendships/show/${String(userId)}/`, {
+            is_external_deeplink_profile_view: 'false'
+        })
+    }
+
+    /** Read relationship state for multiple users in one request. */
+    public async friendships(userIds: ReadonlyArray<string | number>): Promise<JsonRecord[]> {
+        const ids = userIds.map(String)
+        if (!ids.length) return []
+        const response = await postWithDefaults(this.deps, 'friendships/show_many/', {
+            user_ids: ids.join(',')
+        })
+        const statuses = asRecord(response.friendship_statuses)
+        return Object.keys(statuses).map((userId) => ({
+            user_id: String(userId),
+            ...asRecord(statuses[String(userId)])
+        }))
+    }
+
+    /** Approve pending follow requests one by one, preserving instagrapi parity. */
+    public async approveRequests(
+        userIds: ReadonlyArray<string | number>
+    ): Promise<Record<string, boolean>> {
+        const result: Record<string, boolean> = {}
+        for (const userId of userIds) result[String(userId)] = await this.approveRequest(userId)
+        return result
+    }
+
+    /** Decline pending follow requests one by one, preserving instagrapi parity. */
+    public async declineRequests(
+        userIds: ReadonlyArray<string | number>
+    ): Promise<Record<string, boolean>> {
+        const result: Record<string, boolean> = {}
+        for (const userId of userIds) result[String(userId)] = await this.declineRequest(userId)
+        return result
+    }
+
+    /** Read the streamed username profile envelope used by the app. */
+    public async streamByUsername(username: string): Promise<JsonRecord> {
+        const normalized = username.trim().replace(/^@+/, '').trim()
+        if (!normalized) throw new Error('username is required')
+        return postWithDefaults(
+            this.deps,
+            `users/${encodeURIComponent(normalized)}/usernameinfo_stream/`,
+            {
+                is_prefetch: false,
+                entry_point: 'profile',
+                from_module: 'feed_timeline'
+            }
+        )
     }
 
     public async short(userId: string | number): Promise<JsonRecord> {
@@ -154,20 +208,57 @@ export class UsersCoordinator {
         )
     }
 
-    public async enablePostsNotifications(
+    private async favoriteUser(
         userId: string | number,
+        surface: 'posts' | 'videos' | 'reels' | 'stories',
         revert = false
     ): Promise<boolean> {
         const action = revert ? 'unfavorite' : 'favorite'
+        const suffix =
+            surface === 'videos'
+                ? '_for_igtv'
+                : surface === 'reels'
+                  ? '_for_clips'
+                  : surface === 'stories'
+                    ? '_for_stories'
+                    : ''
         return boolFromStatus(
-            await postWithDefaults(
-                this.deps,
-                `friendships/${action}_for_posts/${String(userId)}/`,
-                {
-                    user_id: String(userId)
-                }
-            )
+            await postWithDefaults(this.deps, `friendships/${action}${suffix}/${String(userId)}/`, {
+                user_id: String(userId)
+            })
         )
+    }
+
+    public enablePostsNotifications(userId: string | number, revert = false): Promise<boolean> {
+        return this.favoriteUser(userId, 'posts', revert)
+    }
+
+    public disablePostsNotifications(userId: string | number): Promise<boolean> {
+        return this.enablePostsNotifications(userId, true)
+    }
+
+    public enableVideosNotifications(userId: string | number, revert = false): Promise<boolean> {
+        return this.favoriteUser(userId, 'videos', revert)
+    }
+
+    public disableVideosNotifications(userId: string | number): Promise<boolean> {
+        return this.enableVideosNotifications(userId, true)
+    }
+
+    public enableReelsNotifications(userId: string | number, revert = false): Promise<boolean> {
+        return this.favoriteUser(userId, 'reels', revert)
+    }
+
+    public disableReelsNotifications(userId: string | number): Promise<boolean> {
+        return this.enableReelsNotifications(userId, true)
+    }
+
+    public enableStoriesNotifications(userId: string | number, revert = false): Promise<boolean> {
+        return this.favoriteUser(userId, 'stories', revert)
+    }
+
+    public disableStoriesNotifications(userId: string | number): Promise<boolean> {
+        return this.enableStoriesNotifications(userId, true)
     }
 
     public async closeFriend(userId: string | number, add: boolean): Promise<boolean> {
@@ -195,11 +286,30 @@ export class UsersCoordinator {
         return Array.isArray(response.guides) ? response.guides.map((item) => asRecord(item)) : []
     }
 
-    public async suggested(userId: string | number): Promise<JsonRecord[]> {
-        const response = await get(this.deps.api, 'discover/chaining/', {
-            target_id: String(userId)
+    public chaining(userId: string | number): Promise<JsonRecord> {
+        return get(this.deps.api, 'discover/chaining/', {
+            module: 'profile',
+            target_id: String(userId),
+            profile_chaining_check: 'false',
+            eligible_for_threads_cta: 'false'
         })
-        return Array.isArray(response.users) ? response.users.map((item) => asRecord(item)) : []
+    }
+
+    public async suggested(userId: string | number): Promise<JsonRecord[]> {
+        const response = await this.chaining(userId)
+        return asArray(response.users).map((item) => asRecord(item))
+    }
+
+    public suggestionDetails(
+        userId: string | number,
+        chainedIds: ReadonlyArray<string | number> | string
+    ): Promise<JsonRecord> {
+        const ids = typeof chainedIds === 'string' ? chainedIds : chainedIds.map(String).join(',')
+        return get(this.deps.api, 'discover/fetch_suggestion_details/', {
+            target_id: String(userId),
+            chained_ids: ids,
+            include_social_context: '1'
+        })
     }
 
     public async relatedProfiles(userId: string | number): Promise<JsonRecord[]> {

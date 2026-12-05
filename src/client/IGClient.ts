@@ -7,11 +7,11 @@ import {
     type PrivateRequestOptions
 } from '../application/ports/private-api.js'
 import type { IGRealtimeSession } from '../application/ports/realtime.js'
-import type { RequestContext } from '../infrastructure/http/private-api.js'
-import { PrivateApi } from '../infrastructure/http/private-api.js'
-import { PublicApi } from '../infrastructure/http/public-api.js'
-import { GraphQlApi } from '../infrastructure/http/graphql-api.js'
-import { ConsoleLogger } from '../infrastructure/logging/console-logger.js'
+import type { RequestContext } from '../infra/http/private-api.js'
+import { PrivateApi } from '../infra/http/private-api.js'
+import { PublicApi } from '../infra/http/public-api.js'
+import { GraphQlApi } from '../infra/http/graphql-api.js'
+import { ConsoleLogger } from '../infra/logging/console-logger.js'
 import {
     AccountCoordinator,
     AuthCoordinator,
@@ -52,6 +52,7 @@ import {
     type TypingEffectResult
 } from '../application/use-cases/index.js'
 import type { IGClientEventMap } from '../domain/types/events.js'
+import type { IGMessage } from '../domain/entities/message.js'
 import type { SessionData, SessionStore, SessionUuids } from '../domain/types/session.js'
 import type { DeviceSettings } from '../domain/types/device.js'
 import type { IGClientOptions } from '../domain/types/client.js'
@@ -85,18 +86,18 @@ import {
     IG_DEFAULT_DEVICE,
     IG_FBNS_CONSTANTS,
     IG_REALTIME_CONSTANTS
-} from '../infrastructure/config/constants.js'
+} from '../infra/config/constants.js'
 import {
     createSessionStore,
     FileSessionStore,
     MemorySessionStore
-} from '../infrastructure/session/index.js'
-import { RuploadClient } from '../infrastructure/media/rupload-client.js'
+} from '../infra/session/index.js'
+import { RuploadClient } from '../infra/media/rupload-client.js'
 import {
     CutoutStickerClient,
     type CutoutStickerOptions
-} from '../infrastructure/media/cutout-sticker-client.js'
-import { SocketMqttTransport, type MqttTransport } from '../infrastructure/realtime/transport.js'
+} from '../infra/media/cutout-sticker-client.js'
+import { SocketMqttTransport, type MqttTransport } from '../infra/realtime/transport.js'
 
 export type IGClientState = 'logged_out' | 'logged_in' | 'connected'
 
@@ -244,7 +245,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.comments = new CommentsCoordinator({ api: this.api, session })
         this.collections = new CollectionsCoordinator({ api: this.api, session })
         this.notes = new NotesCoordinator({ api: this.api, session })
-        this.stories = new StoriesCoordinator({ api: this.api, session })
+        this.stories = new StoriesCoordinator({ api: this.api, context, session })
         this.highlights = new HighlightsCoordinator({ api: this.api, session })
         this.instants = new InstantsCoordinator({ api: this.api, session, context })
         this.discovery = new DiscoveryCoordinator({ api: this.api, session })
@@ -853,6 +854,36 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<boolean> {
         return this.message.sendSeen(threadId, messageId, options)
     }
+
+    public sendPasswordReset(identifier: string, recaptchaChallengeField = ''): Promise<Record<string, unknown>> {
+        return this.account.sendPasswordReset(identifier, recaptchaChallengeField)
+    }
+
+    public resetPassword(username: string): Promise<Record<string, unknown>> {
+        return this.account.resetPassword(username)
+    }
+
+    public accountInfo(): Promise<Record<string, unknown>> { return this.account.accountInfo() }
+    public accountEdit(data: Record<string, unknown>): Promise<Record<string, unknown>> { return this.account.accountEdit(data) }
+    public accountSetPrivate(): Promise<boolean> { return this.account.accountSetPrivate() }
+    public accountSetPublic(): Promise<boolean> { return this.account.accountSetPublic() }
+    public accountSecurityInfo(): Promise<Record<string, unknown>> { return this.account.accountSecurityInfo() }
+    public accountSetBiography(biography: string): Promise<boolean> { return this.account.accountSetBiography(biography) }
+    public accountChangePicture(pathOrBytes: string | Uint8Array | ArrayBuffer | Buffer): Promise<Record<string, unknown>> { return this.account.accountChangePicture(pathOrBytes) }
+    public sendConfirmEmail(email: string): Promise<Record<string, unknown>> { return this.account.sendConfirmEmail(email) }
+    public confirmEmail(email: string, code: string): Promise<Record<string, unknown>> { return this.account.confirmEmail(email, code) }
+    public sendConfirmPhone(phone: string): Promise<Record<string, unknown>> { return this.account.sendConfirmPhone(phone) }
+    public confirmPhone(phone: string, code: string, hasSmsConsent = false): Promise<Record<string, unknown>> { return this.account.confirmPhone(phone, code, hasSmsConsent) }
+    public newsInbox(markAsSeen = false): Promise<Record<string, unknown>> { return this.account.newsInbox(markAsSeen) }
+    public clipSeen(mediaIds: ReadonlyArray<string | number>, blendMediaIds: ReadonlyArray<string | number> = [], options: { progress?: ReadonlyArray<{ mediaId: string | number; positionMs: number }> } = {}): Promise<boolean> { return this.mediaExtras.clipSeen(mediaIds, blendMediaIds, options) }
+    public clipChangeCover(mediaPk: string | number, coverPath: string | Uint8Array | ArrayBuffer): Promise<boolean> { return this.mediaExtras.clipChangeCover(mediaPk, coverPath) }
+    public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> { return this.mediaExtras.clipDownloadByUrl(url, filename, folder) }
+
+    public storyDownload(storyPk: string | number, folder = '.'): Promise<string> { return this.stories.download(storyPk, folder) }
+    public storyDownloadByUrl(url: string, folder = '.', filename?: string): Promise<string> { return this.stories.downloadByUrl(url, folder, filename) }
+    public storyDownloadMany(userId: string | number, folder = '.', amount?: number): Promise<string[]> { return this.stories.downloadMany(userId, folder, amount) }
+    public downloadVisualMedia(message: IGMessage | Record<string, unknown>, folder = '.', filename?: string): Promise<string> { return this.message.downloadVisualMedia(message, folder, filename) }
+    public tryDownloadVisualMedia(message: IGMessage | Record<string, unknown>, folder = '.', filename?: string): Promise<string | null> { return this.message.tryDownloadVisualMedia(message, folder, filename) }
 
     public markUnread(threadId: string | number): Promise<boolean> {
         return this.message.markUnread(threadId)

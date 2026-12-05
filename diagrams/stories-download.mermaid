@@ -1,0 +1,11 @@
+flowchart LR
+    A[storyDownload / downloadMany] --> B[StoriesCoordinator]
+    B --> C{story item has URL?}
+    C -- yes --> D[resolveMedia via fetchImpl]
+    C -- no --> E[fetch media/info]
+    E --> F{info available?}
+    F -- yes --> D
+    F -- no --> G[use story item fallback URL]
+    G --> D
+    D --> H[save file to folder]
+    H --> I[path]

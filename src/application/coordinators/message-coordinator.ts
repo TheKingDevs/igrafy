@@ -1,6 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import type { Logger } from '../ports/logger.js'
-import type { PrivateApi, RequestContext } from '../../infrastructure/http/private-api.js'
+import type { PrivateApi, RequestContext } from '../../infra/http/private-api.js'
 import { withDefaultData } from '../ports/private-api.js'
 import type { IGMessageActions } from '../../domain/ports/message-actions.js'
 import type { SessionData } from '../../domain/types/session.js'
@@ -24,20 +26,20 @@ import { IGMessage } from '../../domain/entities/message.js'
 import { retryOperation } from '../../core/retry.js'
 import { isRetryableSendError, validateSendOptions } from '../../utils/validation.js'
 import { asRecord, compactJson } from '../../utils/json.js'
-import { IG_API_CONSTANTS } from '../../infrastructure/config/constants.js'
+import { IG_API_CONSTANTS } from '../../infra/config/constants.js'
 import {
     computeWaveform,
     defaultWaveform,
     parseMp4Metadata,
     resolveMedia,
     type ResolvedMedia
-} from '../../infrastructure/media/media.js'
-import { applyRecordingEffect } from '../../infrastructure/media/recording-effect.js'
-import type { RuploadClient } from '../../infrastructure/media/rupload-client.js'
+} from '../../infra/media/media.js'
+import { applyRecordingEffect } from '../../infra/media/recording-effect.js'
+import type { RuploadClient } from '../../infra/media/rupload-client.js'
 import type {
     CutoutStickerClient,
     CutoutStickerOptions
-} from '../../infrastructure/media/cutout-sticker-client.js'
+} from '../../infra/media/cutout-sticker-client.js'
 
 export interface MessageCoordinatorDependencies {
     readonly api: PrivateApi
@@ -381,6 +383,72 @@ export class MessageCoordinator {
             _uuid: this.deps.session.uuids.uuid
         })
         return true
+    }
+
+    /** Extracts the best downloadable URL from a Direct visual/raven media payload when present. */
+    public getVisualMediaUrl(message: IGMessage | Record<string, unknown>): string | null {
+        if (message instanceof IGMessage) return message.getVisualMediaUrl()
+        const raw = asRecord(message)
+        const vm = asRecord(raw.visual_media ?? raw.raven_media)
+        const media = asRecord(vm.media)
+        const video = (Array.isArray(media.video_versions) ? media.video_versions : []).map(asRecord)
+        video.sort((a, b) => (Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0)) - (Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)))
+        for (const v of video) {
+            const url = v.url
+            if (typeof url === 'string' && url) return url
+        }
+        const candidates = asRecord(media.image_versions2).candidates
+        const images = (Array.isArray(candidates) ? candidates : []).map(asRecord)
+        images.sort((a, b) => (Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0)) - (Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)))
+        for (const img of images) {
+            const url = img.url
+            if (typeof url === 'string' && url) return url
+        }
+        return null
+    }
+
+    /** Downloads Direct visual media (including view-once when its URL is still present). */
+    public async downloadVisualMedia(
+        message: IGMessage | Record<string, unknown>,
+        folder = '.',
+        filename?: string
+    ): Promise<string> {
+        const url = this.getVisualMediaUrl(message)
+        if (!url) {
+            const raw = message instanceof IGMessage ? message.raw : asRecord(message)
+            const vm = asRecord(raw.visual_media ?? raw.raven_media)
+            const mode = typeof vm.view_mode === 'string' ? vm.view_mode : 'unknown'
+            const seenCount = vm.seen_count
+            const reason =
+                seenCount && Number(seenCount) > 0
+                    ? 'view-once media was already opened/seen'
+                    : 'view-once media URL is unavailable (expired, opened, or not present in payload)'
+            throw new Error(`No downloadable visual media URL found (${reason}; view_mode=${mode})`)
+        }
+        try {
+            const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
+            await mkdir(folder, { recursive: true })
+            const safeName = basename(filename ?? media.filename ?? 'visual-media.bin')
+            const path = join(folder, safeName)
+            await writeFile(path, media.data)
+            return path
+        } catch (error) {
+            const messageText = error instanceof Error ? error.message : String(error)
+            throw new Error(`Failed to download visual media (may be expired/opened): ${messageText}`)
+        }
+    }
+
+    /** Best-effort download; returns null when view-once URL is unavailable/expired. */
+    public async tryDownloadVisualMedia(
+        message: IGMessage | Record<string, unknown>,
+        folder = '.',
+        filename?: string
+    ): Promise<string | null> {
+        try {
+            return await this.downloadVisualMedia(message, folder, filename)
+        } catch {
+            return null
+        }
     }
 
     /**

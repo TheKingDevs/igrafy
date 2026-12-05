@@ -2,6 +2,7 @@ import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import { asArray, asRecord } from '../../shared/utils.js'
 import { compactJson } from '../../utils/json.js'
+import { INSTAGRAM_PRIVATE_DOC_ID_GRAPHQL_URL } from '../../shared/instagram-links.js'
 import { generateUuid } from '../../utils/random.js'
 import {
     boolFromStatus,
@@ -57,6 +58,21 @@ export class NotesCoordinator {
     public async list(): Promise<JsonRecord[]> {
         const response = await get(this.deps.api, 'notes/get_notes/')
         return asArray(response.items ?? response.notes).map((item) => asRecord(item))
+    }
+
+    /** Filter notes authored by a username. */
+    public byUser(notes: ReadonlyArray<JsonRecord>, username: string): JsonRecord[] {
+        const target = username.replace(/^@+/, '').toLowerCase()
+        return notes.filter((note) => {
+            const user = asRecord(note.user)
+            return String(user.username ?? '').toLowerCase() === target
+        })
+    }
+
+    /** First note text authored by a username. */
+    public textByUser(notes: ReadonlyArray<JsonRecord>, username: string): string {
+        const note = this.byUser(notes, username)[0]
+        return note && typeof note.text === 'string' ? note.text : ''
     }
 
     /** Create a text note (`note_style: 0`). */
@@ -138,7 +154,7 @@ export class NotesCoordinator {
                 locale: String(this.deps.session.locale ?? 'en_US')
             },
             {
-                url: 'https://i.instagram.com/api/graphql',
+                url: INSTAGRAM_PRIVATE_DOC_ID_GRAPHQL_URL,
                 signed: false,
                 headers: {
                     'X-Root-Field-Name': NOTE_CREATE_ROOT_FIELD,

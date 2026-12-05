@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { IG_DEFAULT_DEVICE } from '../../../infrastructure/config/constants.js'
+import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
 import type { SessionData } from '../../../domain/types/session.js'
 import {
     AccountCoordinator,
@@ -74,6 +74,63 @@ describe('content coordinators', () => {
         assert.equal(calls[0]?.options.method, 'GET')
     })
 
+    it('AccountCoordinator parity methods map to instagrapi endpoints', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (
+                endpoint: string,
+                optionsOrData: Record<string, unknown> = {},
+                extra: Record<string, unknown> = {}
+            ) => {
+                const isOptions =
+                    'data' in optionsOrData ||
+                    'params' in optionsOrData ||
+                    'method' in optionsOrData ||
+                    'signed' in optionsOrData
+                const options = isOptions
+                    ? { ...optionsOrData, ...extra }
+                    : { ...extra, data: optionsOrData }
+                calls.push({ endpoint, options })
+                if (endpoint === 'accounts/current_user/')
+                    return { user: { pk: 42, email: 'a@b.c', phone_number: '1' } }
+                if (endpoint === 'graphql/query') return { status: 'ok' }
+                return { status: 'ok', user: { pk: 42 } }
+            }
+        }
+        const coordinator = new AccountCoordinator({ api: api as never, session: makeSession() })
+
+        assert.deepEqual(await coordinator.accountInfo(), {
+            pk: 42,
+            email: 'a@b.c',
+            phone_number: '1'
+        })
+        assert.equal(await coordinator.accountSetPrivate(), true)
+        assert.equal(await coordinator.accountSetPublic(), true)
+        assert.equal(await coordinator.accountSetBiography('bio'), true)
+        await coordinator.sendConfirmEmail('a@b.c')
+        await coordinator.confirmEmail('a@b.c', '123')
+        await coordinator.sendConfirmPhone('+1')
+        await coordinator.confirmPhone('+1', '123', true)
+        await coordinator.newsInbox(true)
+        await coordinator.accountSetAiInfo(true)
+        await coordinator.accountConvertToBusiness({ categoryId: 1 })
+
+        const endpoints = calls.map((c) => c.endpoint)
+        assert.ok(endpoints.includes('accounts/set_private/'))
+        assert.ok(endpoints.includes('accounts/set_public/'))
+        assert.ok(endpoints.includes('accounts/set_biography/'))
+        assert.ok(endpoints.includes('accounts/send_confirm_email/'))
+        assert.ok(endpoints.includes('accounts/verify_email_code/'))
+        assert.ok(endpoints.includes('accounts/initiate_phone_number_confirmation/'))
+        assert.ok(endpoints.includes('accounts/verify_sms_code/'))
+        assert.ok(endpoints.includes('news/inbox/'))
+        assert.ok(endpoints.includes('graphql/query'))
+        assert.ok(endpoints.includes('business/account/convert_account/'))
+        const sms = calls.find((c) => c.endpoint === 'accounts/verify_sms_code/')
+        assert.equal((sms?.options.data as any).has_sms_consent, 'true')
+    })
+
     it('UsersCoordinator.follow posts friendship create', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new UsersCoordinator({ api: api as never, session: makeSession() })
@@ -99,6 +156,40 @@ describe('content coordinators', () => {
         const data = calls[0]?.options.data as Record<string, unknown>
         assert.equal(data.media_id, '987')
         assert.equal(data._uuid, 'uuid-1')
+    })
+
+    it('PostsCoordinator.pin supports main grid and any media, with optional profileGrid', async () => {
+        const { api, calls } = makeApi({ status: 'ok' })
+        const coordinator = new PostsCoordinator({ api: api as never, session: makeSession() })
+
+        assert.equal(await coordinator.pin('987_42'), true)
+        assert.equal(await coordinator.unpin('987_42'), true)
+        assert.equal(await coordinator.pin('987_42', false, { profileGrid: 'clips' }), true)
+
+        assert.equal(calls[0]?.endpoint, 'users/pin_timeline_media/')
+        assert.equal(calls[1]?.endpoint, 'users/unpin_timeline_media/')
+        assert.equal(calls[2]?.endpoint, 'users/pin_timeline_media/')
+        const pinData = calls[0]?.options.data as Record<string, unknown>
+        const unpinData = calls[1]?.options.data as Record<string, unknown>
+        const clipPinData = calls[2]?.options.data as Record<string, unknown>
+        assert.equal(pinData.post_id, '987')
+        assert.equal(unpinData.post_id, '987')
+        assert.equal(pinData.profile_grid, undefined)
+        assert.equal(clipPinData.profile_grid, 'clips')
+    })
+
+    it('PostsCoordinator.clipPin pins Reels with the clips grid', async () => {
+        const { api, calls } = makeApi({ status: 'ok' })
+        const coordinator = new PostsCoordinator({ api: api as never, session: makeSession() })
+
+        assert.equal(await coordinator.clipPin('987_42'), true)
+        assert.equal(await coordinator.clipUnpin('987_42'), true)
+
+        assert.equal(calls[0]?.endpoint, 'users/pin_timeline_media/')
+        assert.equal(calls[1]?.endpoint, 'users/unpin_timeline_media/')
+        const pinData = calls[0]?.options.data as Record<string, unknown>
+        assert.equal(pinData.post_id, '987')
+        assert.equal(pinData.profile_grid, 'clips')
     })
 
     it('CommentsCoordinator.add posts comment text', async () => {
@@ -257,9 +348,84 @@ describe('content coordinators', () => {
         assert.deepEqual(tracks, [{ audio_asset_id: 'direct-1', audio_cluster_id: 'c-1' }])
     })
 
+    it('StoriesCoordinator.pkFromUrl extracts story pk', () => {
+        const coordinator = new StoriesCoordinator({
+            api: {} as never,
+            session: makeSession(),
+            context: { fetchImpl: fetch as never } as never
+        })
+        assert.equal(
+            coordinator.pkFromUrl('https://www.instagram.com/stories/dhbastards/2581281926631793076/'),
+            '2581281926631793076'
+        )
+    })
+
+    it('StoriesCoordinator.download uses best candidate and context fetch', async () => {
+        const { api } = makeApi({
+            items: [
+                {
+                    pk: 777,
+                    image_versions2: {
+                        candidates: [
+                            { width: 100, url: 'https://cdn/small.jpg' },
+                            { width: 1080, url: 'https://cdn/big.jpg' }
+                        ]
+                    }
+                }
+            ]
+        })
+        let seenUrl = ''
+        const fetchImpl: typeof fetch = async (input) => {
+            seenUrl = String(input)
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: { 'content-type': 'image/jpeg' }
+            })
+        }
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl } as never
+        })
+        const out = await coordinator.download('777_42', '/tmp/opencode')
+        assert.equal(seenUrl, 'https://cdn/big.jpg')
+        assert.match(out, /\/777-.*\.jpg$/)
+    })
+
+    it('StoriesCoordinator.download falls back to story item URL when info fails', async () => {
+        const api = {
+            request: async () => {
+                throw new Error('Media not found or unavailable')
+            }
+        }
+        let seenUrl = ''
+        const fetchImpl: typeof fetch = async (input) => {
+            seenUrl = String(input)
+            return new Response(new Uint8Array([9, 9]), { headers: { 'content-type': 'video/mp4' } })
+        }
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl } as never
+        })
+        const out = await coordinator.download(
+            '4044742481659031000',
+            '/tmp/opencode',
+            {
+                pk: 4044742481659031000,
+                video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
+            }
+        )
+        assert.equal(seenUrl, 'https://cdn/story.mp4')
+        assert.match(out, /4044742481659031000-.*\.mp4$/)
+    })
+
     it('StoriesCoordinator.like posts story like', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
-        const coordinator = new StoriesCoordinator({ api: api as never, session: makeSession() })
+        const coordinator = new StoriesCoordinator({
+            api: api as never,
+            session: makeSession(),
+            context: { fetchImpl: fetch as never } as never
+        })
 
         const result = await coordinator.like('777_42')
 
@@ -309,5 +475,190 @@ describe('content coordinators', () => {
         const data = calls[0]?.options.data as Record<string, unknown>
         assert.equal(data.surface, 'account')
         assert.equal(calls[0]?.options.signed, false)
+    })
+    it('UsersCoordinator exposes friendship, bulk notifications and follow batches', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string, options: Record<string, unknown> = {}) => {
+                calls.push({ endpoint, options })
+                if (endpoint === 'friendships/show_many/') {
+                    return { status: 'ok', friendship_statuses: { '2': { following: true } } }
+                }
+                return { status: 'ok', user: { pk: 1 } }
+            }
+        }
+        const coordinator = new UsersCoordinator({ api: api as never, session: makeSession() })
+
+        assert.deepEqual(await coordinator.friendship(1), { status: 'ok', user: { pk: 1 } })
+        assert.deepEqual(await coordinator.friendships([2, 3]), [{ user_id: '2', following: true }])
+        assert.equal(await coordinator.enablePostsNotifications(2), true)
+        assert.equal(await coordinator.disablePostsNotifications(2), true)
+        assert.equal(await coordinator.enableVideosNotifications(3), true)
+        assert.equal(await coordinator.enableReelsNotifications(4), true)
+        assert.equal(await coordinator.enableStoriesNotifications(5), true)
+        assert.deepEqual(await coordinator.approveRequests([6]), { '6': true })
+        assert.deepEqual(await coordinator.declineRequests([7]), { '7': true })
+
+        const endpoints = calls.map((call) => call.endpoint)
+        assert.ok(endpoints.includes('friendships/show/1/'))
+        assert.ok(endpoints.includes('friendships/show_many/'))
+        assert.ok(endpoints.includes('friendships/favorite/2/'))
+        assert.ok(endpoints.includes('friendships/unfavorite/2/'))
+        assert.ok(endpoints.includes('friendships/favorite_for_igtv/3/'))
+        assert.ok(endpoints.includes('friendships/favorite_for_clips/4/'))
+        assert.ok(endpoints.includes('friendships/favorite_for_stories/5/'))
+        assert.ok(endpoints.includes('friendships/approve/6/'))
+        assert.ok(endpoints.includes('friendships/ignore/7/'))
+        const many = calls.find((call) => call.endpoint === 'friendships/show_many/')
+        assert.equal((many?.options.data as Record<string, unknown>).user_ids, '2,3')
+    })
+
+    it('DiscoveryCoordinator improves music, track, location and hashtag helpers', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string, options: Record<string, unknown> = {}) => {
+                calls.push({ endpoint, options })
+                if (endpoint === 'locations/9/location_info/') {
+                    return {
+                        status: 'ok',
+                        location: {
+                            pk: 9,
+                            name: 'Place',
+                            lat: 1,
+                            lng: 2,
+                            external_id: 123,
+                            external_id_source: 'facebook_places'
+                        }
+                    }
+                }
+                if (endpoint === 'locations/search/') return { venues: [{ pk: 9, name: 'Place' }] }
+                if (endpoint === 'guides/location/9/') return { guides: [{ id: 'g1' }] }
+                if (endpoint === 'tags/travel/sections/') return { sections: [{ medias: [] }] }
+                if (endpoint === 'music/search_v2/') return { items: [{ id: 'track' }] }
+                return { status: 'ok', track: { pk: 'track' } }
+            }
+        }
+        const coordinator = new DiscoveryCoordinator({ api: api as never, session: makeSession() })
+
+        const completed = await coordinator.locationComplete({ pk: 9 })
+        assert.equal(completed.lat, 1)
+        assert.equal(completed.external_id, 123)
+        assert.equal(await coordinator.locationStoryStickerId({ external_id: 123 }), '123')
+        assert.deepEqual(await coordinator.locationGuides(9), [{ id: 'g1' }])
+        await coordinator.locationMediasTop(9, 1)
+        await coordinator.locationMediasRecent(9, 1)
+        await coordinator.hashtagMediasTop('travel', 1)
+        await coordinator.hashtagMediasRecent('travel', 1)
+        await coordinator.hashtagMediasReels('travel', 1)
+        await coordinator.musicTrending()
+        await coordinator.musicTopTrends()
+        assert.deepEqual(await coordinator.musicSearch('q'), [{ id: 'track' }])
+        await coordinator.musicInFeedAudioBrowser('browse-1')
+        await coordinator.musicClipsAudioBrowser()
+        await coordinator.musicKeywordSearch('q', { searchSessionId: 'search-1' })
+        await coordinator.trackInfoByCanonicalId('canonical-1')
+        await coordinator.trackInfoById('track-1')
+        await coordinator.trackStreamInfoById('track-1')
+
+        const endpoints = calls.map((call) => call.endpoint)
+        assert.ok(endpoints.includes('music/trending/'))
+        assert.ok(endpoints.includes('music/top_trends/'))
+        assert.ok(endpoints.includes('music/search_v2/'))
+        assert.ok(endpoints.includes('music/music_in_feed_audio_browser/'))
+        assert.ok(endpoints.includes('music/clips_audio_browser/'))
+        assert.ok(endpoints.includes('music/keyword_search/'))
+        assert.ok(endpoints.includes('clips/music/'))
+        assert.ok(endpoints.includes('clips/stream_clips_pivot_page/'))
+        const trending = calls.find((call) => call.endpoint === 'music/trending/')
+        assert.equal(trending?.options.method, 'POST')
+        assert.equal(trending?.options.signed, false)
+        const track = calls.find((call) => call.endpoint === 'clips/music/')
+        assert.equal(
+            (track?.options.data as Record<string, unknown>).music_canonical_id,
+            'canonical-1'
+        )
+    })
+
+    it('CommentsCoordinator fetches comment infos and stream comments', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string, options: Record<string, unknown> = {}) => {
+                calls.push({ endpoint, options })
+                if (endpoint === 'media/555/stream_comments/') {
+                    return {
+                        stream_rows: [{ comments: [{ pk: 1 }, { pk: 2 }] }],
+                        next_min_id: 'min',
+                        next_max_id: 'max'
+                    }
+                }
+                return { status: 'ok' }
+            }
+        }
+        const coordinator = new CommentsCoordinator({ api: api as never, session: makeSession() })
+
+        assert.deepEqual(await coordinator.commentInfos([555, 666]), { status: 'ok' })
+        const streamed = await coordinator.streamComments(555, { amount: 1 })
+        assert.deepEqual(streamed, { comments: [{ pk: 1 }], minId: 'min', maxId: 'max' })
+        assert.equal(calls[0]?.endpoint, 'media/comment_infos/')
+        assert.equal((calls[0]?.options.params as Record<string, unknown>).media_ids, '555,666')
+        assert.equal(calls[1]?.endpoint, 'media/555/stream_comments/')
+    })
+
+    it('PostsCoordinator uses metadata fallback, media notes and share codes', async () => {
+        const calls: RecordedCall[] = []
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string, options: Record<string, unknown> = {}) => {
+                calls.push({ endpoint, options })
+                if (endpoint === 'media/987/info/') return { status: 'ok', items: [] }
+                if (endpoint === 'discover/media_metadata/') {
+                    return { media_or_ad: { pk: 987, code: 'abc' } }
+                }
+                return { status: 'ok' }
+            }
+        }
+        const coordinator = new PostsCoordinator({ api: api as never, session: makeSession() })
+
+        assert.deepEqual(await coordinator.info('987_42'), { pk: 987, code: 'abc' })
+        await coordinator.createNote('987_42', 'note')
+        assert.equal(await coordinator.deleteNote('note-1'), true)
+        const code = Buffer.from('1\x1d12345').toString('base64')
+        assert.deepEqual(coordinator.shareInfo(code), { type: '1', pk: '12345' })
+        assert.deepEqual(coordinator.shareInfoByUrl(`https://www.instagram.com/share/${code}`), {
+            type: '1',
+            pk: '12345'
+        })
+        assert.deepEqual(await coordinator.infoV2('987_42'), { pk: 987, code: 'abc' })
+        const note = calls.find((call) => call.endpoint === 'media/create_note/v2/')
+        assert.equal((note?.options.data as Record<string, unknown>).media_id, '987')
+        assert.equal(note?.options.signed, false)
+    })
+
+    it('PostsCoordinator.shareInfo accepts base64url share codes', () => {
+        const coordinator = new PostsCoordinator({ api: {} as never, session: makeSession() })
+        const padded = Buffer.from('1\x1d12345').toString('base64')
+        const unpadded = padded.replace(/=+$/g, '').replace(/\+/g, '-').replace(/\//g, '_')
+        assert.deepEqual(coordinator.shareInfo(unpadded), { type: '1', pk: '12345' })
+    })
+
+    it('UsersCoordinator.streamByUsername rejects empty username', async () => {
+        const coordinator = new UsersCoordinator({
+            api: makeApi().api as never,
+            session: makeSession()
+        })
+        await assert.rejects(() => coordinator.streamByUsername('  @  '), /username is required/)
+    })
+
+    it('NotesCoordinator filters notes by username', () => {
+        const coordinator = new NotesCoordinator({ api: {} as never, session: makeSession() })
+        const notes = [
+            { text: 'a', user: { username: 'alice' } },
+            { text: 'b', user: { username: 'bob' } }
+        ]
+        assert.deepEqual(coordinator.byUser(notes, '@ALICE'), [notes[0]])
+        assert.equal(coordinator.textByUser(notes, 'bob'), 'b')
     })
 })
