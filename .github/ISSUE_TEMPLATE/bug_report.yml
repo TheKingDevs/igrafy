@@ -1,0 +1,45 @@
+name: Bug report
+description: Reporte um comportamento incorreto
+title: '[bug]: '
+labels: ['bug']
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Obrigado por reportar. Não inclua cookies, tokens, sessionids ou credenciais.
+    - type: textarea
+      id: description
+      attributes:
+          label: Descrição
+          description: O que aconteceu e o que era esperado?
+      validations:
+          required: true
+    - type: textarea
+      id: steps
+      attributes:
+          label: Passos para reproduzir
+          placeholder: |
+              1. ...
+              2. ...
+      validations:
+          required: true
+    - type: input
+      id: version
+      attributes:
+          label: Versão do igrafy
+          placeholder: 0.1.0
+      validations:
+          required: true
+    - type: input
+      id: node
+      attributes:
+          label: Versão do Node.js
+          placeholder: 22.x
+      validations:
+          required: true
+    - type: textarea
+      id: logs
+      attributes:
+          label: Logs sanitizados
+          description: Remova credenciais, tokens e sessionids antes de colar.
+          render: shell

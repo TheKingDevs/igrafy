@@ -1,0 +1,23 @@
+name: Feature request
+description: Sugira uma nova funcionalidade ou melhoria
+title: '[feat]: '
+labels: ['enhancement']
+body:
+    - type: textarea
+      id: problem
+      attributes:
+          label: Problema
+          description: Qual necessidade ou limitação motivou a sugestão?
+      validations:
+          required: true
+    - type: textarea
+      id: proposal
+      attributes:
+          label: Proposta
+          description: Descreva a API, comportamento ou fluxo desejado.
+      validations:
+          required: true
+    - type: textarea
+      id: alternatives
+      attributes:
+          label: Alternativas consideradas

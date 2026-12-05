@@ -5,6 +5,14 @@
     "author": "Alisson .F <MRX>",
     "organization": "TheKingDevs",
     "license": "MIT",
+    "homepage": "https://github.com/TheKingDevs/igrafy#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/TheKingDevs/igrafy.git"
+    },
+    "bugs": {
+        "url": "https://github.com/TheKingDevs/igrafy/issues"
+    },
     "engines": {
         "node": ">=20.9.0"
     },
@@ -13,6 +21,7 @@
     "main": "dist/index.js",
     "module": "dist/esm/index.js",
     "types": "dist/index.d.ts",
+    "sideEffects": false,
     "exports": {
         ".": {
             "types": "./dist/index.d.ts",
@@ -129,11 +138,14 @@
             "types": "./dist/shared/utils.d.ts",
             "require": "./dist/shared/utils.js",
             "import": "./dist/esm/shared/utils.js"
-        }
+        },
+        "./package.json": "./package.json"
     },
     "files": [
         "dist",
         "docs",
+        "assets",
+        "diagrams",
         "scripts/check-node-version.cjs",
         "README.md",
         "LICENSE",
@@ -148,11 +160,20 @@
         "instagram-private-api",
         "instagram-realtime",
         "direct-messages",
+        "messaging",
         "mqtt",
-        "fbns"
+        "fbns",
+        "typescript",
+        "nodejs",
+        "api-client"
     ],
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org/"
+    },
     "scripts": {
         "preinstall": "node scripts/check-node-version.cjs",
+        "prepack": "npm run build",
         "clean": "node scripts/clean.cjs",
         "build": "npm run clean && npm run build:cjs && npm run build:esm && npm run build:types",
         "build:cjs": "tsc -p tsconfig.build.cjs.json",
@@ -165,6 +186,9 @@
         "format:check": "prettier --check src scripts examples",
         "test": "node --import tsx --test $(find src -path '*/__tests__/*.test.ts' -print)",
         "test:watch": "node --import tsx --test --watch $(find src -path '*/__tests__/*.test.ts' -print)",
+        "release:patch": "npm version patch -m \"chore(release): v%s\"",
+        "release:minor": "npm version minor -m \"chore(release): v%s\"",
+        "release:major": "npm version major -m \"chore(release): v%s\"",
         "example": "tsx"
     },
     "devDependencies": {

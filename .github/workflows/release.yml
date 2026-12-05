@@ -1,0 +1,131 @@
+name: Release
+
+on:
+    push:
+        tags:
+            - 'v*.*.*'
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: 'Tag existente (ex.: v0.1.0). Vazio usa a versão do package.json.'
+                required: false
+                type: string
+
+permissions:
+    contents: read
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    validate:
+        name: Validar
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+                  cache: npm
+            - run: npm ci
+            - run: npm run format:check
+            - run: npm run typecheck
+            - run: npm run lint
+            - run: npm test
+            - run: npm run build
+            - run: npm pack --dry-run
+
+    publish:
+        name: Publicar no npm
+        needs: validate
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            id-token: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+            version: ${{ steps.tag.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+                  registry-url: 'https://registry.npmjs.org'
+                  cache: npm
+            - name: Resolver tag
+              id: tag
+              shell: bash
+              env:
+                  INPUT_TAG: ${{ inputs.tag }}
+                  EVENT_NAME: ${{ github.event_name }}
+              run: |
+                  TAG="${INPUT_TAG}"
+                  if [ -z "$TAG" ]; then
+                    if [ "$EVENT_NAME" = "push" ]; then
+                      TAG="${GITHUB_REF_NAME}"
+                    else
+                      TAG="v$(node -p "require('./package.json').version")"
+                    fi
+                  fi
+                  echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+                  echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+            - name: Validar versão do pacote
+              shell: bash
+              env:
+                  TAG: ${{ steps.tag.outputs.tag }}
+                  VERSION: ${{ steps.tag.outputs.version }}
+              run: |
+                  PKG_VERSION="$(node -p "require('./package.json').version")"
+                  if [ "$PKG_VERSION" != "$VERSION" ]; then
+                    echo "::error::Tag ${TAG} não corresponde à versão ${PKG_VERSION} do package.json."
+                    exit 1
+                  fi
+            - run: npm ci
+            - run: npm run build
+            - name: Verificar se a versão já foi publicada
+              id: published
+              shell: bash
+              env:
+                  VERSION: ${{ steps.tag.outputs.version }}
+              run: |
+                  if npm view "igrafy@${VERSION}" version >/dev/null 2>&1; then
+                    echo "exists=true" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "exists=false" >> "$GITHUB_OUTPUT"
+                  fi
+            - name: Publicar no npm
+              if: steps.published.outputs.exists != 'true'
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+              run: npm publish --provenance --access public
+            - name: Informar versão já publicada
+              if: steps.published.outputs.exists == 'true'
+              env:
+                  VERSION: ${{ steps.tag.outputs.version }}
+              run: echo "::notice::igrafy@${VERSION} já está publicado; seguindo para a release."
+
+    github-release:
+        name: Criar GitHub Release
+        needs: publish
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+            - uses: softprops/action-gh-release@v2
+              with:
+                  tag_name: ${{ needs.publish.outputs.tag }}
+                  name: ${{ needs.publish.outputs.tag }}
+                  target_commitish: ${{ github.sha }}
+                  generate_release_notes: true
+                  prerelease: ${{ contains(needs.publish.outputs.tag, '-') }}
