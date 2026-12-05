@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import { resolveMedia } from '../../infra/media/media.js'
-import { instagramWebGraphqlUrl } from '../../shared/instagram-links.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { resolveMedia } from '@infra/media/media.js'
+import { instagramWebGraphqlUrl } from '@shared/instagram-links.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     asJsonRecord,
     asJsonRecords,
@@ -513,8 +513,8 @@ export class MediaExtrasCoordinator {
                   )
         const uploadId = Date.now().toString()
         const uploadName = `${uploadId}_0_${Math.floor(Math.random() * 1_000_000_000)}`
-        const { instagramRuploadUrl } = await import('../../shared/instagram-links.js')
-        const { generateUuid } = await import('../../shared/utils.js')
+        const { instagramRuploadUrl } = await import('@shared/instagram-links.js')
+        const { generateUuid } = await import('@shared/utils.js')
         const api = this.deps.api as MediaUploadApi
         const url = instagramRuploadUrl('photo', uploadName, api.context.domain)
         const ruploadParams = {

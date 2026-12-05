@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createNoopLogger } from '../../ports/logger.js'
-import type { PrivateRequestOptions } from '../../ports/private-api.js'
-import type { MessageCoordinatorDependencies } from '../message-coordinator.js'
-import { MessageCoordinator } from '../message-coordinator.js'
-import { IGMessage } from '../../../domain/entities/message.js'
-import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
+import { createNoopLogger } from '@application/ports/logger.js'
+import type { PrivateRequestOptions } from '@application/ports/private-api.js'
+import type { MessageCoordinatorDependencies } from '@application/coordinators/message-coordinator.js'
+import { MessageCoordinator } from '@application/coordinators/message-coordinator.js'
+import { IGMessage } from '@domain/entities/message.js'
+import type { SessionData } from '@domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 
 interface Call {
     readonly endpoint: string

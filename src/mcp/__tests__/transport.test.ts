@@ -6,8 +6,8 @@ import {
     createInMemoryMcpTransports,
     createSseMcpTransport,
     createStreamMcpTransport
-} from '../transport.js'
-import type { McpMessage, McpNotification } from '../types.js'
+} from '@mcp/transport.js'
+import type { McpMessage, McpNotification } from '@mcp/types.js'
 
 const ping: McpNotification = { jsonrpc: '2.0', method: 'notifications/initialized' }
 

@@ -1,4 +1,4 @@
-import { createFfmpegRecordingEffect, IGClient } from '../../../src/index.js'
+import { createFfmpegRecordingEffect, IGClient } from '@src/index.js'
 
 const client = new IGClient({ sessionPath: './sessao.json' })
 const effect = createFfmpegRecordingEffect({ effect: 'robot' })

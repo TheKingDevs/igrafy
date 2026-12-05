@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { InstantHistory } from '../../../domain/types/instants.js'
-import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
-import type { RequestContext } from '../../../infra/http/private-api.js'
-import type { PrivateApiPort } from '../../ports/private-api.js'
-import { InstantsCoordinator, instantMediaId } from '../instants-coordinator.js'
+import type { InstantHistory } from '@domain/types/instants.js'
+import type { SessionData } from '@domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import {
+    InstantsCoordinator,
+    instantMediaId
+} from '@application/coordinators/instants-coordinator.js'
 
 interface ApiCall {
     readonly endpoint: string

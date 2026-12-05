@@ -1,9 +1,9 @@
-import type { DeviceSettings } from '../../domain/types/device.js'
+import type { DeviceSettings } from '@domain/types/device.js'
 import {
     FACEBOOK_MQTT_HOST,
     FACEBOOK_MQTT_MINI_HOST,
     INSTAGRAM_PRIVATE_HOST
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 
 /** Static Instagram private-API constants. */
 export const IG_API_CONSTANTS = Object.freeze({

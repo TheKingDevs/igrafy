@@ -1,4 +1,4 @@
-import type { RealtimeCoordinator } from '../coordinators/realtime-coordinator.js'
+import type { RealtimeCoordinator } from '@application/coordinators/realtime-coordinator.js'
 
 export interface ReactionEffectOptions {
     readonly clientContext?: string

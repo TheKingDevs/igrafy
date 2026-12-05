@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createNoopLogger } from '../../../application/ports/logger.js'
-import { ClientNotFoundError, InstagramError } from '../../../domain/errors.js'
-import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
-import type { RequestContext } from '../private-api.js'
-import { PublicApi } from '../public-api.js'
+import { createNoopLogger } from '@application/ports/logger.js'
+import { ClientNotFoundError, InstagramError } from '@domain/errors.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { PublicApi } from '@infra/http/public-api.js'
 
 interface FetchCall {
     readonly url: string

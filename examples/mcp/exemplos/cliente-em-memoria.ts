@@ -3,7 +3,7 @@ import {
     IGClient,
     IgrafyMcpClient,
     IgrafyMcpServer
-} from '../../../src/index.js'
+} from '@src/index.js'
 
 async function main(): Promise<void> {
     const igrafy = new IGClient({

@@ -8,7 +8,7 @@ import {
     writePublishPacket,
     writeSubscribePacket,
     type MQTToTConnection
-} from '../packets.js'
+} from '@infra/realtime/packets.js'
 
 const connection: MQTToTConnection = {
     clientIdentifier: 'client-identifier',

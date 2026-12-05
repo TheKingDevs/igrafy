@@ -1,5 +1,5 @@
-import type { IGClient } from '../client/IGClient.js'
-import type { IGRecipient } from '../domain/types/message.js'
+import type { IGClient } from '@client/IGClient.js'
+import type { IGRecipient } from '@domain/types/message.js'
 import type { McpJsonObject, McpTool } from './types.js'
 
 const stringValue = (args: McpJsonObject, key: string): string => {

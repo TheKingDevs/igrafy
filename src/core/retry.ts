@@ -1,5 +1,5 @@
-import { sleep } from '../utils/time.js'
-import { ClientThrottledError } from '../domain/errors.js'
+import { sleep } from '@utils/time.js'
+import { ClientThrottledError } from '@domain/errors.js'
 
 export interface RetryOptions {
     readonly maxAttempts?: number

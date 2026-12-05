@@ -1,4 +1,4 @@
-import type { ThrottleRetryOptions } from '../../core/retry.js'
+import type { ThrottleRetryOptions } from '@core/retry.js'
 import type { DeviceSettings } from './device.js'
 import type { SessionStore, SessionStoreKind } from './session.js'
 

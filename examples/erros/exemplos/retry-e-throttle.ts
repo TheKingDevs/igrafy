@@ -4,7 +4,7 @@ import {
     isRetryableSendError,
     retryOperation,
     toError
-} from '../../../src/index.js'
+} from '@src/index.js'
 
 async function main(): Promise<void> {
     const client = new IGClient({

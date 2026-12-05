@@ -3,12 +3,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
-import type { RequestContext } from '../../../infra/http/private-api.js'
-import { createNoopLogger } from '../../ports/logger.js'
-import type { PrivateApiPort } from '../../ports/private-api.js'
-import { MediaUploadCoordinator, type MediaUploadOptions } from '../media-upload-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { createNoopLogger } from '@application/ports/logger.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import {
+    MediaUploadCoordinator,
+    type MediaUploadOptions
+} from '@application/coordinators/media-upload-coordinator.js'
 
 interface ApiCall {
     readonly endpoint: string

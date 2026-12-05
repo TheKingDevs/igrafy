@@ -1,15 +1,15 @@
-import type { PrivateApiPort, PrivateRequestOptions } from '../../application/ports/private-api.js'
+import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
 import type { RequestContext } from './private-api.js'
 import { PrivateApi } from './private-api.js'
-import { errorFromResponse, InstagramError } from '../../domain/errors.js'
-import { asArray, asRecord, compactJson } from '../../utils/json.js'
-import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
+import { errorFromResponse, InstagramError } from '@domain/errors.js'
+import { asArray, asRecord, compactJson } from '@utils/json.js'
+import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '@shared/url-guard.js'
 import {
     INSTAGRAM_WWW_HOST,
     instagramApiGraphqlUrl,
     instagramOrigin,
     instagramWebGraphqlUrl
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 import {
     cookieHeader,
     fetchJsonRecord,

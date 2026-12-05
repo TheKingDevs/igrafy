@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { IGClient } from '../IGClient.js'
+import type { IGClient } from '@client/IGClient.js'
 import {
     addThreadUsers,
     approveThreadRequest,
@@ -47,7 +47,7 @@ import {
     unmuteThreadMentions,
     unsend,
     updateThreadTitle
-} from '../helpers.js'
+} from '@client/helpers.js'
 
 type Call = [name: string, args: unknown[]]
 

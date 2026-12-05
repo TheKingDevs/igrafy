@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { Readable } from 'node:stream'
-import { toStreamBuffer } from '../../shared/utils.js'
-import { assertSafeHttpUrl } from '../../shared/url-guard.js'
+import { toStreamBuffer } from '@shared/utils.js'
+import { assertSafeHttpUrl } from '@shared/url-guard.js'
 
 export interface ResolvedMedia {
     data: Buffer

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { errorFromResponse, NeedsUpgradeError, UnknownError } from '../errors.js'
+import { errorFromResponse, NeedsUpgradeError, UnknownError } from '@domain/errors.js'
 
 describe('errorFromResponse', () => {
     it('maps needs_upgrade to its own error type', () => {

@@ -8,7 +8,7 @@ import {
     parseAuthorizationHeader,
     signedBody,
     validateSendOptions
-} from '../utils.js'
+} from '@shared/utils.js'
 
 describe('shared utils', () => {
     it('round-trips Instagram shortcodes', () => {

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     get,
     getSessionIds,
@@ -87,7 +87,7 @@ export class AccountCoordinator {
     }
 
     public async changePassword(oldPassword: string, newPassword: string): Promise<boolean> {
-        const { encryptPassword } = await import('../../infra/auth/password.js')
+        const { encryptPassword } = await import('@infra/auth/password.js')
         const api = this.deps.api as unknown as Parameters<typeof encryptPassword>[0]
         const encOldPassword = await encryptPassword(api, oldPassword)
         const encNewPassword = await encryptPassword(api, newPassword)
@@ -166,8 +166,8 @@ export class AccountCoordinator {
                   )
         const uploadId = Date.now().toString()
         const uploadName = `${uploadId}_0_${Math.floor(Math.random() * 1_000_000_000)}`
-        const { instagramRuploadUrl } = await import('../../shared/instagram-links.js')
-        const { generateUuid } = await import('../../shared/utils.js')
+        const { instagramRuploadUrl } = await import('@shared/instagram-links.js')
+        const { generateUuid } = await import('@shared/utils.js')
         const api = this.deps.api as AccountUploadApi
         const url = instagramRuploadUrl('photo', uploadName, api.context.domain)
         const ruploadParams = {
@@ -329,7 +329,7 @@ export class AccountCoordinator {
         identifier: string,
         recaptchaChallengeField = ''
     ): Promise<JsonRecord> {
-        const { generateToken } = await import('../../utils/random.js')
+        const { generateToken } = await import('@utils/random.js')
         const csrftoken =
             (this.deps.session.cookies?.csrftoken as string | undefined) ?? generateToken(32)
         const body = new URLSearchParams({

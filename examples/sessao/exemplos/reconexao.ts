@@ -1,4 +1,4 @@
-import { IGClient } from '../../../src/index.js'
+import { IGClient } from '@src/index.js'
 
 // SQLite is feature-detected; JSON is used automatically on older Node runtimes.
 const client = new IGClient({

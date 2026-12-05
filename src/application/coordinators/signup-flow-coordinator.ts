@@ -1,14 +1,14 @@
-import type { Logger } from '../ports/logger.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
 import { asJsonRecord, get, ok, post, randomUuid, type JsonRecord } from './content-shared.js'
-import { asRecord, compactJson, generateUuid } from '../../shared/utils.js'
+import { asRecord, compactJson, generateUuid } from '@shared/utils.js'
 import {
     INSTAGRAM_WEB_HOST,
     INSTAGRAM_WWW_URL,
     instagramWebGraphqlUrl
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 
 /** Dependencies required by the signup-flow coordinator. */
 export interface SignupFlowCoordinatorDependencies {

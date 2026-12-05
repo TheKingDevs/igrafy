@@ -1,17 +1,17 @@
 import { EventEmitter } from 'node:events'
-import type { Logger } from '../application/ports/logger.js'
-import { sanitizeRecord } from '../shared/url-guard.js'
-import type { ThrottleRetryOptions } from '../core/retry.js'
+import type { Logger } from '@application/ports/logger.js'
+import { sanitizeRecord } from '@shared/url-guard.js'
+import type { ThrottleRetryOptions } from '@core/retry.js'
 import {
     normalizeRequestOptions,
     type PrivateRequestOptions
-} from '../application/ports/private-api.js'
-import type { IGRealtimeSession } from '../application/ports/realtime.js'
-import type { RequestContext } from '../infra/http/private-api.js'
-import { PrivateApi } from '../infra/http/private-api.js'
-import { PublicApi } from '../infra/http/public-api.js'
-import { GraphQlApi } from '../infra/http/graphql-api.js'
-import { ConsoleLogger } from '../infra/logging/console-logger.js'
+} from '@application/ports/private-api.js'
+import type { IGRealtimeSession } from '@application/ports/realtime.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { PrivateApi } from '@infra/http/private-api.js'
+import { PublicApi } from '@infra/http/public-api.js'
+import { GraphQlApi } from '@infra/http/graphql-api.js'
+import { ConsoleLogger } from '@infra/logging/console-logger.js'
 import {
     AccountCoordinator,
     AuthCoordinator,
@@ -40,7 +40,7 @@ import {
     StoriesCoordinator,
     ThreadCoordinator,
     UsersCoordinator
-} from '../application/coordinators/index.js'
+} from '@application/coordinators/index.js'
 import {
     MarkOnlineUseCase,
     ReactionEffectUseCase,
@@ -50,12 +50,12 @@ import {
     type ReactionEffectOptions,
     type TypingEffectOptions,
     type TypingEffectResult
-} from '../application/use-cases/index.js'
-import type { IGClientEventMap } from '../domain/types/events.js'
-import type { IGMessage } from '../domain/entities/message.js'
-import type { SessionData, SessionStore, SessionUuids } from '../domain/types/session.js'
-import type { DeviceSettings } from '../domain/types/device.js'
-import type { IGClientOptions } from '../domain/types/client.js'
+} from '@application/use-cases/index.js'
+import type { IGClientEventMap } from '@domain/types/events.js'
+import type { IGMessage } from '@domain/entities/message.js'
+import type { SessionData, SessionStore, SessionUuids } from '@domain/types/session.js'
+import type { DeviceSettings } from '@domain/types/device.js'
+import type { IGClientOptions } from '@domain/types/client.js'
 import type {
     IGMediaUploadResult,
     IGMusicCardOptions,
@@ -65,35 +65,35 @@ import type {
     IGRecipient,
     IGMessagePublishResult,
     IGStickerUploadResult
-} from '../domain/types/message.js'
-import type { IGAuthResult } from '../domain/types/auth.js'
+} from '@domain/types/message.js'
+import type { IGAuthResult } from '@domain/types/auth.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
     IGThreadThemeChangeResult
-} from '../domain/types/thread-theme.js'
-import { InstagramError, toError } from '../domain/errors.js'
+} from '@domain/types/thread-theme.js'
+import { InstagramError, toError } from '@domain/errors.js'
 import {
     asRecord,
     buildAuthorizationHeader,
     generateAndroidDeviceId,
     generateUuid,
     normalizeDelayRange
-} from '../shared/utils.js'
+} from '@shared/utils.js'
 import {
     buildUserAgent,
     IG_API_CONSTANTS,
     IG_DEFAULT_DEVICE,
     IG_FBNS_CONSTANTS,
     IG_REALTIME_CONSTANTS
-} from '../infra/config/constants.js'
-import { createSessionStore, FileSessionStore, MemorySessionStore } from '../infra/session/index.js'
-import { RuploadClient } from '../infra/media/rupload-client.js'
+} from '@infra/config/constants.js'
+import { createSessionStore, FileSessionStore, MemorySessionStore } from '@infra/session/index.js'
+import { RuploadClient } from '@infra/media/rupload-client.js'
 import {
     CutoutStickerClient,
     type CutoutStickerOptions
-} from '../infra/media/cutout-sticker-client.js'
-import { SocketMqttTransport, type MqttTransport } from '../infra/realtime/transport.js'
+} from '@infra/media/cutout-sticker-client.js'
+import { SocketMqttTransport, type MqttTransport } from '@infra/realtime/transport.js'
 
 export type IGClientState = 'logged_out' | 'logged_in' | 'connected'
 

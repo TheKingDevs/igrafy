@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { crc32, cropPngBytes, decodePng, encodePng, renderPngPoster } from '../png.js'
+import { crc32, cropPngBytes, decodePng, encodePng, renderPngPoster } from '@infra/media/png.js'
 
 describe('PNG helpers', () => {
     it('round-trips RGBA pixels through zlib-only encoding', () => {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import type { RequestContext } from '../../../infra/http/private-api.js'
-import { asRecord } from '../../../shared/utils.js'
-import { SignupFlowCoordinator } from '../signup-flow-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { asRecord } from '@shared/utils.js'
+import { SignupFlowCoordinator } from '@application/coordinators/signup-flow-coordinator.js'
 
 type JsonRecord = Record<string, unknown>
 

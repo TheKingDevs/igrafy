@@ -6,20 +6,20 @@ import {
     randomUUID,
     sign
 } from 'node:crypto'
-import type { Logger } from '../ports/logger.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
+import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
 import {
     encryptPassword as encryptPasswordWithApi,
     passwordPublicKeys as readPasswordPublicKeys
-} from '../../infra/auth/password.js'
+} from '@infra/auth/password.js'
 import {
     INSTAGRAM_WEB_GRAPHQL_URL,
     INSTAGRAM_WEB_HOST,
     INSTAGRAM_WWW_ORIGIN,
     INSTAGRAM_WWW_URL
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 
 type JsonRecord = Record<string, unknown>
 

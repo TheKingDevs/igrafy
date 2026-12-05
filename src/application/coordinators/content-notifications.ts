@@ -1,5 +1,5 @@
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     boolFromStatus,
     postWithDefaults,

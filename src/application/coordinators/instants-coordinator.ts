@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import type { InstantHistory, InstantPublishResult } from '../../domain/types/instants.js'
-import type { SessionData } from '../../domain/types/session.js'
-import type { PrivateApiPort } from '../ports/private-api.js'
-import type { RequestContext } from '../../infra/http/private-api.js'
-import { asArray, asRecord } from '../../shared/utils.js'
-import { compactJson } from '../../utils/json.js'
-import { resolveMedia, type MediaSource } from '../../infra/media/media.js'
+import type { InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { asArray, asRecord } from '@shared/utils.js'
+import { compactJson } from '@utils/json.js'
+import { resolveMedia, type MediaSource } from '@infra/media/media.js'
 import {
     INSTAGRAM_WEB_HOST,
     instagramRuploadUrl,
     instagramWebGraphqlUrl
-} from '../../shared/instagram-links.js'
+} from '@shared/instagram-links.js'
 import {
     boolFromStatus,
     post,

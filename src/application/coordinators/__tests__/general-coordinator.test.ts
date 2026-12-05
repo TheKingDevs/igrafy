@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
-import type { SessionData } from '../../../domain/types/session.js'
-import { GeneralCoordinator } from '../general-coordinator.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { SessionData } from '@domain/types/session.js'
+import { GeneralCoordinator } from '@application/coordinators/general-coordinator.js'
 
 describe('GeneralCoordinator', () => {
     it('posts the expose experiment with default device data', async () => {

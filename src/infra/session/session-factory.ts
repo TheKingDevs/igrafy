@@ -1,9 +1,9 @@
-import type { SessionStore, SessionStoreKind } from '../../domain/types/session.js'
+import type { SessionStore, SessionStoreKind } from '@domain/types/session.js'
 import { FileSessionStore, MemorySessionStore } from './session-store.js'
 import { SqliteSessionStore } from './sqlite-store.js'
 
 /** Names accepted by the session store factory. */
-export type { SessionStoreKind } from '../../domain/types/session.js'
+export type { SessionStoreKind } from '@domain/types/session.js'
 
 /** JSON session store alias matching the public store kind names. */
 export class JsonSessionStore extends FileSessionStore {}

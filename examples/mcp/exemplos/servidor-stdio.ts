@@ -1,4 +1,4 @@
-import { createStdioMcpTransport, IGClient, IgrafyMcpServer } from '../../../src/index.js'
+import { createStdioMcpTransport, IGClient, IgrafyMcpServer } from '@src/index.js'
 
 // A sessão vem do ambiente; nenhum sessionid ou token fica no código.
 const sessionId = process.env.IG_SESSION_ID

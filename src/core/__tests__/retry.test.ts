@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ClientThrottledError } from '../../domain/errors.js'
+import { ClientThrottledError } from '@domain/errors.js'
 import {
     isThrottledError,
     parseRetryAfterMs,
     redactThrottleContext,
     retryOnThrottle,
     throttleDelayMs
-} from '../retry.js'
+} from '@core/retry.js'
 
 describe('throttle retry helpers', () => {
     it('parses numeric and date Retry-After values', () => {

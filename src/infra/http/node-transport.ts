@@ -9,7 +9,7 @@ import { request as httpsRequest } from 'node:https'
 import type { Duplex } from 'node:stream'
 import { connect as connectTls, type ConnectionOptions } from 'node:tls'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
-import { UnsupportedError } from '../../domain/errors.js'
+import { UnsupportedError } from '@domain/errors.js'
 
 /** Minimal response shape returned by a low-level HTTP transport. */
 export interface CurlResponse {

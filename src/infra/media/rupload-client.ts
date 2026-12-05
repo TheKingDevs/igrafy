@@ -1,6 +1,6 @@
-import type { RequestContext } from '../http/private-api.js'
-import { IG_API_CONSTANTS } from '../config/constants.js'
-import { facebookRuploadUrl } from '../../shared/instagram-links.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { IG_API_CONSTANTS } from '@infra/config/constants.js'
+import { facebookRuploadUrl } from '@shared/instagram-links.js'
 
 export type IGRuploadKind = 'image' | 'video' | 'audio'
 

@@ -1,4 +1,4 @@
-import type { IGClient } from '../client/IGClient.js'
+import type { IGClient } from '@client/IGClient.js'
 import type { McpResource } from './types.js'
 
 /** Build MCP resources exposing only non-sensitive client state. */

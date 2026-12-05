@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createNoopLogger } from '../../../application/ports/logger.js'
-import { ClientThrottledError } from '../../../domain/errors.js'
-import type { RequestContext } from '../private-api.js'
-import { PrivateApi } from '../private-api.js'
-import { IG_DEFAULT_DEVICE } from '../../config/constants.js'
+import { createNoopLogger } from '@application/ports/logger.js'
+import { ClientThrottledError } from '@domain/errors.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { PrivateApi } from '@infra/http/private-api.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 
 const makeContext = (fetchImpl: typeof fetch): RequestContext => ({
     domain: 'i.instagram.com',

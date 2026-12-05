@@ -1,4 +1,4 @@
-import { IGClient } from '../../../src/index.js'
+import { IGClient } from '@src/index.js'
 
 // The CAA coordinator exposes each step of the reference login flow with TSDoc.
 const client = new IGClient({

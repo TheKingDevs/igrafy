@@ -1,4 +1,4 @@
-import { IGClient, type IGMessage } from '../../../src/index.js'
+import { IGClient, type IGMessage } from '@src/index.js'
 
 const client = new IGClient({ sessionPath: './sessao.json' })
 

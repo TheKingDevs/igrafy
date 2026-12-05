@@ -12,7 +12,7 @@ import {
     toMcpErrorResult,
     toMcpTextResult,
     validateMcpArguments
-} from '../json-rpc.js'
+} from '@mcp/json-rpc.js'
 
 describe('MCP JSON-RPC helpers', () => {
     it('negotiates the pinned protocol version through standard error codes', () => {

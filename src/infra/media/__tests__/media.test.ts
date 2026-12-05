@@ -8,7 +8,7 @@ import {
     parseMp4Metadata,
     resolveMedia,
     sniffMimeType
-} from '../media.js'
+} from '@infra/media/media.js'
 
 describe('media helpers', () => {
     it('detects mime types from filenames and magic bytes', () => {

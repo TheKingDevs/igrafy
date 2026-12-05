@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
+import type { SessionData } from '@domain/types/session.js'
 import {
     createSessionStore,
     JsonSessionStore,
     MemorySessionStore,
     SqliteSessionStore
-} from '../index.js'
+} from '@infra/session/index.js'
 
 const TEMP_ROOT = '/tmp/opencode'
 

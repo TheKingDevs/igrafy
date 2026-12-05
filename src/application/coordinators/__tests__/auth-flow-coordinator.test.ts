@@ -7,9 +7,9 @@ import {
     type KeyObject
 } from 'node:crypto'
 import { describe, it } from 'node:test'
-import type { SessionData } from '../../../domain/types/session.js'
-import type { RequestContext } from '../../../infra/http/private-api.js'
-import { AuthFlowCoordinator } from '../auth-flow-coordinator.js'
+import type { SessionData } from '@domain/types/session.js'
+import type { RequestContext } from '@infra/http/private-api.js'
+import { AuthFlowCoordinator } from '@application/coordinators/auth-flow-coordinator.js'
 
 type JsonRecord = Record<string, unknown>
 

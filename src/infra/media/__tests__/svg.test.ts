@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildAnimatedStorySvg, buildStorySvg, escapeXml } from '../svg.js'
+import { buildAnimatedStorySvg, buildStorySvg, escapeXml } from '@infra/media/svg.js'
 
 describe('SVG story helpers', () => {
     it('escapes untrusted caption text and embeds image bytes', () => {

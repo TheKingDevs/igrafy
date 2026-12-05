@@ -1,2 +1,2 @@
 /** Public realtime facade; the transport implementation stays in infra. */
-export * from '../infra/realtime/index.js'
+export * from '@infra/realtime/index.js'

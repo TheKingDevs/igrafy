@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
-import type { SessionData } from '../../../domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import type { SessionData } from '@domain/types/session.js'
 import {
     AccountCoordinator,
     CollectionsCoordinator,
@@ -13,7 +13,7 @@ import {
     StoriesCoordinator,
     UsersCoordinator,
     NotificationsCoordinator
-} from '../content-coordinators.js'
+} from '@application/coordinators/content-coordinators.js'
 
 interface RecordedCall {
     readonly endpoint: string
