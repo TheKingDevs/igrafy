@@ -1,5 +1,6 @@
 import type { RequestContext } from '../http/private-api.js'
 import { IG_API_CONSTANTS } from '../config/constants.js'
+import { facebookRuploadUrl } from '../../shared/instagram-links.js'
 
 export type IGRuploadKind = 'image' | 'video' | 'audio'
 
@@ -26,7 +27,7 @@ export class RuploadClient {
         entityName: string,
         options: IGRuploadOptions = {}
     ): Promise<string> {
-        const url = `https://rupload.facebook.com/${KIND_PATH[kind]}/${entityName}`
+        const url = facebookRuploadUrl(KIND_PATH[kind], entityName)
         const mimeType = options.mimeType ?? defaultMimeType(kind)
         const baseHeaders = this.headers(mimeType, 'FILE_ATTACHMENT')
 

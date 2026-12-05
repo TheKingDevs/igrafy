@@ -30,6 +30,7 @@ import {
     redactUrl,
     sanitizeRecord
 } from '../../shared/url-guard.js'
+import { instagramOrigin } from '../../shared/instagram-links.js'
 
 export interface RequestContext {
     domain: string
@@ -230,7 +231,8 @@ export class PrivateApi {
         if (!isAllowedInstagramHost(domain, [ctx.domain])) {
             throw new TypeError(`Domain is not allowed: ${domain}`)
         }
-        const url = options.url ?? `https://${domain}/api${PrivateApi.endpointPath(endpoint)}`
+        const url =
+            options.url ?? `${instagramOrigin(domain)}/api${PrivateApi.endpointPath(endpoint)}`
         assertSafeHttpUrl(url, { allowedHosts: [ctx.domain, domain], requireHttps: true })
         const headers: Record<string, string> = {
             ...this.headers(url),

@@ -1,6 +1,6 @@
 import type { Logger } from '../ports/logger.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
-import type { PrivateApi } from '../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
+import type { PrivateApi } from '../../infra/http/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
 import type {
     IGAuthResult,
@@ -12,12 +12,17 @@ import type {
 } from '../../domain/types/auth.js'
 import { ChallengeRequired, InstagramError, TwoFactorRequired } from '../../domain/errors.js'
 import { buildAuthorizationHeader, generateJazoest, generateUuid } from '../../shared/utils.js'
-import { encryptPassword } from '../../infrastructure/auth/password.js'
+import { encryptPassword } from '../../infra/auth/password.js'
+import {
+    INSTAGRAM_LOGIN_URL,
+    INSTAGRAM_WWW_ORIGIN,
+    INSTAGRAM_WWW_URL
+} from '../../shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-    Origin: 'https://www.instagram.com',
-    Referer: 'https://www.instagram.com/',
+    Origin: INSTAGRAM_WWW_ORIGIN,
+    Referer: INSTAGRAM_WWW_URL,
     'Sec-Fetch-Site': 'same-site',
     'Sec-Fetch-Mode': 'cors',
     'Sec-Fetch-Dest': 'empty'
@@ -457,7 +462,7 @@ export class AuthCoordinator {
     }
 
     private normalizeLoginUrl(value: string | undefined): string {
-        const raw = value ?? 'https://www.instagram.com/accounts/login/'
+        const raw = value ?? INSTAGRAM_LOGIN_URL
         let url: URL
         try {
             url = new URL(raw)

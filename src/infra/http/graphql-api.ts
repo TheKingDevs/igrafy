@@ -5,6 +5,12 @@ import { errorFromResponse, InstagramError } from '../../domain/errors.js'
 import { asArray, asRecord, compactJson } from '../../utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
 import {
+    INSTAGRAM_WWW_HOST,
+    instagramApiGraphqlUrl,
+    instagramOrigin,
+    instagramWebGraphqlUrl
+} from '../../shared/instagram-links.js'
+import {
     cookieHeader,
     fetchJsonRecord,
     graphQlErrorMessage,
@@ -12,7 +18,7 @@ import {
     type PublicQueryValue
 } from './public-api.js'
 
-const WWW_DOMAIN = 'www.instagram.com'
+const WWW_DOMAIN = INSTAGRAM_WWW_HOST
 const WEB_APP_ID = '936619743392459'
 const WEB_ASBD_ID = '129477'
 
@@ -149,7 +155,7 @@ export class GraphQlApi {
         const domain = options.domain ?? this.context.domain
         const result = await this.api.request('/graphql', {
             data: payload,
-            url: options.url ?? `https://${domain}/api/graphql`,
+            url: options.url ?? instagramApiGraphqlUrl(domain),
             method: 'POST',
             signed: options.signed ?? false,
             login: options.login,
@@ -171,7 +177,7 @@ export class GraphQlApi {
         options: GraphQlRequestOptions = {}
     ): Promise<Record<string, unknown>> {
         const domain = options.domain ?? WWW_DOMAIN
-        const url = options.url ?? `https://${domain}/graphql_www`
+        const url = options.url ?? instagramWebGraphqlUrl(domain)
         assertSafeHttpUrl(url, {
             allowedHosts: [domain, this.context.domain],
             requireHttps: true
@@ -188,8 +194,8 @@ export class GraphQlApi {
             'X-FB-Friendly-Name': friendlyName,
             'X-IG-App-ID': WEB_APP_ID,
             'X-ASBD-ID': WEB_ASBD_ID,
-            Origin: `https://${domain}`,
-            Referer: `https://${domain}/`,
+            Origin: instagramOrigin(domain),
+            Referer: `${instagramOrigin(domain)}/`,
             ...(docId ? { 'X-Client-Doc-Id': String(docId) } : {}),
             ...(lsd ? { 'X-FB-LSD': lsd } : {})
         }

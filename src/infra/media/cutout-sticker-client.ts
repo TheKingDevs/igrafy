@@ -5,6 +5,7 @@ import type { RequestContext } from '../http/private-api.js'
 import { compactJson } from '../../utils/json.js'
 import { resolveMedia, type MediaSource } from './media.js'
 import { safeMerge } from '../../shared/url-guard.js'
+import { instagramRuploadUrl } from '../../shared/instagram-links.js'
 
 export type { IGStickerUploadResult } from '../../domain/types/message.js'
 
@@ -38,7 +39,7 @@ export class CutoutStickerClient {
 
         const uploadId = String(Date.now())
         const uploadName = `${uploadId}_0_${randomInt(1_000_000_000, 9_999_999_999)}`
-        const url = `https://${this.context.domain}/rupload_igphoto/${uploadName}`
+        const url = instagramRuploadUrl('photo', uploadName, this.context.domain)
         const ruploadParams = {
             retry_context: '{"num_step_auto_retry":0,"num_reupload":0,"num_step_manual_retry":0}',
             media_type: '1',

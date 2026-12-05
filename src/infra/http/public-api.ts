@@ -1,12 +1,18 @@
 import type { RequestContext } from './private-api.js'
 import { errorFromResponse, InstagramError } from '../../domain/errors.js'
+import {
+    INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL,
+    INSTAGRAM_PUBLIC_GRAPHQL_URL,
+    INSTAGRAM_TOP_SEARCH_URL,
+    INSTAGRAM_WWW_ORIGIN,
+    INSTAGRAM_WWW_URL
+} from '../../shared/instagram-links.js'
 import { asArray, asRecord, compactJson } from '../../utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '../../shared/url-guard.js'
 
-const PUBLIC_DOMAIN = 'www.instagram.com'
-const GRAPHQL_QUERY_URL = `https://${PUBLIC_DOMAIN}/graphql/query/`
-const DOC_ID_GRAPHQL_URL = `https://${PUBLIC_DOMAIN}/api/graphql`
-const TOP_SEARCH_URL = `https://${PUBLIC_DOMAIN}/web/search/topsearch/`
+const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
+const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL
+const TOP_SEARCH_URL = INSTAGRAM_TOP_SEARCH_URL
 const WEB_APP_ID = '936619743392459'
 const WEB_ASBD_ID = '129477'
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504])
@@ -274,7 +280,7 @@ export class PublicApi {
             headers: {
                 'X-IG-App-ID': WEB_APP_ID,
                 'X-ASBD-ID': WEB_ASBD_ID,
-                Referer: `https://${PUBLIC_DOMAIN}/`
+                Referer: INSTAGRAM_WWW_URL
             }
         })
         if (body.status !== 'ok') {
@@ -303,10 +309,10 @@ export class PublicApi {
     ): Promise<Record<string, unknown>> {
         if (!docId) throw new InstagramError('docIdGraphqlRequest requires a docId')
 
-        const referer = options.referer ?? `https://${PUBLIC_DOMAIN}/`
+        const referer = options.referer ?? INSTAGRAM_WWW_URL
         const headers: Record<string, string> = {
             Accept: '*/*',
-            Origin: `https://${PUBLIC_DOMAIN}`,
+            Origin: INSTAGRAM_WWW_ORIGIN,
             Referer: referer,
             'X-IG-App-ID': WEB_APP_ID,
             'X-ASBD-ID': WEB_ASBD_ID
@@ -343,7 +349,7 @@ export class PublicApi {
                 rank_token: 0.7763938004511706,
                 include_reel: 'true'
             },
-            headers: { Referer: `https://${PUBLIC_DOMAIN}/`, 'X-IG-App-ID': WEB_APP_ID }
+            headers: { Referer: INSTAGRAM_WWW_URL, 'X-IG-App-ID': WEB_APP_ID }
         })
     }
 }

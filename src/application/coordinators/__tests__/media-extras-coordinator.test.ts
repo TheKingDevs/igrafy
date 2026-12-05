@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, it } from 'node:test'
 import type { SessionData } from '../../../domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '../../../infrastructure/config/constants.js'
-import type { RequestContext } from '../../../infrastructure/http/private-api.js'
+import { IG_DEFAULT_DEVICE } from '../../../infra/config/constants.js'
+import type { RequestContext } from '../../../infra/http/private-api.js'
 import type { PrivateApiPort } from '../../ports/private-api.js'
 import { MediaExtrasCoordinator } from '../media-extras-coordinator.js'
 
@@ -250,10 +250,23 @@ describe('MediaExtrasCoordinator clip helpers', () => {
         })
         assert.equal(dataOf(calls[0]!).media_id, '123')
         assert.equal(dataOf(calls[0]!)._uuid, 'uuid-1')
+        assert.equal(
+            await coordinator.clipSeen(['123_4'], [], {
+                progress: [{ mediaId: '123_4', positionMs: 1500 }]
+            }),
+            true
+        )
+        const seenCall = calls.find((c) => c.endpoint === 'clips/write_seen_state/')
+        assert.ok(seenCall)
+        const seenData = dataOf(seenCall!)
+        assert.equal(seenData.impressions, '["123"]')
+        assert.ok(String(seenData.progress_impressions).includes('position_ms'))
 
         const creation = await coordinator.clipInfoForCreation('upload-1')
         assert.equal(creation.status, 'ok')
-        const creationParams = paramsOf(calls[1]!)
+        const creationCall = calls.find((c) => c.endpoint === 'clips/clips_info_for_creation/')
+        assert.ok(creationCall)
+        const creationParams = paramsOf(creationCall!)
         assert.equal(JSON.parse(String(creationParams.device_status)).chip_vendor, 'others')
         assert.equal(creationParams.upload_id, 'upload-1')
         assert.equal(await coordinator.clipTrialEligible(), true)

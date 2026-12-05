@@ -66,9 +66,7 @@ export class StoriesCoordinator {
         )
     }
 
-    private buildSeenReels(
-        storyPks: ReadonlyArray<string | number>
-    ): Record<string, string[]> {
+    private buildSeenReels(storyPks: ReadonlyArray<string | number>): Record<string, string[]> {
         const result: Record<string, string[]> = {}
         const now = Math.floor(Date.now() / 1000)
         for (const storyId of storyPks) {
@@ -201,12 +199,19 @@ export class StoriesCoordinator {
                 }
                 if (!url) {
                     const message = error instanceof Error ? error.message : String(error)
-                    throw new Error(`Story ${String(storyPk)} unavailable for info download (${message})`)
+                    throw new Error(
+                        `Story ${String(storyPk)} unavailable for info download (${message})`,
+                        {
+                            cause: error
+                        }
+                    )
                 }
             }
         }
         if (!url) throw new Error(`No downloadable media found for story ${String(storyPk)}`)
-        const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         await mkdir(folder, { recursive: true })
         const safeName = basename(media.filename) || 'media.bin'
         const path = join(folder, `${mediaIdToPk(storyPk)}-${safeName}`)
@@ -218,7 +223,9 @@ export class StoriesCoordinator {
         if (url.includes('/stories/')) {
             return this.download(this.pkFromUrl(url), folder)
         }
-        const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
         await mkdir(folder, { recursive: true })
         const safeName = basename(filename ?? media.filename ?? 'story.bin')
         const path = join(folder, safeName)
@@ -226,7 +233,11 @@ export class StoriesCoordinator {
         return path
     }
 
-    public async downloadMany(userId: string | number, folder = '.', amount?: number): Promise<string[]> {
+    public async downloadMany(
+        userId: string | number,
+        folder = '.',
+        amount?: number
+    ): Promise<string[]> {
         const stories = await this.userStories(userId, amount)
         const paths: string[] = []
         for (const story of stories) {

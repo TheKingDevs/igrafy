@@ -1,8 +1,6 @@
 {
     "$schema": "https://opencode.ai/config.json",
-
     "skills": [".agents/skills"],
-
     "instructions": [
         ".agents/workrules/workrules.md",
         ".agents/workrules/commits.md",
@@ -12,7 +10,6 @@
         ".agents/workrules/testing.md",
         ".agents/workrules/workflow.md"
     ],
-
     "mcp": {
         "servers": {
             "igrafy": {
@@ -26,7 +23,6 @@
             }
         }
     },
-
     "lsp": true,
     "formatter": true
 }

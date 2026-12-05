@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createNoopLogger } from '../../application/ports/logger.js'
-import { MemorySessionStore } from '../../infrastructure/session/session-store.js'
+import { MemorySessionStore } from '../../infra/session/session-store.js'
 import { IGClient } from '../IGClient.js'
 
 const SESSION_ID = '1234567890123456789012345678901234'
