@@ -355,7 +355,9 @@ describe('content coordinators', () => {
             context: { fetchImpl: fetch as never } as never
         })
         assert.equal(
-            coordinator.pkFromUrl('https://www.instagram.com/stories/dhbastards/2581281926631793076/'),
+            coordinator.pkFromUrl(
+                'https://www.instagram.com/stories/dhbastards/2581281926631793076/'
+            ),
             '2581281926631793076'
         )
     })
@@ -400,21 +402,19 @@ describe('content coordinators', () => {
         let seenUrl = ''
         const fetchImpl: typeof fetch = async (input) => {
             seenUrl = String(input)
-            return new Response(new Uint8Array([9, 9]), { headers: { 'content-type': 'video/mp4' } })
+            return new Response(new Uint8Array([9, 9]), {
+                headers: { 'content-type': 'video/mp4' }
+            })
         }
         const coordinator = new StoriesCoordinator({
             api: api as never,
             session: makeSession(),
             context: { fetchImpl } as never
         })
-        const out = await coordinator.download(
-            '4044742481659031000',
-            '/tmp/opencode',
-            {
-                pk: 4044742481659031000,
-                video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
-            }
-        )
+        const out = await coordinator.download('4044742481659031000', '/tmp/opencode', {
+            pk: 4044742481659031000,
+            video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
+        })
         assert.equal(seenUrl, 'https://cdn/story.mp4')
         assert.match(out, /4044742481659031000-.*\.mp4$/)
     })

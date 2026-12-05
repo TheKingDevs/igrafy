@@ -22,6 +22,23 @@ describe('url guard', () => {
         assert.equal(url.hostname, 'cdn.example.test')
     })
 
+    it('blocks IPv4-mapped IPv6 private hosts', () => {
+        for (const host of [
+            '::ffff:127.0.0.1',
+            '::ffff:7f00:1',
+            '::ffff:10.0.0.1',
+            '::ffff:a00:1',
+            '::ffff:169.254.169.254',
+            '::ffff:a9fe:a9fe',
+            '::ffff:192.168.1.1',
+            '::ffff:c0a8:101'
+        ]) {
+            assert.equal(isPrivateHost(host), true, host)
+            assert.throws(() => assertSafeHttpUrl(`http://[${host}]/`), Error, host)
+        }
+        assert.equal(isPrivateHost('::ffff:8.8.8.8'), false)
+    })
+
     it('redacts URLs for logs without query strings or userinfo', () => {
         assert.equal(
             redactUrl('https://user:secret@example.com/path?token=abc#fragment'),

@@ -1,6 +1,11 @@
 import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import { asArray, asRecord, compactJson, generateUuid } from '../../shared/utils.js'
+import {
+    INSTAGRAM_PRIVATE_GRAPHQL_URL,
+    INSTAGRAM_WEB_GRAPHQL_URL,
+    INSTAGRAM_WEB_HOST
+} from '../../shared/instagram-links.js'
 import { get, paginate, post, postWithDefaults, type JsonRecord } from './content-shared.js'
 
 export interface RelationshipsCoordinatorDependencies {
@@ -31,9 +36,9 @@ export interface SecondaryAccountResult {
     readonly settings: JsonRecord
 }
 
-const PRIVATE_GRAPHQL_URL = 'https://i.instagram.com/graphql/query'
-const GRAPHQL_WWW_URL = 'https://b.i.instagram.com/graphql_www'
-const GRAPHQL_WWW_HOST = 'b.i.instagram.com'
+const PRIVATE_GRAPHQL_URL = INSTAGRAM_PRIVATE_GRAPHQL_URL
+const GRAPHQL_WWW_URL = INSTAGRAM_WEB_GRAPHQL_URL
+const GRAPHQL_WWW_HOST = INSTAGRAM_WEB_HOST
 
 const FOLLOWERS_DOC_ID = '284797047911918316998205836755'
 const FOLLOWING_DOC_ID = '16104639286363954576550227636'

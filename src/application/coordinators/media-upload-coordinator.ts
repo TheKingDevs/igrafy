@@ -1,14 +1,14 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { SessionData } from '../../domain/types/session.js'
-import { IG_API_CONSTANTS } from '../../infrastructure/config/constants.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import { instagramRuploadUrl } from '../../shared/instagram-links.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import {
     mimeTypeFor,
     parseMp4Metadata,
     resolveMedia,
     sniffMimeType
-} from '../../infrastructure/media/media.js'
+} from '../../infra/media/media.js'
 import { asRecord } from '../../utils/json.js'
 import { generateUuid } from '../../utils/random.js'
 import { withDefaultData, type PrivateApiPort } from '../ports/private-api.js'
@@ -408,7 +408,7 @@ export class MediaUploadCoordinator {
         const resolved = await this.resolveSource(source, options)
         const uploadId = options.uploadId ?? this.newUploadId()
         const uploadName = this.uploadName(uploadId)
-        const url = `https://${IG_API_CONSTANTS.apiDomain}/rupload_igphoto/${uploadName}`
+        const url = instagramRuploadUrl('photo', uploadName)
         const params: JsonRecord = {
             retry_context: RETRY_CONTEXT,
             media_type: '1',
@@ -455,7 +455,7 @@ export class MediaUploadCoordinator {
         const meta = this.metadata(resolved, options)
         const uploadId = options.uploadId ?? this.newUploadId()
         const uploadName = this.uploadName(uploadId)
-        const url = `https://${IG_API_CONSTANTS.apiDomain}/rupload_igvideo/${uploadName}`
+        const url = instagramRuploadUrl('video', uploadName)
         const params: JsonRecord = {
             retry_context: RETRY_CONTEXT,
             media_type: '2',

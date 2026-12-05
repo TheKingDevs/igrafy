@@ -171,15 +171,27 @@ export class IGMessage {
     public getVisualMediaUrl(): string | null {
         const raw = this.visualMedia?.raw ?? asRecord(this.raw.visual_media ?? this.raw.raven_media)
         const media = asRecord(asRecord(raw).media)
-        const video = (Array.isArray(media.video_versions) ? media.video_versions : []).map((v) => asRecord(v))
-        video.sort((a, b) => (asNumber(b.width) ?? 0) * (asNumber(b.height) ?? 0) - (asNumber(a.width) ?? 0) * (asNumber(a.height) ?? 0))
+        const video = (Array.isArray(media.video_versions) ? media.video_versions : []).map((v) =>
+            asRecord(v)
+        )
+        video.sort(
+            (a, b) =>
+                (asNumber(b.width) ?? 0) * (asNumber(b.height) ?? 0) -
+                (asNumber(a.width) ?? 0) * (asNumber(a.height) ?? 0)
+        )
         for (const v of video) {
             const url = asString(v.url)
             if (url) return url
         }
         const imageCandidates = asRecord(media.image_versions2).candidates
-        const images = (Array.isArray(imageCandidates) ? imageCandidates : []).map((v) => asRecord(v))
-        images.sort((a, b) => (asNumber(b.width) ?? 0) * (asNumber(b.height) ?? 0) - (asNumber(a.width) ?? 0) * (asNumber(a.height) ?? 0))
+        const images = (Array.isArray(imageCandidates) ? imageCandidates : []).map((v) =>
+            asRecord(v)
+        )
+        images.sort(
+            (a, b) =>
+                (asNumber(b.width) ?? 0) * (asNumber(b.height) ?? 0) -
+                (asNumber(a.width) ?? 0) * (asNumber(a.height) ?? 0)
+        )
         for (const img of images) {
             const url = asString(img.url)
             if (url) return url

@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
-import { resolveMedia } from '../../infrastructure/media/media.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
+import { resolveMedia } from '../../infra/media/media.js'
+import { instagramWebGraphqlUrl } from '../../shared/instagram-links.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import {
     asJsonRecord,
@@ -20,6 +21,10 @@ import {
 } from './content-shared.js'
 
 /** Dependencies for the media, live, crossposting and download helpers. */
+type MediaUploadApi = PrivateApiPort & {
+    readonly context: { readonly domain: string; readonly fetchImpl: typeof fetch }
+}
+
 export interface MediaExtrasCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort
     readonly context: RequestContext
@@ -138,7 +143,7 @@ const graphQl = async (
             client_doc_id: docId
         },
         {
-            url: `https://${deps.context.domain}/graphql_www`,
+            url: instagramWebGraphqlUrl(deps.context.domain),
             signed: false,
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -461,6 +466,96 @@ export class MediaExtrasCoordinator {
         })
     }
 
+    public async clipSeen(
+        mediaIds: ReadonlyArray<string | number>,
+        blendMediaIds: ReadonlyArray<string | number> = [],
+        options: { progress?: ReadonlyArray<{ mediaId: string | number; positionMs: number }> } = {}
+    ): Promise<boolean> {
+        const mediaPks = mediaIds.map((id) => mediaIdToPk(id))
+        const blendPks = blendMediaIds.map((id) => mediaIdToPk(id))
+        const data: Record<string, unknown> = {
+            impressions: JSON.stringify(mediaPks),
+            _uid: this.deps.session.userId ?? '0',
+            _uuid: this.deps.session.uuids.uuid,
+            blend_impressions: JSON.stringify(blendPks)
+        }
+        if (options.progress && options.progress.length) {
+            const positions: Record<string, number> = {}
+            for (const item of options.progress) {
+                const mid = String(item.mediaId)
+                const pos = Math.max(0, Math.floor(item.positionMs))
+                positions[mid] = Math.min(pos, 2147483647)
+            }
+            const updatedAtMs = Date.now()
+            data.progress_impressions = JSON.stringify(
+                Object.entries(positions).map(([media_id, position_ms]) => ({
+                    media_id,
+                    position_ms,
+                    updated_at_ms: updatedAtMs
+                }))
+            )
+        }
+        const result = await postWithDefaults(this.deps, 'clips/write_seen_state/', data)
+        return result.status === 'ok'
+    }
+
+    public async clipChangeCover(
+        mediaPk: string | number,
+        coverPath: string | Uint8Array | ArrayBuffer
+    ): Promise<boolean> {
+        const data =
+            typeof coverPath === 'string'
+                ? await (await import('node:fs/promises')).readFile(coverPath)
+                : Buffer.from(
+                      coverPath instanceof ArrayBuffer
+                          ? new Uint8Array(coverPath)
+                          : (coverPath as Uint8Array)
+                  )
+        const uploadId = Date.now().toString()
+        const uploadName = `${uploadId}_0_${Math.floor(Math.random() * 1_000_000_000)}`
+        const { instagramRuploadUrl } = await import('../../shared/instagram-links.js')
+        const { generateUuid } = await import('../../shared/utils.js')
+        const api = this.deps.api as MediaUploadApi
+        const url = instagramRuploadUrl('photo', uploadName, api.context.domain)
+        const ruploadParams = {
+            retry_context: '{"num_step_auto_retry":0,"num_reupload":0,"num_step_manual_retry":0}',
+            media_type: '1',
+            upload_id: uploadId,
+            image_compression: JSON.stringify({
+                lib_name: 'moz',
+                lib_version: '3.1.m',
+                quality: '80'
+            })
+        }
+        const response = await api.context.fetchImpl(url, {
+            method: 'POST',
+            headers: {
+                ...api.headers(url),
+                'Accept-Encoding': 'gzip',
+                'X-Instagram-Rupload-Params': JSON.stringify(ruploadParams),
+                X_FB_PHOTO_WATERFALL_ID: generateUuid(),
+                'X-Entity-Type': 'image/jpeg',
+                Offset: '0',
+                'X-Entity-Name': uploadName,
+                'X-Entity-Length': String(data.length),
+                'Content-Type': 'application/octet-stream',
+                'Content-Length': String(data.length)
+            },
+            body: data as unknown as BodyInit
+        })
+        if (!response.ok) {
+            const text = await response.text().catch(() => '')
+            throw new Error(
+                `clipChangeCover rupload failed: ${response.status} ${text.slice(0, 256)}`
+            )
+        }
+        const result = await postWithDefaults(this.deps, 'media/configure_to_clips_cover_image/', {
+            upload_id: uploadId,
+            clips_media_id: String(mediaPk)
+        })
+        return result.success === true || result.status === 'ok'
+    }
+
     /** Reel creation preflight. An upload id is accepted for request correlation. */
     public clipInfoForCreation(uploadId?: string | number): Promise<JsonRecord> {
         const params: Record<string, string | number | boolean> = {
@@ -730,6 +825,10 @@ export class MediaExtrasCoordinator {
 
     public videoDownloadByUrl(url: string, folder?: string): Promise<string> {
         return this.saveUrl(url, folder)
+    }
+
+    public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> {
+        return this.saveUrl(url, folder, filename || undefined)
     }
 
     public async albumDownloadByUrls(

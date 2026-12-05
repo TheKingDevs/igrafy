@@ -1,8 +1,13 @@
 import type { DeviceSettings } from '../../domain/types/device.js'
+import {
+    FACEBOOK_MQTT_HOST,
+    FACEBOOK_MQTT_MINI_HOST,
+    INSTAGRAM_PRIVATE_HOST
+} from '../../shared/instagram-links.js'
 
 /** Static Instagram private-API constants. */
 export const IG_API_CONSTANTS = Object.freeze({
-    apiDomain: 'i.instagram.com',
+    apiDomain: INSTAGRAM_PRIVATE_HOST,
     appId: '567067343352427',
     publicWebAppId: '936619743392459',
     capabilities: '3brTv10=',
@@ -120,14 +125,14 @@ export const IG_ANDROID_SHBTS =
     '01f7ace11925d0388080078d0282b75b8059844855da27e23c90a362270fddfb3fae7e28'
 
 export const IG_REALTIME_CONSTANTS = Object.freeze({
-    host: 'edge-mqtt.facebook.com',
+    host: FACEBOOK_MQTT_HOST,
     appId: 567067343352427,
     subscribeTopics: [88, 135, 149, 150, 133, 146],
     keepAliveSeconds: 20
 } as const)
 
 export const IG_FBNS_CONSTANTS = Object.freeze({
-    host: 'mqtt-mini.facebook.com',
+    host: FACEBOOK_MQTT_MINI_HOST,
     appId: 567310203415052,
     packageName: 'com.instagram.android',
     subscribeTopics: [76, 80, 231],

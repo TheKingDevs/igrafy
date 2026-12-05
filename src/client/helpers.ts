@@ -16,7 +16,7 @@ import type {
     IGThreadTheme,
     IGThreadThemeChangeResult
 } from '../domain/types/thread-theme.js'
-import type { CutoutStickerOptions } from '../infrastructure/media/cutout-sticker-client.js'
+import type { CutoutStickerOptions } from '../infra/media/cutout-sticker-client.js'
 import type { InstantSendOptions } from '../application/coordinators/instants-coordinator.js'
 import type {
     MarkOnlineOptions,

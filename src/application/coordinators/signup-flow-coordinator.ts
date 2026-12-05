@@ -1,9 +1,14 @@
 import type { Logger } from '../ports/logger.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import { asJsonRecord, get, ok, post, randomUuid, type JsonRecord } from './content-shared.js'
 import { asRecord, compactJson, generateUuid } from '../../shared/utils.js'
+import {
+    INSTAGRAM_WEB_HOST,
+    INSTAGRAM_WWW_URL,
+    instagramWebGraphqlUrl
+} from '../../shared/instagram-links.js'
 
 /** Dependencies required by the signup-flow coordinator. */
 export interface SignupFlowCoordinatorDependencies {
@@ -50,7 +55,7 @@ interface MutableCaaState {
     emailToken?: string
 }
 
-const CAA_DOMAIN = 'b.i.instagram.com'
+const CAA_DOMAIN = INSTAGRAM_WEB_HOST
 const CAA_GRAPHQL_DOC_ID = '356548512614739681018024088968'
 const CAA_CONTACTPOINT_DOC_ID = '253360298312778871684788706414'
 const GRAPHQL_WWW_ENDPOINT = '/graphql_www'
@@ -65,7 +70,7 @@ const OFFLINE_EXPERIMENT_GROUP = 'caa_iteration_v3_perf_ig_4'
 const LAYERED_EXPERIMENT_GROUP = 'Deploy: Not in Experiment'
 const BLOKS_REDIRECT_ACTION = 'com.bloks.www.ig.challenge.redirect.async'
 const TAKE_CHALLENGE_ENDPOINT = 'bloks/apps/com.instagram.challenge.navigation.take_challenge/'
-const WWW_HOME_URL = 'https://www.instagram.com/'
+const WWW_HOME_URL = INSTAGRAM_WWW_URL
 
 const pickString = (source: JsonRecord, keys: readonly string[]): string => {
     for (const key of keys) {
@@ -782,7 +787,7 @@ export class SignupFlowCoordinator {
                 client_doc_id: docId
             },
             {
-                url: `https://${domain}/graphql_www`,
+                url: instagramWebGraphqlUrl(domain),
                 signed: false,
                 login: true,
                 headers: {

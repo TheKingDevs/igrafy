@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import type { DeviceSettings } from '../../domain/types/device.js'
 import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import type { Logger } from '../ports/logger.js'
 import type { PrivateApiPort, PrivateRequestOptions } from '../ports/private-api.js'
 import { safeMerge } from '../../shared/url-guard.js'
@@ -253,16 +253,29 @@ export class AuthExtraCoordinator {
     }
 
     /** Request a password-recovery message for an email address or phone number. */
-    public forgotPassword(emailOrPhone: string): Promise<JsonRecord> {
+    public forgotPassword(emailOrPhone: string, recaptchaChallengeField = ''): Promise<JsonRecord> {
         const { api, session } = this.deps
         return api.request(
             'accounts/account_recovery_send_ajax/',
             withSessionDefaults(session, {
                 email_or_username: emailOrPhone,
-                recaptcha_challenge_field: ''
+                recaptcha_challenge_field: recaptchaChallengeField
             }),
             { login: true, headers: { 'x-requested-with': 'XMLHttpRequest' } }
         )
+    }
+
+    /** Alias matching instagrapi's send_password_reset. */
+    public sendPasswordReset(
+        identifier: string,
+        recaptchaChallengeField = ''
+    ): Promise<JsonRecord> {
+        return this.forgotPassword(identifier, recaptchaChallengeField)
+    }
+
+    /** Alias matching instagrapi's reset_password (compat). */
+    public resetPasswordByUsername(username: string): Promise<JsonRecord> {
+        return this.forgotPassword(username, '')
     }
 
     /** Change the password using the encrypted-value fields expected by the API. */

@@ -2,10 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { InstantHistory, InstantPublishResult } from '../../domain/types/instants.js'
 import type { SessionData } from '../../domain/types/session.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import { asArray, asRecord } from '../../shared/utils.js'
 import { compactJson } from '../../utils/json.js'
-import { resolveMedia, type MediaSource } from '../../infrastructure/media/media.js'
+import { resolveMedia, type MediaSource } from '../../infra/media/media.js'
+import {
+    INSTAGRAM_WEB_HOST,
+    instagramRuploadUrl,
+    instagramWebGraphqlUrl
+} from '../../shared/instagram-links.js'
 import {
     boolFromStatus,
     post,
@@ -28,7 +33,7 @@ export interface InstantSendOptions {
 const QUICKSNAP_HISTORY_CLIENT_DOC_ID = '202528380816979569862257718136'
 const QUICKSNAP_HISTORY_FRIENDLY_NAME = 'IGQuickSnapGetHistoryPaginatedQuery'
 const QUICKSNAP_CLIENT_ENDPOINT = 'InsightsHostImpl:quick_snap_audience_picker'
-const QUICKSNAP_GRAPHQL_DOMAIN = 'b.i.instagram.com'
+const QUICKSNAP_GRAPHQL_DOMAIN = INSTAGRAM_WEB_HOST
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded; charset=UTF-8'
 
 const quickSnapNavChain = (): string => {
@@ -98,7 +103,7 @@ export class InstantsCoordinator {
                 client_doc_id: QUICKSNAP_HISTORY_CLIENT_DOC_ID
             },
             {
-                url: `https://${QUICKSNAP_GRAPHQL_DOMAIN}/graphql_www`,
+                url: instagramWebGraphqlUrl(QUICKSNAP_GRAPHQL_DOMAIN),
                 signed: false,
                 headers: {
                     'Content-Type': FORM_CONTENT_TYPE,
@@ -121,7 +126,7 @@ export class InstantsCoordinator {
         }
         const uploadId = options.uploadId ?? String(Date.now())
         const uploadName = `${uploadId}_0_${Math.floor(1000000000 + Math.random() * 8999999999)}`
-        const url = `https://${this.deps.context.domain}/rupload_igphoto/${uploadName}`
+        const url = instagramRuploadUrl('photo', uploadName, this.deps.context.domain)
         const ruploadParams = {
             retry_context: '{"num_step_auto_retry":0,"num_reupload":0,"num_step_manual_retry":0}',
             media_type: '1',

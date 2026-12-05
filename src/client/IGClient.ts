@@ -87,11 +87,7 @@ import {
     IG_FBNS_CONSTANTS,
     IG_REALTIME_CONSTANTS
 } from '../infra/config/constants.js'
-import {
-    createSessionStore,
-    FileSessionStore,
-    MemorySessionStore
-} from '../infra/session/index.js'
+import { createSessionStore, FileSessionStore, MemorySessionStore } from '../infra/session/index.js'
 import { RuploadClient } from '../infra/media/rupload-client.js'
 import {
     CutoutStickerClient,
@@ -855,7 +851,10 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendSeen(threadId, messageId, options)
     }
 
-    public sendPasswordReset(identifier: string, recaptchaChallengeField = ''): Promise<Record<string, unknown>> {
+    public sendPasswordReset(
+        identifier: string,
+        recaptchaChallengeField = ''
+    ): Promise<Record<string, unknown>> {
         return this.account.sendPasswordReset(identifier, recaptchaChallengeField)
     }
 
@@ -863,27 +862,92 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.account.resetPassword(username)
     }
 
-    public accountInfo(): Promise<Record<string, unknown>> { return this.account.accountInfo() }
-    public accountEdit(data: Record<string, unknown>): Promise<Record<string, unknown>> { return this.account.accountEdit(data) }
-    public accountSetPrivate(): Promise<boolean> { return this.account.accountSetPrivate() }
-    public accountSetPublic(): Promise<boolean> { return this.account.accountSetPublic() }
-    public accountSecurityInfo(): Promise<Record<string, unknown>> { return this.account.accountSecurityInfo() }
-    public accountSetBiography(biography: string): Promise<boolean> { return this.account.accountSetBiography(biography) }
-    public accountChangePicture(pathOrBytes: string | Uint8Array | ArrayBuffer | Buffer): Promise<Record<string, unknown>> { return this.account.accountChangePicture(pathOrBytes) }
-    public sendConfirmEmail(email: string): Promise<Record<string, unknown>> { return this.account.sendConfirmEmail(email) }
-    public confirmEmail(email: string, code: string): Promise<Record<string, unknown>> { return this.account.confirmEmail(email, code) }
-    public sendConfirmPhone(phone: string): Promise<Record<string, unknown>> { return this.account.sendConfirmPhone(phone) }
-    public confirmPhone(phone: string, code: string, hasSmsConsent = false): Promise<Record<string, unknown>> { return this.account.confirmPhone(phone, code, hasSmsConsent) }
-    public newsInbox(markAsSeen = false): Promise<Record<string, unknown>> { return this.account.newsInbox(markAsSeen) }
-    public clipSeen(mediaIds: ReadonlyArray<string | number>, blendMediaIds: ReadonlyArray<string | number> = [], options: { progress?: ReadonlyArray<{ mediaId: string | number; positionMs: number }> } = {}): Promise<boolean> { return this.mediaExtras.clipSeen(mediaIds, blendMediaIds, options) }
-    public clipChangeCover(mediaPk: string | number, coverPath: string | Uint8Array | ArrayBuffer): Promise<boolean> { return this.mediaExtras.clipChangeCover(mediaPk, coverPath) }
-    public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> { return this.mediaExtras.clipDownloadByUrl(url, filename, folder) }
+    public accountInfo(): Promise<Record<string, unknown>> {
+        return this.account.accountInfo()
+    }
+    public accountEdit(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+        return this.account.accountEdit(data)
+    }
+    public accountSetPrivate(): Promise<boolean> {
+        return this.account.accountSetPrivate()
+    }
+    public accountSetPublic(): Promise<boolean> {
+        return this.account.accountSetPublic()
+    }
+    public accountSecurityInfo(): Promise<Record<string, unknown>> {
+        return this.account.accountSecurityInfo()
+    }
+    public accountSetBiography(biography: string): Promise<boolean> {
+        return this.account.accountSetBiography(biography)
+    }
+    public accountChangePicture(
+        pathOrBytes: string | Uint8Array | ArrayBuffer | Buffer
+    ): Promise<Record<string, unknown>> {
+        return this.account.accountChangePicture(pathOrBytes)
+    }
+    public sendConfirmEmail(email: string): Promise<Record<string, unknown>> {
+        return this.account.sendConfirmEmail(email)
+    }
+    public confirmEmail(email: string, code: string): Promise<Record<string, unknown>> {
+        return this.account.confirmEmail(email, code)
+    }
+    public sendConfirmPhone(phone: string): Promise<Record<string, unknown>> {
+        return this.account.sendConfirmPhone(phone)
+    }
+    public confirmPhone(
+        phone: string,
+        code: string,
+        hasSmsConsent = false
+    ): Promise<Record<string, unknown>> {
+        return this.account.confirmPhone(phone, code, hasSmsConsent)
+    }
+    public newsInbox(markAsSeen = false): Promise<Record<string, unknown>> {
+        return this.account.newsInbox(markAsSeen)
+    }
+    public clipSeen(
+        mediaIds: ReadonlyArray<string | number>,
+        blendMediaIds: ReadonlyArray<string | number> = [],
+        options: { progress?: ReadonlyArray<{ mediaId: string | number; positionMs: number }> } = {}
+    ): Promise<boolean> {
+        return this.mediaExtras.clipSeen(mediaIds, blendMediaIds, options)
+    }
+    public clipChangeCover(
+        mediaPk: string | number,
+        coverPath: string | Uint8Array | ArrayBuffer
+    ): Promise<boolean> {
+        return this.mediaExtras.clipChangeCover(mediaPk, coverPath)
+    }
+    public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> {
+        return this.mediaExtras.clipDownloadByUrl(url, filename, folder)
+    }
 
-    public storyDownload(storyPk: string | number, folder = '.'): Promise<string> { return this.stories.download(storyPk, folder) }
-    public storyDownloadByUrl(url: string, folder = '.', filename?: string): Promise<string> { return this.stories.downloadByUrl(url, folder, filename) }
-    public storyDownloadMany(userId: string | number, folder = '.', amount?: number): Promise<string[]> { return this.stories.downloadMany(userId, folder, amount) }
-    public downloadVisualMedia(message: IGMessage | Record<string, unknown>, folder = '.', filename?: string): Promise<string> { return this.message.downloadVisualMedia(message, folder, filename) }
-    public tryDownloadVisualMedia(message: IGMessage | Record<string, unknown>, folder = '.', filename?: string): Promise<string | null> { return this.message.tryDownloadVisualMedia(message, folder, filename) }
+    public storyDownload(storyPk: string | number, folder = '.'): Promise<string> {
+        return this.stories.download(storyPk, folder)
+    }
+    public storyDownloadByUrl(url: string, folder = '.', filename?: string): Promise<string> {
+        return this.stories.downloadByUrl(url, folder, filename)
+    }
+    public storyDownloadMany(
+        userId: string | number,
+        folder = '.',
+        amount?: number
+    ): Promise<string[]> {
+        return this.stories.downloadMany(userId, folder, amount)
+    }
+    public downloadVisualMedia(
+        message: IGMessage | Record<string, unknown>,
+        folder = '.',
+        filename?: string
+    ): Promise<string> {
+        return this.message.downloadVisualMedia(message, folder, filename)
+    }
+    public tryDownloadVisualMedia(
+        message: IGMessage | Record<string, unknown>,
+        folder = '.',
+        filename?: string
+    ): Promise<string | null> {
+        return this.message.tryDownloadVisualMedia(message, folder, filename)
+    }
 
     public markUnread(threadId: string | number): Promise<boolean> {
         return this.message.markUnread(threadId)

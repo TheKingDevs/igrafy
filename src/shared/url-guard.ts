@@ -1,15 +1,7 @@
+import { INSTAGRAM_ALLOWED_HOSTS } from './instagram-links.js'
+
 /** Hosts owned by the platform; credentials are only sent to these origins. */
-export const INSTAGRAM_ALLOWED_HOSTS = Object.freeze([
-    'instagram.com',
-    'www.instagram.com',
-    'i.instagram.com',
-    'b.i.instagram.com',
-    'api.instagram.com',
-    'graph.instagram.com',
-    'graph.facebook.com',
-    'ig.me',
-    'fb.me'
-])
+export { INSTAGRAM_ALLOWED_HOSTS }
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
@@ -34,23 +26,61 @@ export const isAllowedInstagramHost = (
     )
 }
 
+const isPrivateIpv4 = (parts: readonly number[]): boolean => {
+    if (
+        parts.length !== 4 ||
+        parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+    )
+        return false
+    const [a = 0, b = 0] = parts
+    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254)) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    if (a === 192 && b === 0) return true
+    if (a === 198 && (b === 18 || b === 19)) return true
+    if (a >= 224) return true
+    return false
+}
+
+const parseIpv4 = (value: string): readonly number[] | undefined => {
+    const parts = value.split('.').map((part) => Number(part))
+    if (
+        parts.length === 4 &&
+        parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)
+    )
+        return parts
+    return undefined
+}
+
+const parseMappedIpv4 = (value: string): readonly number[] | undefined => {
+    if (!value.startsWith('::ffff:')) return undefined
+    const tail = value.slice('::ffff:'.length)
+    const dotted = parseIpv4(tail)
+    if (dotted) return dotted
+    const hexParts = tail.split(':')
+    if (hexParts.length === 2 && hexParts.every((part) => /^[0-9a-f]{1,4}$/i.test(part))) {
+        const high = Number.parseInt(hexParts[0]!, 16)
+        const low = Number.parseInt(hexParts[1]!, 16)
+        return [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff]
+    }
+    if (hexParts.length === 1 && /^[0-9a-f]{1,8}$/i.test(hexParts[0]!)) {
+        const bits = Number.parseInt(hexParts[0]!, 16)
+        return [(bits >> 24) & 0xff, (bits >> 16) & 0xff, (bits >> 8) & 0xff, bits & 0xff]
+    }
+    return undefined
+}
+
 /** Block loopback, link-local, private, metadata and reserved IP literals. */
 export const isPrivateHost = (host: string): boolean => {
     const value = normalizeHost(host)
     if (value === 'localhost' || value.endsWith('.localhost')) return true
-    if (value === '::1' || value === '0.0.0.0' || value.startsWith('::ffff:0:')) return true
+    if (value === '::1' || value === '0.0.0.0') return true
     if (/\.(local|internal|invalid)$/.test(value)) return true
-    const ipv4 = value.split('.').map((part) => Number(part))
-    if (ipv4.length === 4 && ipv4.every((part) => Number.isInteger(part))) {
-        const [a = 0, b = 0] = ipv4
-        if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254)) return true
-        if (a === 172 && b >= 16 && b <= 31) return true
-        if (a === 192 && b === 168) return true
-        if (a === 100 && b >= 64 && b <= 127) return true
-        if (a === 192 && b === 0) return true
-        if (a === 198 && (b === 18 || b === 19)) return true
-        if (a >= 224) return true
-    }
+    const mappedIpv4 = parseMappedIpv4(value)
+    if (mappedIpv4) return isPrivateIpv4(mappedIpv4)
+    const ipv4 = parseIpv4(value)
+    if (ipv4) return isPrivateIpv4(ipv4)
     if (value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80')) return true
     return false
 }

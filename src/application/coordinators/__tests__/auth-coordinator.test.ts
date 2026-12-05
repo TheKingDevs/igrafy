@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
 import { describe, it } from 'node:test'
 import type { SessionData } from '../../../domain/types/session.js'
-import type { RequestContext } from '../../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../../infra/http/private-api.js'
 import { TwoFactorRequired } from '../../../domain/errors.js'
 import { AuthCoordinator } from '../auth-coordinator.js'
 

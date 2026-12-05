@@ -1,4 +1,4 @@
-import type { PrivateApi, RequestContext } from '../../infrastructure/http/private-api.js'
+import type { PrivateApi, RequestContext } from '../../infra/http/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
 import { withDefaultData } from '../ports/private-api.js'
 

@@ -86,9 +86,9 @@
             "import": "./dist/esm/application/coordinators/music-upload-coordinator.js"
         },
         "./media": {
-            "types": "./dist/infrastructure/media/media.d.ts",
-            "require": "./dist/infrastructure/media/media.js",
-            "import": "./dist/esm/infrastructure/media/media.js"
+            "types": "./dist/infra/media/media.d.ts",
+            "require": "./dist/infra/media/media.js",
+            "import": "./dist/esm/infra/media/media.js"
         },
         "./media-upload": {
             "types": "./dist/application/coordinators/media-upload-coordinator.d.ts",
@@ -101,14 +101,14 @@
             "import": "./dist/esm/realtime/index.js"
         },
         "./session": {
-            "types": "./dist/infrastructure/session/index.d.ts",
-            "require": "./dist/infrastructure/session/index.js",
-            "import": "./dist/esm/infrastructure/session/index.js"
+            "types": "./dist/infra/session/index.d.ts",
+            "require": "./dist/infra/session/index.js",
+            "import": "./dist/esm/infra/session/index.js"
         },
         "./http": {
-            "types": "./dist/infrastructure/http/index.d.ts",
-            "require": "./dist/infrastructure/http/index.js",
-            "import": "./dist/esm/infrastructure/http/index.js"
+            "types": "./dist/infra/http/index.d.ts",
+            "require": "./dist/infra/http/index.js",
+            "import": "./dist/esm/infra/http/index.js"
         },
         "./coordinators": {
             "types": "./dist/application/coordinators/index.d.ts",

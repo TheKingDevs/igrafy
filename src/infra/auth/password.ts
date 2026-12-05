@@ -8,6 +8,7 @@ import {
     type KeyObject
 } from 'node:crypto'
 import type { PrivateRequestOptions } from '../../application/ports/private-api.js'
+import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '../../shared/instagram-links.js'
 
 /** Minimal HTTP surface needed to fetch and use Instagram's password key. */
 export interface PasswordApi {
@@ -31,8 +32,8 @@ export const passwordPublicKeys = async (api: PasswordApi): Promise<PasswordPubl
             data: { id: api.context.uuids.uuid, server_config_retrieval: '1' },
             login: true,
             headers: {
-                Origin: 'https://www.instagram.com',
-                Referer: 'https://www.instagram.com/',
+                Origin: INSTAGRAM_WWW_ORIGIN,
+                Referer: INSTAGRAM_WWW_URL,
                 'Sec-Fetch-Site': 'same-site',
                 'Sec-Fetch-Mode': 'cors',
                 'Sec-Fetch-Dest': 'empty',

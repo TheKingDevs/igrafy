@@ -391,15 +391,25 @@ export class MessageCoordinator {
         const raw = asRecord(message)
         const vm = asRecord(raw.visual_media ?? raw.raven_media)
         const media = asRecord(vm.media)
-        const video = (Array.isArray(media.video_versions) ? media.video_versions : []).map(asRecord)
-        video.sort((a, b) => (Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0)) - (Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)))
+        const video = (Array.isArray(media.video_versions) ? media.video_versions : []).map(
+            asRecord
+        )
+        video.sort(
+            (a, b) =>
+                Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0) -
+                Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)
+        )
         for (const v of video) {
             const url = v.url
             if (typeof url === 'string' && url) return url
         }
         const candidates = asRecord(media.image_versions2).candidates
         const images = (Array.isArray(candidates) ? candidates : []).map(asRecord)
-        images.sort((a, b) => (Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0)) - (Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)))
+        images.sort(
+            (a, b) =>
+                Number(asRecord(a).width ?? 0) * Number(asRecord(a).height ?? 0) -
+                Number(asRecord(b).width ?? 0) * Number(asRecord(b).height ?? 0)
+        )
         for (const img of images) {
             const url = img.url
             if (typeof url === 'string' && url) return url
@@ -426,7 +436,9 @@ export class MessageCoordinator {
             throw new Error(`No downloadable visual media URL found (${reason}; view_mode=${mode})`)
         }
         try {
-            const media = await resolveMedia(url, this.deps.context.fetchImpl, { allowLocalPaths: false })
+            const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+                allowLocalPaths: false
+            })
             await mkdir(folder, { recursive: true })
             const safeName = basename(filename ?? media.filename ?? 'visual-media.bin')
             const path = join(folder, safeName)
@@ -434,7 +446,12 @@ export class MessageCoordinator {
             return path
         } catch (error) {
             const messageText = error instanceof Error ? error.message : String(error)
-            throw new Error(`Failed to download visual media (may be expired/opened): ${messageText}`)
+            throw new Error(
+                `Failed to download visual media (may be expired/opened): ${messageText}`,
+                {
+                    cause: error
+                }
+            )
         }
     }
 

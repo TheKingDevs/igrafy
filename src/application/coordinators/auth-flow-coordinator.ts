@@ -9,11 +9,17 @@ import {
 import type { Logger } from '../ports/logger.js'
 import type { PrivateApiPort } from '../ports/private-api.js'
 import type { SessionData } from '../../domain/types/session.js'
-import type { RequestContext } from '../../infrastructure/http/private-api.js'
+import type { RequestContext } from '../../infra/http/private-api.js'
 import {
     encryptPassword as encryptPasswordWithApi,
     passwordPublicKeys as readPasswordPublicKeys
-} from '../../infrastructure/auth/password.js'
+} from '../../infra/auth/password.js'
+import {
+    INSTAGRAM_WEB_GRAPHQL_URL,
+    INSTAGRAM_WEB_HOST,
+    INSTAGRAM_WWW_ORIGIN,
+    INSTAGRAM_WWW_URL
+} from '../../shared/instagram-links.js'
 
 type JsonRecord = Record<string, unknown>
 
@@ -42,11 +48,11 @@ export interface CaaTwoFactorContexts {
 }
 
 const CAA_APP_ID = '567067343352427'
-const CAA_DOMAIN = 'b.i.instagram.com'
-const CAA_ORIGIN = 'https://www.instagram.com'
+const CAA_DOMAIN = INSTAGRAM_WEB_HOST
+const CAA_ORIGIN = INSTAGRAM_WWW_ORIGIN
 const CAA_FETCH_HEADERS: Readonly<Record<string, string>> = Object.freeze({
     Origin: CAA_ORIGIN,
-    Referer: `${CAA_ORIGIN}/`,
+    Referer: INSTAGRAM_WWW_URL,
     'Sec-Fetch-Site': 'same-site',
     'Sec-Fetch-Mode': 'cors',
     'Sec-Fetch-Dest': 'empty'
@@ -797,7 +803,7 @@ export class AuthFlowCoordinator {
         ).toString()
         const response = await this.deps.api.request('/graphql_www', {
             body,
-            url: `https://${CAA_DOMAIN}/graphql_www`,
+            url: INSTAGRAM_WEB_GRAPHQL_URL,
             method: 'POST',
             signed: false,
             login: true,
