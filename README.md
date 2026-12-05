@@ -129,7 +129,6 @@ await sendAudioFromURL(client, { threadId }, 'https://exemplo.com/voz.mp3')
 
 ### Stickers recortados (cutout)
 
-
 `media` aceita caminho local, URL `http(s)`, `Buffer`, `Uint8Array`, `ArrayBuffer` ou um stream legível. Para áudio, `waveform`, `durationMs`, `mimetype` e `fileName` podem ser informados em `options` ou no conteúdo.
 
 Opções de envio:
@@ -287,7 +286,6 @@ const insights = await client.insights.account()
 
 Todos os coordenadores podem ser importados de forma nomeada (`AccountCoordinator`, `UsersCoordinator`, `PostsCoordinator`, etc.). Os coordenadores de conteúdo usam `{ api, session }`; os de upload e autenticação complementar também recebem `context`.
 
-
 ## Autenticação complementar e upload de mídia
 
 `AuthExtraCoordinator` cobre fluxos que ficam fora do login principal: pré-login, TOTP, cadastro, challenge, recuperação/alteração de senha, Bloks e atestado. O TOTP é puro (RFC 6238) e não depende de relógio quando o timestamp é informado:
@@ -372,6 +370,10 @@ src/
   compatibility/   fachada com os nomes da referência (TSDoc e delegação)
   mcp/             servidor/cliente MCP isolados, sobre transportes injetados
 ```
+
+### Aliases de importação
+
+O código-fonte usa aliases definidos em `tsconfig.json` (`@core`, `@domain`, `@application`, `@infra`, `@client`, `@shared`, `@utils`, `@mcp`, `@compatibility`, `@realtime` e `@src`). O build reescreve os aliases para caminhos relativos com `tsc-alias`, então o pacote publicado não depende deles. O prefixo `@types` é reservado pelo TypeScript; para tipos internos, use `@src/types`.
 
 A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infra`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
 
@@ -462,10 +464,9 @@ npm run build
 
 O build gera CommonJS em `dist`, ESM em `dist/esm` e declarações em `dist`.
 
-
 ## Convenções de contribuição
 
-- Branchs semânticas: `feat/...`, `fix/...`, `docs/...`, `refactor/...`, `test/...`, `chore/...`
+- Branches semânticas exatas, sem sufixo: `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `style`, `chore`
 - Commits convencionais agrupados por contexto (`feat: adicionar coordenador de threads`), não commits atômicos por arquivo
 - Clean code e Clean Architecture, sem `enum` e sem exports default
 - Prettier: aspas simples, sem ponto e vírgula, 4 espaços, largura 100
