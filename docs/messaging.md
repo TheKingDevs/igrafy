@@ -146,7 +146,7 @@ você informe `waveform` explicitamente. Veja também [eventos](./events.md) e
 
 ## Notas e respostas a notas
 
-A igrafy expõe leitura de notas (`client.content.notesList/create/delete`) e normaliza respostas a
+A igrafy expõe leitura de notas (`client.notes.list/create/delete`) e normaliza respostas a
 notas recebidas como `generic_xma` com `auxiliaryText`, `isNoteReply` e `noteReplyPk` quando o
 payload traz `instagram://direct-notes?note_pk=...`.
 

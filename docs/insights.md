@@ -1,0 +1,51 @@
+# Insights
+
+`client.insights` consulta métricas de conta e de mídia pelo endpoint
+`ads/graphql/`. Os dados retornados variam conforme a conta e o tipo de post.
+
+```ts
+import { IGClient } from 'igrafy'
+
+const client = new IGClient({ sessionPath: './sessao.json' })
+await client.loginBySessionId(process.env.IG_SESSION_ID!)
+```
+
+## Conta
+
+```ts
+const conta = await client.insights.account()
+console.log(Object.keys(conta))
+```
+
+## Mídia
+
+```ts
+const pk = client.posts.pkFromCode(process.env.IG_SHORTCODE!)
+const midia = await client.insights.media(pk)
+```
+
+## Consulta customizada
+
+`feed` aceita um `docId` e `queryParams` livres, além de repassar campos extras
+para o GraphQL:
+
+```ts
+const resultado = await client.insights.feed({
+    docId: process.env.IG_INSIGHTS_DOC_ID,
+    queryParams: { surface: 'account', timeframe: 'last_30_days' }
+})
+```
+
+| Método           | Retorno      | Descrição                     |
+| ---------------- | ------------ | ----------------------------- |
+| `account()`      | `JsonRecord` | Insights da conta autenticada |
+| `media(mediaPk)` | `JsonRecord` | Insights de um post/Reel      |
+| `feed(options?)` | `JsonRecord` | Consulta GraphQL customizada  |
+
+`feed` envia `query_params` como JSON, `locale`, `vc_policy: 'insights_policy'`,
+`strip_nulls` e `strip_defaults`. Use `docId` quando souber o documento exato;
+sem ele, o endpoint usa o documento padrão da superfície.
+
+## Exemplo completo
+
+Veja [`examples/insights/exemplos/insights.ts`](../examples/insights/exemplos/insights.ts).
