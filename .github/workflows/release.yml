@@ -104,7 +104,18 @@ jobs:
               if: steps.published.outputs.exists != 'true'
               env:
                   NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-              run: npm publish --provenance --access public
+                  VERSION: ${{ steps.tag.outputs.version }}
+              shell: bash
+              run: |
+                  # npm exige --tag explícito para versões prerelease; usa o
+                  # identificador (beta, rc, ...) como dist-tag.
+                  if [[ "$VERSION" == *-* ]]; then
+                    DIST_TAG="${VERSION#*-}"
+                    DIST_TAG="${DIST_TAG%%.*}"
+                  else
+                    DIST_TAG="latest"
+                  fi
+                  npm publish --provenance --access public --tag "$DIST_TAG"
             - name: Informar versão já publicada
               if: steps.published.outputs.exists == 'true'
               env:
