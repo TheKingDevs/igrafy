@@ -1,6 +1,6 @@
 {
     "name": "igrafy",
-    "version": "0.1.0",
+    "version": "0.1.0-beta",
     "description": "Modern TypeScript library for Instagram communication with integrated realtime",
     "author": "Alisson .F <MRX>",
     "organization": "TheKingDevs",
