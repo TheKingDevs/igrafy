@@ -29,7 +29,7 @@ O entrypoint é `dist/mcp/stdio-server.js`. A stdout é reservada para frames JS
 
 ## Erro de versão do app
 
-`ClientAppVersionOutdatedError` indica perfil de app desatualizado. O pacote já inclui seis perfis em `IG_APP_SETTINGS`; atualize a biblioteca ou ajuste a configuração do app.
+`NeedsUpgradeError` (subclasse de `ClientNeedsUpgradeError`) indica perfil de app desatualizado, mapeado a partir de `error_type: needs_upgrade`. O pacote já inclui seis perfis em `IG_APP_SETTINGS`; atualize a biblioteca ou ajuste a configuração do app.
 
 ## Como executar os exemplos?
 

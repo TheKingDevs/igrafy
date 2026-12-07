@@ -22,7 +22,7 @@ await client.account.changePicture('./avatar.jpg')
 | `setBiography(text)`               | `boolean`    | Atualiza a bio                   |
 | `setExternalUrl(url)`              | `JsonRecord` | Adiciona link externo            |
 | `removeBioLinks(ids)`              | `JsonRecord` | Remove links da bio              |
-| `changePicture(path, ...)`         | `JsonRecord` | Upload e troca da foto de perfil |
+| `changePicture(path)`              | `JsonRecord` | Upload e troca da foto de perfil |
 | `accountSetAiInfo(enabled)`        | `JsonRecord` | Rótulo de conteúdo gerado por IA |
 
 ## Privacidade e segurança

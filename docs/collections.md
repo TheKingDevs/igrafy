@@ -35,11 +35,12 @@ if (pk) {
 
 ```ts
 const midias = await client.misc.collectionMediasByName('Receitas', 20)
-const v1 = await client.misc.collectionMediasV1('Receitas', 20)
+const pk = await client.collections.pkByName('Receitas')
+const v1 = pk ? await client.misc.collectionMediasV1(pk, 20) : []
 ```
 
-`collectionMediasByName` resolve o nome e pagina; `collectionMediasV1` usa o
-endpoint legado de coleções.
+`collectionMediasByName` resolve o nome e pagina; `collectionMediasV1` recebe o
+**id** da coleção e usa o endpoint legado de coleções.
 
 ## Salvar em uma coleção
 

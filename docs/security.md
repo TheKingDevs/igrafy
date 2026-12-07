@@ -23,11 +23,11 @@ No MCP, `igrafy_status` e `igrafy://client/status` expõem somente `state`, `use
 - Prefira `https` e mantenha verificação TLS ativa.
 - `setProxy()` com credenciais deve receber URLs de fontes confiáveis; o valor não deve ser logado.
 - `fetchImpl` permite injetar um transporte auditado ou um cofre de TLS corporativo.
-- `createNodeHttpTransport()` e `createFetchHttpTransport()` usam apenas builtins do Node; `setCurlOptions()` aceita opções conhecidas e reporta o que é nativo-only.
+- `createNodeHttpTransport()` e `createFetchHttpTransport()` usam apenas builtins do Node; `normalizeCurlOptions()` valida opções curl conhecidas e reporta as não suportadas.
 
 ## Adaptadores nativos e externos
 
-`buildNativeLibrary`, `loadLibrary`, `nativeLibraryAsset`, `setVerify` e funções que exigem curl/uTLS não carregam nem executam código baixado. Elas lançam `UnsupportedError` quando não há adaptador injetado. A biblioteca não executa `.so`, `.dylib` ou binários externos automaticamente.
+A biblioteca não carrega nem executa `.so`, `.dylib` ou binários externos. Perfis que dependeriam de curl/uTLS chamam `impersonationUnsupported()` e lançam `UnsupportedError`. Efeitos de voz exigem um adaptador ffmpeg injetado explicitamente (`createFfmpegRecordingEffect`); sem ele, o áudio original segue sem alteração.
 
 Renderizadores SVG/PNG são gerados localmente por utilitários do pacote. Para processamento externo, injete um adaptador auditado no nível da aplicação e não passe credenciais ao processo.
 

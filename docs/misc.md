@@ -42,14 +42,14 @@ const regiao = await client.misc.realtimeRegionHint()
 
 ```ts
 const midias = await client.misc.collectionMediasByName('Receitas', 20)
-const comentario = await client.misc.commentInfo(commentPk)
+const comentario = await client.misc.commentInfo(mediaPk, commentPk)
 const explorar = await client.misc.explorePageMediaInfo(mediaPk)
 ```
 
 | Método                              | Retorno        | Descrição                    |
 | ----------------------------------- | -------------- | ---------------------------- |
 | `collectionMediasByName(name, n?)`  | `JsonRecord[]` | Mídias da coleção pelo nome  |
-| `collectionMediasV1(name, n?)`      | `JsonRecord[]` | Variante legada              |
+| `collectionMediasV1(id, n?)`        | `JsonRecord[]` | Variante legada por id       |
 | `commentInfo(mediaId, commentPk)`   | `JsonRecord`   | Comentário individual        |
 | `commentInfos(mediaId, commentIds)` | `JsonRecord`   | Vários comentários           |
 | `explorePageMediaInfo(mediaPk)`     | `JsonRecord`   | Metadados na página Explorar |

@@ -29,6 +29,8 @@ push.
 | `mensagens`    | `card-de-musica.ts`          | Envio de card de música no Direct                   |
 | `mensagens`    | `temas.ts`                   | Ler/listar/aplicar temas oficiais de thread         |
 | `direct`       | `resposta-de-audio.ts`       | Áudio e waveform                                    |
+| `direct`       | `audio-com-efeito.ts`        | Áudio com efeito de gravação antes do upload        |
+| `direct`       | `efeitos-de-voz.ts`          | Efeitos de voz suportados e envio de áudio          |
 | `instants`     | `historico-e-envio.ts`       | Histórico e publicação de Instant sem exclusão      |
 | `entidades`    | `usuarios-e-posts.ts`        | Busca de usuários e consulta de posts por shortcode |
 | `conta`        | `perfil-e-privacidade.ts`    | Perfil, bio, link, foto e privacidade               |

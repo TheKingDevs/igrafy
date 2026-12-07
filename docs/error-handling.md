@@ -32,17 +32,17 @@ try {
 
 ## Classificações comuns
 
-| Situação                 | Exceção                                      |
-| ------------------------ | -------------------------------------------- |
-| HTTP 429                 | `ClientThrottledError` (`Too many requests`) |
-| HTTP 400 com `challenge` | `ChallengeRequired`                          |
-| Login 2FA                | `TwoFactorRequired`                          |
-| Sessão expirada          | `ClientLoginRequired`                        |
-| Versão antiga do app     | `ClientAppVersionOutdatedError`              |
-| Recurso nativo ausente   | `UnsupportedError`                           |
-| Falha genérica de API    | `InstagramError` e especializações           |
+| Situação                 | Exceção                                         |
+| ------------------------ | ----------------------------------------------- |
+| HTTP 429                 | `ClientThrottledError` (`Too many requests`)    |
+| HTTP 400 com `challenge` | `ChallengeRequired`                             |
+| Login 2FA                | `TwoFactorRequired`                             |
+| Sessão expirada          | `ClientLoginRequired`                           |
+| Versão antiga do app     | `NeedsUpgradeError` / `ClientNeedsUpgradeError` |
+| Recurso nativo ausente   | `UnsupportedError`                              |
+| Falha genérica de API    | `InstagramError` e especializações              |
 
-São 110 classes de erro com mensagens preservadas.
+São 112 classes de erro com mensagens preservadas.
 
 ## Evento `error`
 

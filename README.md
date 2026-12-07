@@ -258,7 +258,7 @@ await client.graphql.queryRequest('ProfileQuery', 'user', {}, 'doc-id')
 
 Corpos POST são assinados como `signed_body=SIGNATURE.<json codificado>` por padrão. Use `{ signed: false }` quando o endpoint exigir corpo JSON puro.
 
-O helper geral `expose()` (equivalente ao `qe/expose/` do referência) também está disponível:
+O helper geral `expose()` (equivalente ao endpoint `qe/expose/`) também está disponível:
 
 ```ts
 await client.expose()
@@ -367,13 +367,12 @@ src/
   utils/           ids, JSON, random, tempo, validação e streams
   shared/          alias de compatibilidade para os utilitários públicos
   client/          raiz de composição (IGClient), helpers e barrel público
-  compatibility/   fachada com os nomes da referência (TSDoc e delegação)
   mcp/             servidor/cliente MCP isolados, sobre transportes injetados
 ```
 
 ### Aliases de importação
 
-O código-fonte usa aliases definidos em `tsconfig.json` (`@core`, `@domain`, `@application`, `@infra`, `@client`, `@shared`, `@utils`, `@mcp`, `@compatibility`, `@realtime` e `@src`). O build reescreve os aliases para caminhos relativos com `tsc-alias`, então o pacote publicado não depende deles. O prefixo `@types` é reservado pelo TypeScript; para tipos internos, use `@src/types`.
+O código-fonte usa aliases definidos em `tsconfig.json` (`@core`, `@domain`, `@application`, `@infra`, `@client`, `@shared`, `@utils`, `@mcp`, `@realtime` e `@src`). O build reescreve os aliases para caminhos relativos com `tsc-alias`, então o pacote publicado não depende deles. O prefixo `@types` é reservado pelo TypeScript; para tipos internos, use `@src/types`.
 
 A dependência aponta sempre para dentro: `domain` não conhece `application`, `application` não conhece `infra`, e `client` compõe tudo. Todos os exports são nomeados; não existem `enum`s nem exports default.
 

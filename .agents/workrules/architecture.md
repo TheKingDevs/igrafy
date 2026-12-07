@@ -19,7 +19,6 @@ client  →  infrastructure  →  application  →  domain
 | `types/`          | Barrel público dos tipos de domínio.                                                            | `domain/`.                                              |
 | `shared/`         | Alias de compatibilidade para os utilitários públicos.                                          | `utils/`.                                               |
 | `realtime/`       | Fachada pública do transporte MQTToT/FBNS.                                                      | `infrastructure/`, `application/`.                      |
-| `compatibility/`  | Fachada com nomes da implementação de referência (TSDoc e delegação).                           | `client/`, `application/`.                              |
 | `mcp/`            | Adaptador MCP isolado (tools, resources, prompts, transport).                                   | `client/`, `application/`. Não é importado pelo núcleo. |
 
 ### Regras de dependência

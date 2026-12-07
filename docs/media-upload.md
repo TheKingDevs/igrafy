@@ -54,7 +54,7 @@ await client.musicUpload.photoUploadToStoryWithMusic('./story.jpg', { trackId: '
 await client.musicUpload.clipUploadAsReelWithMusic('./video.mp4', { trackId: '123' })
 ```
 
-`MusicTrack` inclui `trackId`, `audioUrl`, `artist`, `title` e timings (`timingOffset`, `timingDuration`, `shouldMuteAudio`).
+`MusicTrack` aceita `id`, `audio_asset_id`, `audio_cluster_id`, `music_canonical_id`, `title`/`track_name` e `artist_name`/`display_artist`. Opções de mixagem como `startTimeMs`, `originalVolume`, `musicVolume` e `overlapDurationMs` vão no `MusicUploadExtra`.
 
 ## Extras de mídia
 
@@ -74,11 +74,11 @@ await client.mediaExtras.albumDownloadOrigin('123456789', './downloads')
 
 ## Metadados e limites
 
-- `readImageSize`, `calcResize`, `calcCrop` e `prepareImage` leem PNG/JPEG/WebP sem dependências.
-- `readVideoMetadata` usa um parser MP4 embutido; `readVideoMetadataWithFallback` aceita um `VideoRenderer` injetado.
-- `readVideoMetadata` usa um parser MP4 embutido; quando metadados externos forem necessários, injete um adaptador próprio no nível da aplicação.
-- `parseMp4CoverArt()` e `readVideoCoverArt()` leem capas embutidas sem dependências.
-- `generateVideoThumbnail` usa capa MP4 embutida quando disponível e, como último recurso, grava um pôster PNG determinístico em `.png` (nunca em `.jpg`). `resolveThumbnailPath()` converte a extensão quando necessário.
-- Utilitários SVG/PNG (`buildStorySvg`, `buildAnimatedStorySvg`, `renderPngPoster`, `writePngPoster`) podem ser usados para composições locais sem binários externos.
+- `resolveMedia`, `sniffMimeType`, `mimeTypeFor` e `isMediaInput` aceitam caminho local, `ArrayBuffer`, `Uint8Array` ou stream; URLs devem ser baixadas antes com `download`.
+- `parseMp4Metadata`, `parseMp4CoverArt` e `readVideoCoverArt` leem metadados e capa embutida sem dependências.
+- `computeWaveform` e `defaultWaveform` geram a waveform usada nos envios de áudio.
+- `encodePng`, `decodePng`, `cropPngBytes`, `renderPngPoster` e `writePngPoster` compõem pôsteres locais.
+- `applyRecordingEffect` e `createFfmpegRecordingEffect` aplicam efeitos de voz quando há um binário ffmpeg disponível; sem ele, o envio deve usar o áudio original.
+- Utilitários SVG/PNG (`buildStorySvg`, `buildAnimatedStorySvg`, `escapeXml`, `imageDataUri`, `writeSvgFile`) podem ser usados para composições locais sem binários externos.
 
 Nunca registre bytes de mídia, respostas de upload ou tokens em logs. Para solução de problemas, veja [FAQ](./faq.md).

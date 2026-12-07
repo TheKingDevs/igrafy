@@ -26,7 +26,7 @@ Todo commit segue a [especificação Conventional Commits](https://www.conventio
 
 Use o escopo para indicar a área afetada. Escopos sugeridos, alinhados com `src/`:
 
-`domain`, `application`, `infrastructure`, `client`, `core`, `utils`, `types`, `shared`, `realtime`, `compatibility`, `mcp`, `coordinators`, `use-cases`, `session`, `http`, `media`, `build`, `deps`, `docs`, `tests`.
+`domain`, `application`, `infrastructure`, `client`, `core`, `utils`, `types`, `shared`, `realtime`, `mcp`, `coordinators`, `use-cases`, `session`, `http`, `media`, `build`, `deps`, `docs`, `tests`.
 
 ## Regras de uso
 

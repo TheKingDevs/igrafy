@@ -32,16 +32,16 @@ const detalhes = await client.discovery.locationInfo(lugarPk)
 const midias = await client.discovery.locationMediasTop(lugarPk, 20)
 ```
 
-| Método                                | Retorno        | Descrição                           |
-| ------------------------------------- | -------------- | ----------------------------------- |
-| `locationSearch(lat, lng)`            | `JsonRecord[]` | Locais próximos às coordenadas      |
-| `locationSearchName(name)`            | `JsonRecord[]` | Busca de locais por nome            |
-| `locationInfo(pk)` / `locationInfoV1` | `JsonRecord`   | Metadados do local                  |
-| `locationMedias(pk, amount?, tab?)`   | `JsonRecord[]` | Mídias por aba (`ranked`, `recent`) |
-| `locationMediasTop` / `Recent`        | `JsonRecord[]` | Atalhos por aba                     |
-| `locationComplete(location)`          | `JsonRecord`   | Completa dados de um local          |
-| `locationStoryStickerId(location)`    | `string`       | Sticker id para stories             |
-| `locationGuides(pk)`                  | `JsonRecord[]` | Guias do local                      |
+| Método                                       | Retorno        | Descrição                           |
+| -------------------------------------------- | -------------- | ----------------------------------- |
+| `locationSearch(lat, lng)`                   | `JsonRecord[]` | Locais próximos às coordenadas      |
+| `locationSearchName(name)`                   | `JsonRecord[]` | Busca de locais por nome            |
+| `locationInfo(pk)` / `locationInfoV1`        | `JsonRecord`   | Metadados do local                  |
+| `locationMedias(pk, amount?, tab?)`          | `JsonRecord[]` | Mídias por aba (`ranked`, `recent`) |
+| `locationMediasTop` / `locationMediasRecent` | `JsonRecord[]` | Atalhos por aba                     |
+| `locationComplete(location)`                 | `JsonRecord`   | Completa dados de um local          |
+| `locationStoryStickerId(location)`           | `string`       | Sticker id para stories             |
+| `locationGuides(pk)`                         | `JsonRecord[]` | Guias do local                      |
 
 ## Busca geral
 

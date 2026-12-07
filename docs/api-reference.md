@@ -4,18 +4,17 @@ Este índice resume a superfície pública. Para assinaturas completas, use os a
 
 ## Entrypoints
 
-| Subpath                                                              | Conteúdo principal                                                                    |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `igrafy`                                                             | `IGClient`, coordenadores, erros, constantes, utilitários, MCP e camada de referência |
-| `igrafy/client`                                                      | `IGClient`, `IGClientOptions`, helpers de envio                                       |
-| `igrafy/helpers`                                                     | `sendText`, `sendImageFromFile`, `sendAudioFromURL` e aliases                         |
-| `igrafy/media`                                                       | Utilitários de mídia, parsing MP4, PNG/SVG e waveform                                 |
-| `igrafy/mcp`                                                         | `IgrafyMcpServer`, `IgrafyMcpClient`, transportes, tools/resources/prompts            |
-| `igrafy/http`                                                        | `PrivateApi`, `PublicApi`, `GraphQlApi`, transportes HTTP/TLS                         |
-| `igrafy/media`                                                       | `resolveMedia`, parsers MP4, PNG, SVG, cover art                                      |
-| `igrafy/session`                                                     | Stores em memória, JSON e SQLite                                                      |
-| `igrafy/realtime`                                                    | Coordenador MQTT/FBNS e transportes                                                   |
-| `igrafy/types`, `igrafy/utils`, `igrafy/util`, `igrafy/coordinators` | Tipos, helpers e agrupamentos                                                         |
+| Subpath                                                              | Conteúdo principal                                                         |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `igrafy`                                                             | `IGClient`, coordenadores, erros, constantes, utilitários e MCP            |
+| `igrafy/client`                                                      | `IGClient`, `IGClientOptions`, helpers de envio                            |
+| `igrafy/helpers`                                                     | `sendText`, `sendImageFromFile`, `sendAudioFromURL` e aliases              |
+| `igrafy/media`                                                       | Utilitários de mídia, `resolveMedia`, parsers MP4, PNG/SVG e waveform      |
+| `igrafy/mcp`                                                         | `IgrafyMcpServer`, `IgrafyMcpClient`, transportes, tools/resources/prompts |
+| `igrafy/http`                                                        | `PrivateApi`, `PublicApi`, `GraphQlApi`, transportes HTTP/TLS              |
+| `igrafy/session`                                                     | Stores em memória, JSON e SQLite                                           |
+| `igrafy/realtime`                                                    | Coordenador MQTT/FBNS e transportes                                        |
+| `igrafy/types`, `igrafy/utils`, `igrafy/util`, `igrafy/coordinators` | Tipos, helpers e agrupamentos                                              |
 
 ## `IGClient`
 
@@ -118,15 +117,16 @@ Esses métodos usam endpoints privados do Direct e devem ser validados em ambien
 - `GraphQlApi.privateRequest/wwwRequest/queryRequest`.
 - `createNodeHttpTransport(options)` — HTTP/HTTPS/HTTP2 por ALPN, proxy, redirects e compressão via builtins.
 - `createFetchHttpTransport(fetchImpl?)` — adaptador sobre `fetch`.
-- `impersonationUnsupported(...)`, `nodeTlsOptions`, `normalizeCurlOptions`, `decompressResponseBody`.
-- `setCurlOptions`, `setVerify`, `buildNativeLibrary`, `loadLibrary` — descritores sem execução de código nativo.
+- `normalizeCurlOptions(options)` valida opções curl conhecidas e separa as não suportadas; `nodeTlsOptions(verify)` resolve TLS.
+- `decompressResponseBody(body, encoding)` e `impersonationUnsupported(profile)` completam o transporte; perfis que exigem uTLS lançam `UnsupportedError`.
 
 ## Mídia e renderização
 
-- `resolveMedia(source, fetchImpl?, options?)`, `sniffMimeType`, `mimeTypeFor`, `computeWaveform`.
-- `parseMp4Metadata`, `parseMp4CoverArt`, `readVideoCoverArt`, `readVideoMetadata`, `resolveThumbnailPath`.
+- `resolveMedia(source, fetchImpl?, options?)`, `sniffMimeType`, `mimeTypeFor`, `isMediaInput`, `computeWaveform`, `defaultWaveform`.
+- `parseMp4Metadata`, `parseMp4CoverArt`, `readVideoCoverArt`.
 - `encodePng`, `decodePng`, `cropPngBytes`, `renderPngPoster`, `writePngPoster`.
 - `buildStorySvg`, `buildAnimatedStorySvg`, `escapeXml`, `imageDataUri`, `writeSvgFile`.
+- `applyRecordingEffect`, `createFfmpegRecordingEffect`, `RuploadClient`, `CutoutStickerClient`.
 
 ## MCP
 
@@ -136,7 +136,7 @@ Esses métodos usam endpoints privados do Direct e devem ser validados em ambien
 
 - `assertSafeHttpUrl`, `isAllowedInstagramHost`, `isPrivateHost`, `redactUrl`, `safeMerge`, `sanitizeRecord`.
 - `retryOperation`, `retryOnThrottle`, `throttleDelayMs`, `parseRetryAfterMs`, `isThrottledError`, `redactThrottleContext`.
-- `generateSignature`, `genToken`, `genPassword`, `encodeShortcode`, `decodeShortcode`, `compactJson`.
+- `generateToken`, `generateJazoest`, `generateUuid`, `generateAndroidDeviceId`, `mutationToken`, `signedBody`, `buildAuthorizationHeader`, `parseAuthorizationHeader`, `encodeShortcode`, `decodeShortcode`, `compactJson`.
 
 ## Convenções
 

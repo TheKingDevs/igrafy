@@ -30,17 +30,16 @@
 
 ## Comandos do projeto
 
-| Comando                   | O que faz                                            |
-| ------------------------- | ---------------------------------------------------- |
-| `npm run typecheck`       | Verifica tipos (`tsc --noEmit`).                     |
-| `npm run lint`            | Lint (`eslint`).                                     |
-| `npm run lint:fix`        | Lint com correção automática.                        |
-| `npm run format`          | Formata com Prettier (`src`, `scripts`, `examples`). |
-| `npm run format:check`    | Valida formatação sem alterar.                       |
-| `npm test`                | Roda a suíte.                                        |
-| `npm run test:watch`      | Suíte em watch.                                      |
-| `npm run build`           | Clean + CJS + ESM + tipos.                           |
-| `npm run generate:compat` | Regenera a fachada de compatibilidade.               |
+| Comando                | O que faz                                            |
+| ---------------------- | ---------------------------------------------------- |
+| `npm run typecheck`    | Verifica tipos (`tsc --noEmit`).                     |
+| `npm run lint`         | Lint (`eslint`).                                     |
+| `npm run lint:fix`     | Lint com correção automática.                        |
+| `npm run format`       | Formata com Prettier (`src`, `scripts`, `examples`). |
+| `npm run format:check` | Valida formatação sem alterar.                       |
+| `npm test`             | Roda a suíte.                                        |
+| `npm run test:watch`   | Suíte em watch.                                      |
+| `npm run build`        | Clean + CJS + ESM + tipos.                           |
 
 ## Checklist de PR
 
