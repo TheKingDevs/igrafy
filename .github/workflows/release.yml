@@ -24,10 +24,10 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   cache: npm
@@ -51,10 +51,10 @@ jobs:
             tag: ${{ steps.tag.outputs.tag }}
             version: ${{ steps.tag.outputs.version }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   registry-url: 'https://registry.npmjs.org'
@@ -130,10 +130,10 @@ jobs:
         permissions:
             contents: write
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
-            - uses: softprops/action-gh-release@v2
+            - uses: softprops/action-gh-release@v3
               with:
                   tag_name: ${{ needs.publish.outputs.tag }}
                   name: ${{ needs.publish.outputs.tag }}
