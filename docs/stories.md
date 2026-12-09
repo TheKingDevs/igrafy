@@ -5,17 +5,19 @@ Destaques ficam em [Destaques](./highlights.md).
 
 ## Leitura
 
-| Método                         | Retorno        | Descrição                          |
-| ------------------------------ | -------------- | ---------------------------------- |
-| `userStories(userId, amount?)` | `JsonRecord[]` | Stories ativos do perfil           |
-| `info(storyPk)`                | `JsonRecord`   | Metadados de um story              |
-| `archiveDays(amount?)`         | `JsonRecord[]` | Dias do arquivo de stories         |
-| `archiveStories(amount?)`      | `JsonRecord[]` | Itens arquivados, paginados        |
-| `viewers(storyPk, amount?)`    | `JsonRecord[]` | Quem visualizou (stories próprios) |
-| `likers(storyPk, amount?)`     | `JsonRecord[]` | Quem curtiu (stories próprios)     |
+| Método                            | Retorno        | Descrição                          |
+| --------------------------------- | -------------- | ---------------------------------- |
+| `userStories(userId, amount?)`    | `JsonRecord[]` | Stories ativos do perfil           |
+| `userStoriesWeb(userId, amount?)` | `JsonRecord[]` | Stories via GraphQL web moderno    |
+| `info(storyPk)`                   | `JsonRecord`   | Metadados de um story              |
+| `archiveDays(amount?)`            | `JsonRecord[]` | Dias do arquivo de stories         |
+| `archiveStories(amount?)`         | `JsonRecord[]` | Itens arquivados, paginados        |
+| `viewers(storyPk, amount?)`       | `JsonRecord[]` | Quem visualizou (stories próprios) |
+| `likers(storyPk, amount?)`        | `JsonRecord[]` | Quem curtiu (stories próprios)     |
 
 ```ts
 const stories = await client.stories.userStories(userId, 20)
+const web = await client.stories.userStoriesWeb(userId, 20) // requer sessão
 const pks = stories.map((item) => item.pk)
 ```
 

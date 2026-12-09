@@ -2,6 +2,22 @@
 
 Todas as mudanças relevantes deste pacote são documentadas aqui. O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e a versão segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+### Adicionado
+
+- Login CAA com segundo fator: `AuthFlowCoordinator` percorre `entrypoint_async` → `code_entry` → `challenge_picker` e seleciona `EMAIL`, `SMS` ou `AFAD`.
+- Correspondência de números (`approve_from_another_device`): o número exibido pelo servidor é lido e devolvido em `number_match`, com `awaitTwoFactorApproval()` para aguardar a aprovação.
+- `IGClient.login(user, pass, code, { twoFactorMethod })`, `selectTwoFactorMethod()` e `awaitTwoFactorApproval()`; `TwoFactorRequired` passa a expor `two_step.methods`, `two_step.screen` e `two_step.number_match`.
+- `DiscoveryCoordinator.webSearchUsers()` para buscar contas pela caixa de busca web (doc-id `PolarisSearchBoxRefetchableQuery`).
+- `DiscoveryCoordinator.mediaSearchTopGql()` e `mediaSearchTopGqlChunk()` para mídia da busca "Top" mobile, com cursor paginado e deduplicação entre páginas.
+- `StoriesCoordinator.userStoriesWeb()` para stories via GraphQL web moderno (`PolarisStoriesV3ReelPageStandaloneQuery`).
+- `PublicApi.webTokens()` + opções `includeLsd`/`includeFbDtsg`/`friendlyName` em `docIdGraphqlRequest()`, com cache dos tokens `lsd`/`fb_dtsg` da página web autenticada.
+
+### Corrigido
+
+- Ignora posições de marcação de usuário inválidas em itens da busca Top, preservando `x`/`y` válidos e evitando descartar o carrossel inteiro.
+
 ## [0.1.0-beta] - 2026-12-07
 
 Primeira versão pública, publicada como pré-release (`beta`).

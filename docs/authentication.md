@@ -83,6 +83,33 @@ try {
 
 Métodos disponíveis: `twoFactorEntryPoint`, `twoFactorMethodPicker`, `selectTwoFactorMethod`, `enterTotpCode`, `enterBackupCode`, `verifyTwoFactorCode`, `caaResolveTwoFactor`, `caaProcessClientData`, `caaOAuthTokenFetch`, `totpGenerateSeed`, `totpEnable`, `totpDisable`.
 
+### Aprovar em outro dispositivo (correspondência de números)
+
+Quando a conta usa "aprovar em outro dispositivo", escolha o canal `AFAD`. O
+servidor devolve um número que deve ser tocado no aparelho que recebeu a notificação:
+
+```ts
+import { TwoFactorRequired } from 'igrafy'
+
+try {
+    await client.login(usuario, senha, '', { twoFactorMethod: 'AFAD' })
+} catch (error) {
+    if (error instanceof TwoFactorRequired) {
+        const twoStep = error.data?.two_step as Record<string, unknown> | undefined
+        console.log(`Toque no número ${twoStep?.number_match} no seu outro dispositivo`)
+        const result = await client.awaitTwoFactorApproval({ timeoutMs: 120_000 })
+        if (!result.logged_in) console.log(result.reason)
+    } else {
+        throw error
+    }
+}
+```
+
+`TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
+Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
+`client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
+`verificationCode`.
+
 ## TOTP local
 
 ```ts
