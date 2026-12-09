@@ -533,15 +533,23 @@ export class ThreadCoordinator {
         return Boolean(json.has_interop_upgraded)
     }
 
-    /** Lista os temas oferecidos pelo seletor "Customize chat → Theme". */
+    /**
+     * Lists the themes offered by the "Customize chat → Theme" picker.
+     *
+     * @returns Themes accepted by `setTheme`.
+     */
     public async selectableThemes(): Promise<IGSelectableThreadTheme[]> {
         const json = await get(this.deps.api, 'direct_v2/selectable_themes/')
         return parseSelectableThreadThemes(json)
     }
 
     /**
-     * Aplica um tema do seletor a uma thread. O id do tema é validado como dígitos
-     * porque ele é usado como segmento do path `set_theme`.
+     * Applies a picker theme to a thread. The theme id must be digits because it
+     * is used as a `set_theme` path segment.
+     *
+     * @param threadId - Direct thread id.
+     * @param themeId - Selectable theme id.
+     * @returns The applied theme and the raw result.
      */
     public async setTheme(
         threadId: string | number,

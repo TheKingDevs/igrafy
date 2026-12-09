@@ -568,10 +568,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 
     /**
-     * Habilita captura HTTP em eventos raw_request/raw_response.
-     * Por padrão, corpos são redigidos. Com `raw: true`, os corpos são expostos sem filtro.
-     * AVISO: modo raw pode expor tokens, sessionid/cookies, senhas e dados sensíveis.
-     * Quem habilitar é responsável por filtrar, armazenar e descartar esses dados com segurança.
+     * Enables HTTP capture on `raw_request`/`raw_response` events.
+     *
+     * Bodies are redacted by default. With `raw: true` the bodies are exposed
+     * unfiltered. WARNING: raw mode may expose tokens, sessionid/cookies,
+     * passwords and sensitive data; whoever enables it is responsible for
+     * filtering, storing and disposing of that data safely.
+     *
+     * @param enabled - Whether HTTP capture is active.
+     * @param options - Set `raw` to keep unredacted bodies.
      */
     public setHttpCapture(enabled: boolean, options: { raw?: boolean } = {}): void {
         this.env.context.captureHttpBodies = enabled
@@ -583,7 +588,12 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
     }
 
-    /** Escuta todos os eventos tipados do client; útil para interceptar/debug. */
+    /**
+     * Listens to every typed client event; useful for interception and debugging.
+     *
+     * @param listener - Receives the event name and its payload.
+     * @returns An unsubscribe function.
+     */
     public onAny(
         listener: (event: keyof IGClientEventMap | string, payload: unknown) => void
     ): () => void {
@@ -890,7 +900,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendReelsAudioCard(to, source, options)
     }
 
-    /** Alias compatível: mantém o card de áudio do Reels já validado. */
+    /**
+     * Compatibility alias for `sendReelsAudioCard()`. Keeps using the validated
+     * Reels audio card.
+     *
+     * @param to - Thread, user or user list that receives the card.
+     * @param source - Audio cluster id or a track returned by `client.notes.directMusicTracks()`.
+     * @param options - Send options plus id overrides.
+     * @returns Publish result with status and identifiers.
+     */
     public sendMusicCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
@@ -1097,30 +1115,44 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.requestApprove(threadId)
     }
 
-    /** Lê o tema atual de uma thread sem depender de eventos em tempo real. */
+    /**
+     * Reads a thread's current theme without relying on realtime events.
+     *
+     * @param threadId - Direct thread id.
+     * @returns The current theme, or `null` when the thread has none.
+     */
     public async threadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
         const thread = await this.threads.thread(threadId, 1)
         return thread.theme
     }
 
-    /** Alias descritivo de `threadTheme`. */
+    /** Descriptive alias for `threadTheme`. */
     public getThreadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
         return this.threadTheme(threadId)
     }
 
-    /** Lista os temas que o Direct oferece para a thread (Customize chat → Theme). */
+    /**
+     * Lists the themes Direct offers for a thread (Customize chat → Theme).
+     *
+     * @returns Themes accepted by `setThreadTheme`.
+     */
     public selectableThreadThemes(): Promise<IGSelectableThreadTheme[]> {
         return this.threads.selectableThemes()
     }
 
-    /** Alias descritivo de `selectableThreadThemes`. */
+    /** Descriptive alias for `selectableThreadThemes`. */
     public listThreadThemes(): Promise<IGSelectableThreadTheme[]> {
         return this.selectableThreadThemes()
     }
 
     /**
-     * Aplica um tema a uma thread. Contrato documentado pelo igpapi; a validação
-     * ao vivo do endpoint de escrita ainda não foi feita.
+     * Applies a theme to a thread.
+     *
+     * The theme id must be digits because it becomes a `set_theme` path segment.
+     *
+     * @param threadId - Direct thread id.
+     * @param themeId - Selectable theme id.
+     * @returns The applied theme and the raw result.
      */
     public setThreadTheme(
         threadId: string | number,
@@ -1129,7 +1161,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.setTheme(threadId, themeId)
     }
 
-    /** Alias descritivo de `setThreadTheme`. */
+    /** Descriptive alias for `setThreadTheme`. */
     public changeThreadTheme(
         threadId: string | number,
         themeId: string | number

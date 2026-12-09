@@ -74,7 +74,7 @@ describe('content coordinators', () => {
         assert.equal(calls[0]?.options.method, 'GET')
     })
 
-    it('AccountCoordinator parity methods map to instagrapi endpoints', async () => {
+    it('AccountCoordinator parity methods map to expected endpoints', async () => {
         const calls: RecordedCall[] = []
         const api = {
             headers: () => ({}),

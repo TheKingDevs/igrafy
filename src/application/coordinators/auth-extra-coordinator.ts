@@ -31,7 +31,14 @@ const withSessionDefaults = (session: SessionData, data: JsonRecord = {}): JsonR
     ...data
 })
 
-/** Decode a base32 secret locally, accepting padding, spacing and lowercase input. */
+/**
+ * Decodes a base32 secret locally, accepting padding, spacing and lowercase
+ * input.
+ *
+ * @param secret - Base32 secret, with optional padding or spaces.
+ * @returns The decoded bytes.
+ * @throws Error When the secret contains an invalid base32 character.
+ */
 export const base32Decode = (secret: string): Buffer => {
     const normalized = secret.replace(/[\s=]/g, '').toUpperCase()
     if (!normalized) return Buffer.alloc(0)
@@ -53,7 +60,15 @@ export const base32Decode = (secret: string): Buffer => {
     return Buffer.from(bytes)
 }
 
-/** RFC 6238 TOTP (SHA-1, 30-second steps, six digits) with a local base32 decoder. */
+/**
+ * Computes an RFC 6238 TOTP code (SHA-1, 30-second steps, six digits) with a
+ * local base32 decoder.
+ *
+ * @param secret - Base32 shared secret.
+ * @param timestampSeconds - Unix timestamp in seconds. Defaults to now.
+ * @returns The six-digit TOTP code.
+ * @throws Error When `timestampSeconds` is not a non-negative finite number.
+ */
 export const generateTotp = (
     secret: string,
     timestampSeconds: number = Math.floor(Date.now() / 1000)
@@ -265,7 +280,13 @@ export class AuthExtraCoordinator {
         )
     }
 
-    /** Alias matching instagrapi's send_password_reset. */
+    /**
+     * Alias for `forgotPassword()` using the password-reset naming.
+     *
+     * @param identifier - Email or phone number that receives the reset.
+     * @param recaptchaChallengeField - Optional recaptcha challenge token.
+     * @returns The private reset response.
+     */
     public sendPasswordReset(
         identifier: string,
         recaptchaChallengeField = ''
@@ -273,7 +294,12 @@ export class AuthExtraCoordinator {
         return this.forgotPassword(identifier, recaptchaChallengeField)
     }
 
-    /** Alias matching instagrapi's reset_password (compat). */
+    /**
+     * Alias for `forgotPassword()` without a recaptcha challenge.
+     *
+     * @param username - Username that receives the reset.
+     * @returns The private reset response.
+     */
     public resetPasswordByUsername(username: string): Promise<JsonRecord> {
         return this.forgotPassword(username, '')
     }

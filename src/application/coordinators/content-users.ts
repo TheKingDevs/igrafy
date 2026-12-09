@@ -47,7 +47,12 @@ export class UsersCoordinator {
         }))
     }
 
-    /** Approve pending follow requests one by one, preserving instagrapi parity. */
+    /**
+     * Approves pending follow requests one by one.
+     *
+     * @param userIds - Users whose requests should be approved.
+     * @returns Whether each request was approved, keyed by user id.
+     */
     public async approveRequests(
         userIds: ReadonlyArray<string | number>
     ): Promise<Record<string, boolean>> {
@@ -56,7 +61,12 @@ export class UsersCoordinator {
         return result
     }
 
-    /** Decline pending follow requests one by one, preserving instagrapi parity. */
+    /**
+     * Declines pending follow requests one by one.
+     *
+     * @param userIds - Users whose requests should be declined.
+     * @returns Whether each request was declined, keyed by user id.
+     */
     public async declineRequests(
         userIds: ReadonlyArray<string | number>
     ): Promise<Record<string, boolean>> {

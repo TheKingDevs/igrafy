@@ -316,9 +316,14 @@ export class AuthCoordinator {
     }
 
     /**
-     * Cria um link de login para fluxos assistidos (Chrome/WebView/app).
-     * A lib não captura cookies de um navegador externo comum; o integrador deve
-     * concluir enviando sessionId/cookies/settings para `completeLoginLink()`.
+     * Creates a login link for assisted flows (Chrome/WebView/app).
+     *
+     * The library does not capture cookies from a regular external browser; the
+     * integrator must complete the flow by passing sessionId/cookies/settings to
+     * `completeLoginLink()`.
+     *
+     * @param options - Link lifetime, target URL, callback URL and opaque metadata.
+     * @returns The created login link.
      */
     public createLoginLink(options: IGLoginLinkCreateOptions = {}): IGLoginLink {
         this.cleanupExpiredLoginLinks()
@@ -341,12 +346,24 @@ export class AuthCoordinator {
         return this.toLoginLink(record)
     }
 
+    /**
+     * Reads a login link by id.
+     *
+     * @param id - Login link id.
+     * @returns The current link, or `null` when unknown.
+     */
     public getLoginLink(id: string): IGLoginLink | null {
         this.cleanupExpiredLoginLinks()
         const record = this.loginLinks.get(id)
         return record ? this.toLoginLink(record) : null
     }
 
+    /**
+     * Cancels a pending login link.
+     *
+     * @param id - Login link id.
+     * @returns The cancelled link.
+     */
     public cancelLoginLink(id: string): IGLoginLink {
         const record = this.requireLoginLink(id)
         if (record.status === 'pending' || record.status === 'completing') {
@@ -355,7 +372,13 @@ export class AuthCoordinator {
         return this.toLoginLink(record)
     }
 
-    /** Conclui um link de login com sessionId, cookies ou settings exportadas. */
+    /**
+     * Completes a login link with a sessionId, cookies or exported settings.
+     *
+     * @param id - Login link id.
+     * @param input - Session credentials captured by the integrator.
+     * @returns The completed link and the resulting auth state.
+     */
     public async completeLoginLink(
         id: string,
         input: IGLoginLinkSessionInput
