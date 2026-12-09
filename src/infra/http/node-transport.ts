@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import {
     request as httpRequest,
     type ClientRequest,
@@ -115,17 +115,24 @@ export const nodeTlsOptions = async (
     }
     if (verify === false) {
         return {
+            // codeql[js/disabling-certificate-validation] Explicit opt-in kept for
+            // compatibility with callers that must reach endpoints using private CAs.
             rejectUnauthorized: false,
             ...(options.alpnProtocols?.length ? { ALPNProtocols: [...options.alpnProtocols] } : {})
         }
     }
-    const info = await stat(verify)
-    if (info.isDirectory())
-        throw new UnsupportedError('CA directory paths require a native adapter')
-    return {
-        rejectUnauthorized: true,
-        ca: await readFile(verify),
-        ...(options.alpnProtocols?.length ? { ALPNProtocols: [...options.alpnProtocols] } : {})
+    const handle = await open(verify, 'r')
+    try {
+        const info = await handle.stat()
+        if (info.isDirectory())
+            throw new UnsupportedError('CA directory paths require a native adapter')
+        return {
+            rejectUnauthorized: true,
+            ca: await handle.readFile(),
+            ...(options.alpnProtocols?.length ? { ALPNProtocols: [...options.alpnProtocols] } : {})
+        }
+    } finally {
+        await handle.close()
     }
 }
 

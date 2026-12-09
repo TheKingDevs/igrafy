@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
-import { resolveMedia } from '@infra/media/media.js'
+import { resolveMedia, safeFilename } from '@infra/media/media.js'
 import { instagramWebGraphqlUrl } from '@shared/instagram-links.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
@@ -812,7 +812,7 @@ export class MediaExtrasCoordinator {
         const resolved = await resolveMedia(url, this.deps.context.fetchImpl, {
             allowLocalPaths: false
         })
-        const name = basename(filename ?? resolved.filename ?? 'media.bin')
+        const name = safeFilename(filename ?? resolved.filename ?? 'media.bin')
         const target = folder ? join(folder, name) : name
         if (folder) await mkdir(folder, { recursive: true })
         await writeFile(target, resolved.data)

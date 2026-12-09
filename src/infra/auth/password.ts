@@ -1,7 +1,6 @@
 import {
     constants,
     createCipheriv,
-    createHash,
     createPublicKey,
     publicEncrypt,
     randomBytes,
@@ -100,7 +99,3 @@ export const encryptPassword = async (api: PasswordApi, password: string): Promi
     ])
     return `#PWD_INSTAGRAM:4:${timestamp}:${blob.toString('base64')}`
 }
-
-/** Deterministic fallback used only for diagnostics and tests. */
-export const passwordFingerprint = (password: string): string =>
-    createHash('sha256').update(password).digest('hex').slice(0, 12)

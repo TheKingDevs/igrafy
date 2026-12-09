@@ -33,6 +33,7 @@ import {
     extensionForMime,
     parseMp4Metadata,
     resolveMedia,
+    safeFilename,
     type ResolvedMedia
 } from '@infra/media/media.js'
 import { applyRecordingEffect } from '@infra/media/recording-effect.js'
@@ -503,7 +504,10 @@ export class MessageCoordinator {
                 allowLocalPaths: false
             })
             await mkdir(folder, { recursive: true })
-            const safeName = basename(filename ?? media.filename ?? 'visual-media.bin')
+            const safeName = safeFilename(
+                filename ?? media.filename ?? 'visual-media.bin',
+                'visual-media.bin'
+            )
             const path = join(folder, safeName)
             await writeFile(path, media.data)
             return path

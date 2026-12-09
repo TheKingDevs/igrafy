@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { createNoopLogger } from '@application/ports/logger.js'
 import type { PrivateRequestOptions } from '@application/ports/private-api.js'
@@ -104,28 +107,33 @@ describe('MessageCoordinator', () => {
                     headers: { 'content-type': 'image/jpeg' }
                 })) as typeof fetch
         const coordinator = new MessageCoordinator(deps)
-        const path = await coordinator.downloadVisualMedia(
-            {
-                visual_media: {
-                    view_mode: 'once',
-                    media: {
-                        image_versions2: {
-                            candidates: [{ width: 100, url: 'https://cdn/viewonce.jpg' }]
+        const folder = await mkdtemp(join(tmpdir(), 'igrafy-message-'))
+        try {
+            const path = await coordinator.downloadVisualMedia(
+                {
+                    visual_media: {
+                        view_mode: 'once',
+                        media: {
+                            image_versions2: {
+                                candidates: [{ width: 100, url: 'https://cdn/viewonce.jpg' }]
+                            }
                         }
                     }
-                }
-            } as never,
-            '/tmp/opencode',
-            'viewOnce.jpg'
-        )
-        assert.match(path, /viewOnce\.jpg$/)
-        const missing = await coordinator.tryDownloadVisualMedia(
-            { visual_media: { view_mode: 'once', seen_count: 1, media: {} } } as never,
-            '/tmp/opencode'
-        )
-        assert.equal(missing, null)
-        ;(deps as unknown as { context: { fetchImpl: typeof fetch } }).context.fetchImpl =
-            originalFetch
+                } as never,
+                folder,
+                'viewOnce.jpg'
+            )
+            assert.match(path, /viewOnce\.jpg$/)
+            const missing = await coordinator.tryDownloadVisualMedia(
+                { visual_media: { view_mode: 'once', seen_count: 1, media: {} } } as never,
+                folder
+            )
+            assert.equal(missing, null)
+        } finally {
+            ;(deps as unknown as { context: { fetchImpl: typeof fetch } }).context.fetchImpl =
+                originalFetch
+            await rm(folder, { recursive: true, force: true })
+        }
     })
 
     it('sends text through the text broadcast endpoint', async () => {

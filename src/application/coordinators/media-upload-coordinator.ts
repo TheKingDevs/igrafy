@@ -3,7 +3,13 @@ import { basename, join } from 'node:path'
 import type { SessionData } from '@domain/types/session.js'
 import { instagramRuploadUrl } from '@shared/instagram-links.js'
 import type { RequestContext } from '@infra/http/private-api.js'
-import { mimeTypeFor, parseMp4Metadata, resolveMedia, sniffMimeType } from '@infra/media/media.js'
+import {
+    mimeTypeFor,
+    parseMp4Metadata,
+    resolveMedia,
+    safeFilename,
+    sniffMimeType
+} from '@infra/media/media.js'
 import { asRecord } from '@utils/json.js'
 import { generateUuid } from '@utils/random.js'
 import { withDefaultData, type PrivateApiPort } from '@application/ports/private-api.js'
@@ -362,7 +368,7 @@ export class MediaUploadCoordinator {
         const media = await resolveMedia(url, this.deps.context.fetchImpl, {
             allowLocalPaths: false
         })
-        const filename = basename(media.filename) || 'media.bin'
+        const filename = safeFilename(media.filename, 'media.bin')
         const destination = join(folder, filename)
         await writeFile(destination, media.data)
         return destination
@@ -525,7 +531,9 @@ export class MediaUploadCoordinator {
             return {
                 data,
                 mimeType,
-                filename: options.filename ?? (basename(new URL(source).pathname) || 'media.bin')
+                filename: safeFilename(
+                    options.filename ?? (basename(new URL(source).pathname) || 'media.bin')
+                )
             }
         }
         if (typeof source === 'string') {
@@ -534,7 +542,7 @@ export class MediaUploadCoordinator {
                 data,
                 mimeType:
                     options.mimeType ?? mimeTypeFor(source) ?? sniffMimeType(data) ?? 'image/jpeg',
-                filename: options.filename ?? basename(source)
+                filename: safeFilename(options.filename ?? basename(source))
             }
         }
         const data = source instanceof Uint8Array ? source : new Uint8Array(source)

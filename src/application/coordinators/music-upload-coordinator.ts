@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { resolveMedia, type MediaSource } from '@infra/media/media.js'
@@ -726,11 +727,11 @@ export class MusicUploadCoordinator {
 
     private newId(length = 13): string {
         const stamp = String(Date.now()).slice(-6)
-        const random = String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0')
+        const random = randomBytes(8).toString('hex')
         return `${stamp}${random}`.slice(0, length)
     }
 
     private uniqueId(): string {
-        return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+        return `${Date.now().toString(36)}${randomUUID().replace(/-/g, '')}`
     }
 }
