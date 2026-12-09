@@ -30,6 +30,7 @@ import { IG_API_CONSTANTS } from '@infra/config/constants.js'
 import {
     computeWaveform,
     defaultWaveform,
+    extensionForMime,
     parseMp4Metadata,
     resolveMedia,
     type ResolvedMedia
@@ -266,6 +267,68 @@ export class MessageCoordinator {
         return this.send(
             to,
             { type: 'video', media: media.data, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    /**
+     * Sends any file as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { IGMediaInput } media - Document bytes, path, or stream.
+     * @param { IGSendMessageOptions } [options] - Optional send options; use `fileName` and `mimetype` to describe the document.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public sendDocument(
+        to: IGRecipient,
+        media: IGMediaInput,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(to, { type: 'document', media, ...pickMediaOptions(options) }, options)
+    }
+
+    /**
+     * Sends a local file as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } filePath - Local document path to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public sendDocumentFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.send(
+            to,
+            { type: 'document', media: filePath, ...pickMediaOptions(options) },
+            options
+        )
+    }
+
+    /**
+     * Downloads a URL and sends it as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } url - Document URL to download and send.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public async sendDocumentFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        const media = await resolveMedia(url, this.deps.context.fetchImpl, {
+            allowLocalPaths: false
+        })
+        return this.send(
+            to,
+            {
+                type: 'document',
+                media: media.data,
+                ...pickMediaOptions(options),
+                mimetype: options.mimetype ?? media.mimeType,
+                fileName: options.fileName ?? media.filename
+            },
             options
         )
     }
@@ -595,7 +658,9 @@ export class MessageCoordinator {
     /** Pre-upload media once and reuse the returned attachment id. */
     public async upload(
         source: IGMediaInput,
-        options: IGSendMessageOptions & { readonly type?: 'image' | 'video' | 'audio' } = {}
+        options: IGSendMessageOptions & {
+            readonly type?: 'image' | 'video' | 'audio' | 'document'
+        } = {}
     ): Promise<IGMediaUploadResult> {
         const media = await resolveMedia(source, this.deps.context.fetchImpl)
         const type = options.type ?? mediaTypeFromMime(media.mimeType)
@@ -643,7 +708,7 @@ export class MessageCoordinator {
 
     private async applyEffect(
         media: ResolvedMedia,
-        kind: 'image' | 'video' | 'audio',
+        kind: 'image' | 'video' | 'audio' | 'document',
         effect?: IGRecordingEffect
     ): Promise<void> {
         if (kind !== 'audio' || !effect) return
@@ -856,12 +921,7 @@ export class MessageCoordinator {
         const media = await resolveMedia(content.media, this.deps.context.fetchImpl)
         if (content.mimetype) media.mimeType = content.mimetype
         if (content.fileName) media.filename = content.fileName
-        if (content.type === 'document') {
-            throw new TypeError(
-                'Direct document/file attachments are not supported by the current private API flow; use image, video, or audio'
-            )
-        }
-        const kind = mediaTypeFromMime(media.mimeType)
+        const kind: 'image' | 'video' | 'audio' | 'document' = content.type
         const nativeEffect = options.nativeVoiceEffect ?? content.nativeVoiceEffect
         if (nativeEffect && kind !== 'audio') {
             throw new TypeError('Native voice effects are only supported for audio messages')
@@ -876,7 +936,7 @@ export class MessageCoordinator {
             )
         )
         const viewMode = resolveMediaViewMode(options, content.viewOnce, content.viewMode)
-        if (viewMode !== 'permanent' && kind === 'audio') {
+        if (viewMode !== 'permanent' && kind !== 'image' && kind !== 'video') {
             throw new TypeError(
                 'Disappearing view modes are only supported for image and video media'
             )
@@ -974,6 +1034,22 @@ export class MessageCoordinator {
                 endpoint: 'direct_v2/threads/broadcast/raven_attachment/?video=1',
                 data,
                 signed: true,
+                clientContext,
+                threadId
+            }
+        }
+
+        if (kind === 'document') {
+            const data = {
+                ...this.baseData(recipientData, 'inbox', navChain, clientContext),
+                attachment_fbid: attachmentFbid,
+                allow_full_aspect_ratio: 'true',
+                upload_id: clientContext
+            }
+            return {
+                endpoint: 'direct_v2/threads/broadcast/file_attachment/',
+                data,
+                signed: false,
                 clientContext,
                 threadId
             }
@@ -1131,7 +1207,7 @@ export class MessageCoordinator {
     }
 
     private async uploadMedia(
-        kind: 'image' | 'video' | 'audio',
+        kind: 'image' | 'video' | 'audio' | 'document',
         media: ResolvedMedia,
         options: IGSendMessageOptions & { readonly viewMode?: IGMediaViewMode }
     ): Promise<{
@@ -1152,6 +1228,9 @@ export class MessageCoordinator {
             const hex = randomBytes(16).toString('hex')
             entityName = `${hex}-0-${data.length}-${now}-${now}`
             uploadId = String(randomInt(100_000_000_000, 999_999_999_999))
+        } else if (kind === 'document') {
+            entityName = documentEntityName(media.filename, media.mimeType, now)
+            uploadId = String(now)
         } else {
             uploadId = String(now)
             entityName = `${uploadId}_0_${randomInt(-(2 ** 31), 2 ** 31)}`
@@ -1294,10 +1373,24 @@ const jsonId = (value: string): string =>
 
 const numericId = (value: string): string | number => (/^\d+$/.test(value) ? Number(value) : value)
 
-const mediaTypeFromMime = (mimeType: string): 'image' | 'video' | 'audio' => {
+const mediaTypeFromMime = (mimeType: string): 'image' | 'video' | 'audio' | 'document' => {
     if (mimeType.startsWith('image/')) return 'image'
     if (mimeType.startsWith('video/')) return 'video'
-    return 'audio'
+    if (mimeType.startsWith('audio/')) return 'audio'
+    return 'document'
+}
+
+/** Build a display-safe attachment name, preserving or inferring the extension. */
+const documentEntityName = (filename: string, mimeType: string, now: number): string => {
+    const base = basename(filename || '')
+        .replace(/[^\w.\-() ]+/g, '_')
+        .trim()
+    const extension = extensionForMime(mimeType)
+    if (!base || base === 'media.bin' || /^\.+$/.test(base)) {
+        return extension ? `document_${now}.${extension}` : `document_${now}`
+    }
+    if (/\.[a-z0-9]+$/i.test(base) || !extension) return base
+    return `${base}.${extension}`
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

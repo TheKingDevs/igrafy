@@ -57,6 +57,7 @@ import type { SessionData, SessionStore, SessionUuids } from '@domain/types/sess
 import type { DeviceSettings } from '@domain/types/device.js'
 import type { IGClientOptions } from '@domain/types/client.js'
 import type {
+    IGMediaInput,
     IGMediaUploadResult,
     IGMusicCardOptions,
     IGReelsAudioCardOptions,
@@ -810,6 +811,51 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
         return this.message.sendVideoFromURL(to, url, options)
+    }
+
+    /**
+     * Sends any file as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { IGMediaInput } media - Document bytes, path, or stream.
+     * @param { IGSendMessageOptions } [options] - Optional send options; use `fileName` and `mimetype` to describe the document.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public sendDocument(
+        to: IGRecipient,
+        media: IGMediaInput,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendDocument(to, media, options)
+    }
+
+    /**
+     * Sends a local file as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } filePath - Local document path to be sent.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public sendDocumentFromFile(
+        to: IGRecipient,
+        filePath: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendDocumentFromFile(to, filePath, options)
+    }
+
+    /**
+     * Downloads a URL and sends it as a Direct document attachment.
+     * @param { IGRecipient } to - Recipient thread, user, or user list.
+     * @param { string } url - Document URL to download and send.
+     * @param { IGSendMessageOptions } [options] - Optional send options.
+     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     */
+    public sendDocumentFromURL(
+        to: IGRecipient,
+        url: string,
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        return this.message.sendDocumentFromURL(to, url, options)
     }
 
     public sendStickerFromFile(

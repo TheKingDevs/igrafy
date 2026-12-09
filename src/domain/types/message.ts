@@ -257,7 +257,7 @@ export interface IGMediaUploadResult {
     readonly attachmentFbid: string
     readonly uploadId: string
     readonly entityName: string
-    readonly type: 'image' | 'video' | 'audio'
+    readonly type: 'image' | 'video' | 'audio' | 'document'
     readonly mimeType: string
     readonly width?: number
     readonly height?: number

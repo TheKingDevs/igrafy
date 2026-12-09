@@ -30,12 +30,49 @@ const MIME_BY_EXTENSION: Record<string, string> = {
     m4a: 'audio/mp4',
     mp3: 'audio/mpeg',
     wav: 'audio/wav',
-    ogg: 'audio/ogg'
+    ogg: 'audio/ogg',
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    txt: 'text/plain',
+    csv: 'text/csv',
+    zip: 'application/zip'
 }
+
+const EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.freeze({
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+    'text/plain': 'txt',
+    'text/csv': 'csv',
+    'application/zip': 'zip',
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'audio/mp4': 'm4a',
+    'audio/mpeg': 'mp3',
+    'audio/wav': 'wav',
+    'audio/ogg': 'ogg'
+})
 
 export function mimeTypeFor(filename: string): string | undefined {
     const extension = basename(filename).split('.').pop()?.toLowerCase()
     return extension ? MIME_BY_EXTENSION[extension] : undefined
+}
+
+/** Return a file extension for a MIME type when it is known. */
+export function extensionForMime(mimeType: string): string | undefined {
+    return EXTENSION_BY_MIME[mimeType.split(';')[0]?.trim().toLowerCase() ?? '']
 }
 
 /** Detect common media formats by magic bytes when no filename is available. */
@@ -51,6 +88,7 @@ export function sniffMimeType(data: Uint8Array): string | undefined {
         return 'image/webp'
     }
     if (bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4'
+    if (bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf'
     if (
         bytes.toString('ascii', 0, 3) === 'ID3' ||
         (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
@@ -81,6 +119,11 @@ export interface ResolveMediaOptions {
 
 const DEFAULT_MAX_MEDIA_BYTES = 64 * 1024 * 1024
 const MEDIA_MIME_PREFIXES = ['image/', 'video/', 'audio/'] as const
+const DOCUMENT_MIME_TYPES: ReadonlySet<string> = new Set(
+    Object.keys(EXTENSION_BY_MIME).filter(
+        (mimeType) => !MEDIA_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix))
+    )
+)
 
 /** Read a response stream with an explicit size cap to avoid memory exhaustion. */
 const readResponseBytes = async (response: Response, maxBytes: number): Promise<Buffer> => {
@@ -175,6 +218,7 @@ export async function resolveMedia(
         if (
             mimeTypeFromHeader &&
             !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+            !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
             mimeTypeFromHeader !== 'application/octet-stream'
         ) {
             throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)

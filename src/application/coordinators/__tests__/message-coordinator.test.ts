@@ -269,17 +269,25 @@ describe('MessageCoordinator', () => {
         assert.equal(calls[0].options.data?.link_urls, '["https://example.com"]')
     })
 
-    it('rejects unsupported document attachments explicitly', async () => {
-        const { deps } = makeDependencies()
+    it('sends document attachments through the file broadcast endpoint', async () => {
+        const { calls, deps, uploads } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
 
-        await assert.rejects(
-            coordinator.send(
-                { threadId: 123 },
-                { type: 'document', media: Buffer.from([1, 2, 3]), mimetype: 'application/pdf' }
-            ),
-            /Direct document\/file attachments are not supported/
+        await coordinator.send(
+            { threadId: 123 },
+            {
+                type: 'document',
+                media: Buffer.from('%PDF-1.4 fake'),
+                mimetype: 'application/pdf',
+                fileName: 'report.pdf'
+            }
         )
+
+        assert.equal(uploads[0]?.kind, 'document')
+        assert.equal(uploads[0]?.entityName, 'report.pdf')
+        assert.equal(uploads[0]?.mimeType, 'application/pdf')
+        assert.equal(calls[0]?.endpoint, 'direct_v2/threads/broadcast/file_attachment/')
+        assert.equal(calls[0]?.options.data?.attachment_fbid, 'attachment-1')
     })
 
     it('rejects unsupported mentions option explicitly', async () => {

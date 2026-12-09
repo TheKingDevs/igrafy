@@ -2,7 +2,7 @@ import type { RequestContext } from '@infra/http/private-api.js'
 import { IG_API_CONSTANTS } from '@infra/config/constants.js'
 import { facebookRuploadUrl } from '@shared/instagram-links.js'
 
-export type IGRuploadKind = 'image' | 'video' | 'audio'
+export type IGRuploadKind = 'image' | 'video' | 'audio' | 'document'
 
 export interface IGRuploadOptions {
     readonly mimeType?: string
@@ -14,7 +14,8 @@ export interface IGRuploadOptions {
 const KIND_PATH: Readonly<Record<IGRuploadKind, string>> = Object.freeze({
     image: 'messenger_image',
     video: 'messenger_video',
-    audio: 'messenger_audio'
+    audio: 'messenger_audio',
+    document: 'messenger_file'
 })
 
 /** Adapter for Facebook's rupload endpoints used by Direct attachments. */
@@ -29,12 +30,12 @@ export class RuploadClient {
     ): Promise<string> {
         const url = facebookRuploadUrl(KIND_PATH[kind], entityName)
         const mimeType = options.mimeType ?? defaultMimeType(kind)
-        const baseHeaders = this.headers(mimeType, 'FILE_ATTACHMENT')
+        const baseHeaders = this.headers(kind)
 
         let offset = 0
         const ephemeralMediaViewMode =
             options.ephemeralMediaViewMode ?? (kind === 'video' ? '2' : undefined)
-        if (kind !== 'image') {
+        if (kind === 'video' || kind === 'audio') {
             const probeHeaders = {
                 ...baseHeaders,
                 ...(kind === 'video'
@@ -86,7 +87,7 @@ export class RuploadClient {
         return String(mediaId)
     }
 
-    private headers(mimeType: string, extraType?: string): Record<string, string> {
+    private headers(kind: IGRuploadKind): Record<string, string> {
         const ctx = this.context
         const headers: Record<string, string> = {
             authorization: ctx.authorization ?? '',
@@ -115,22 +116,23 @@ export class RuploadClient {
         }
         if (ctx.igURur) headers['ig-u-rur'] = ctx.igURur
         if (ctx.mid) headers['x-mid'] = ctx.mid
-        if (extraType) headers[kindHeader(mimeType, extraType)] = extraType
+        headers[kindHeader(kind)] = 'FILE_ATTACHMENT'
         return headers
     }
 }
 
-const kindHeader = (mimeType: string, value: string): string => {
-    if (mimeType.startsWith('image/')) return 'image_type'
-    if (mimeType.startsWith('video/')) return 'video_type'
-    if (value === 'FILE_ATTACHMENT') return 'audio_type'
-    return 'audio_type'
+const kindHeader = (kind: IGRuploadKind): string => {
+    if (kind === 'image') return 'image_type'
+    if (kind === 'video') return 'video_type'
+    if (kind === 'audio') return 'audio_type'
+    return 'file_type'
 }
 
 const defaultMimeType = (kind: IGRuploadKind): string => {
     if (kind === 'image') return 'image/jpeg'
     if (kind === 'video') return 'video/mp4'
-    return 'audio/mp4'
+    if (kind === 'audio') return 'audio/mp4'
+    return 'application/octet-stream'
 }
 
 const safeJson = async (response: Response): Promise<Record<string, unknown>> => {
