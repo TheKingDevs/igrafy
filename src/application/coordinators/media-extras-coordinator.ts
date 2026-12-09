@@ -816,7 +816,6 @@ export class MediaExtrasCoordinator {
         const target = folder ? join(folder, name) : name
         if (folder) await mkdir(folder, { recursive: true })
         // `name` is reduced to a single segment by `safeFilename`.
-        // codeql[js/http-to-file-access]
         await writeFile(target, resolved.data)
         return target
     }

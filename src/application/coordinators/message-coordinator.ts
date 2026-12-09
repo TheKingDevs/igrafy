@@ -510,7 +510,6 @@ export class MessageCoordinator {
             )
             const path = join(folder, safeName)
             // `safeName` is reduced to a single segment by `safeFilename`.
-            // codeql[js/http-to-file-access]
             await writeFile(path, media.data)
             return path
         } catch (error) {
