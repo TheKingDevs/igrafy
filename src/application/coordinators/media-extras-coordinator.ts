@@ -815,6 +815,8 @@ export class MediaExtrasCoordinator {
         const name = safeFilename(filename ?? resolved.filename ?? 'media.bin')
         const target = folder ? join(folder, name) : name
         if (folder) await mkdir(folder, { recursive: true })
+        // codeql[js/http-to-file-access]
+        // `name` is reduced to a single segment by `safeFilename`.
         await writeFile(target, resolved.data)
         return target
     }

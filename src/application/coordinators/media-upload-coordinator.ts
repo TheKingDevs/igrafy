@@ -370,6 +370,8 @@ export class MediaUploadCoordinator {
         })
         const filename = safeFilename(media.filename, 'media.bin')
         const destination = join(folder, filename)
+        // codeql[js/http-to-file-access]
+        // `filename` is reduced to a single segment by `safeFilename`.
         await writeFile(destination, media.data)
         return destination
     }

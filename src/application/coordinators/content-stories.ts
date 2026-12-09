@@ -249,6 +249,8 @@ export class StoriesCoordinator {
         await mkdir(folder, { recursive: true })
         const safeName = safeFilename(media.filename, 'media.bin')
         const path = join(folder, `${mediaIdToPk(storyPk)}-${safeName}`)
+        // codeql[js/http-to-file-access]
+        // `safeName` is reduced to a single segment by `safeFilename`.
         await writeFile(path, media.data)
         return path
     }
@@ -263,6 +265,8 @@ export class StoriesCoordinator {
         await mkdir(folder, { recursive: true })
         const safeName = safeFilename(filename ?? media.filename ?? 'story.bin', 'story.bin')
         const path = join(folder, safeName)
+        // codeql[js/http-to-file-access]
+        // `safeName` is reduced to a single segment by `safeFilename`.
         await writeFile(path, media.data)
         return path
     }

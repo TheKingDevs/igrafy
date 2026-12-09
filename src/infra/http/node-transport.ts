@@ -115,8 +115,8 @@ export const nodeTlsOptions = async (
     }
     if (verify === false) {
         return {
-            // codeql[js/disabling-certificate-validation] Explicit opt-in kept for
-            // compatibility with callers that must reach endpoints using private CAs.
+            // codeql[js/disabling-certificate-validation]
+            // Explicit opt-in kept for callers that must reach endpoints using private CAs.
             rejectUnauthorized: false,
             ...(options.alpnProtocols?.length ? { ALPNProtocols: [...options.alpnProtocols] } : {})
         }
