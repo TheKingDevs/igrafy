@@ -89,7 +89,11 @@ export function safeFilename(value: string, fallback = 'media.bin'): string {
     const withoutControls = Array.from(segment.normalize('NFKC'))
         .filter((char) => {
             const code = char.codePointAt(0) ?? 0
-            return code > 0x1f && code !== 0x7f
+            const bidi =
+                (code >= 0x200e && code <= 0x200f) ||
+                (code >= 0x202a && code <= 0x202e) ||
+                (code >= 0x2066 && code <= 0x2069)
+            return code > 0x1f && code !== 0x7f && !bidi
         })
         .join('')
     const cleaned = withoutControls

@@ -39,6 +39,7 @@ describe('media helpers', () => {
         assert.equal(safeFilename('..\\..\\windows\\evil.exe'), 'evil.exe')
         assert.equal(safeFilename('..'), 'media.bin')
         assert.equal(safeFilename('a\u0000b.pdf'), 'ab.pdf')
+        assert.equal(safeFilename('a\u202Eb.pdf'), 'ab.pdf')
         assert.equal(safeFilename('CON.txt'), '_CON.txt')
         assert.equal(safeFilename('contrato.pdf'), 'contrato.pdf')
     })
