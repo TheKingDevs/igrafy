@@ -238,4 +238,30 @@ describe('PublicApi', () => {
         assert.equal(context.userId, undefined)
         assert.deepEqual(result, body)
     })
+
+    it('bootstraps lsd/fb_dtsg tokens and sends them with doc-id requests', async () => {
+        const html = new Response(
+            '<script>["LSD",[],{"token":"lsd-token"}]</script>' +
+                '<script>["DTSGInitData",[],{"token":"dtsg-token"}]</script>',
+            { status: 200, headers: { 'content-type': 'text/html' } }
+        )
+        const query = jsonResponse({ data: { ok: true } })
+        const { context, calls } = makeContext([html, query])
+
+        const result = await new PublicApi(context).docIdGraphqlRequest(
+            '999',
+            { shortcode: 'abc' },
+            { includeLsd: true, includeFbDtsg: true, friendlyName: 'PolarisTestQuery' }
+        )
+
+        assert.equal(calls[0].url, 'https://www.instagram.com/')
+        assert.equal(calls[1].url, 'https://www.instagram.com/api/graphql')
+        const form = new URLSearchParams(String(calls[1].init.body))
+        assert.equal(form.get('doc_id'), '999')
+        assert.equal(form.get('lsd'), 'lsd-token')
+        assert.equal(form.get('fb_dtsg'), 'dtsg-token')
+        assert.equal(headersOf(calls[1])['X-FB-LSD'], 'lsd-token')
+        assert.equal(headersOf(calls[1])['X-FB-Friendly-Name'], 'PolarisTestQuery')
+        assert.deepEqual(result, { ok: true })
+    })
 })

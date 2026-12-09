@@ -1,8 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { RequestContext } from '@infra/http/private-api.js'
+import type { PublicApi } from '@infra/http/public-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { INSTAGRAM_PUBLIC_GRAPHQL_URL } from '@shared/instagram-links.js'
 import { asArray, asRecord } from '@shared/utils.js'
 import { resolveMedia } from '@infra/media/media.js'
 import {
@@ -19,7 +21,12 @@ export interface StoriesCoordinatorDependencies extends ContentCoordinatorDepend
     readonly api: PrivateApiPort
     readonly context: RequestContext
     readonly session: SessionData
+    /** Login-free web helper used by `userStoriesWeb`. */
+    readonly publicApi?: PublicApi
 }
+
+const STORIES_WEB_DOC_ID = '29184890191114309'
+const STORIES_WEB_FRIENDLY_NAME = 'PolarisStoriesV3ReelPageStandaloneQuery'
 
 export class StoriesCoordinator {
     public constructor(private readonly deps: StoriesCoordinatorDependencies) {}
@@ -41,6 +48,33 @@ export class StoriesCoordinator {
         const response = await get(this.deps.api, `feed/user/${String(userId)}/story/`)
         const reel = asRecord(response.reel)
         return asArray(reel.items).map((item) => asRecord(item))
+    }
+
+    /**
+     * Fetch a user's stories through the modern web GraphQL API. Requires a
+     * saved session and the `fb_dtsg` token from the logged-in web page.
+     */
+    public async userStoriesWeb(userId: string | number, amount?: number): Promise<JsonRecord[]> {
+        const publicApi = this.deps.publicApi
+        if (!publicApi) throw new Error('userStoriesWeb requires a PublicApi instance')
+        const data = await publicApi.docIdGraphqlRequest(
+            STORIES_WEB_DOC_ID,
+            {
+                reel_ids_arr: [String(userId)],
+                __relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider: true
+            },
+            {
+                url: INSTAGRAM_PUBLIC_GRAPHQL_URL,
+                referer: `https://www.instagram.com/stories/${encodeURIComponent(String(userId))}/`,
+                friendlyName: STORIES_WEB_FRIENDLY_NAME,
+                includeFbDtsg: true
+            }
+        )
+        const root = asRecord(data.xdt_api__v1__feed__reels_media)
+        const stories = asArray(root.reels_media).flatMap((reel) =>
+            asArray(asRecord(reel).items).map((item) => asRecord(item))
+        )
+        return amount === undefined ? stories : stories.slice(0, Math.max(0, amount))
     }
 
     public async archiveDays(amount?: number): Promise<JsonRecord[]> {

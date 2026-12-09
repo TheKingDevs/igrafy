@@ -66,7 +66,7 @@ import type {
     IGMessagePublishResult,
     IGStickerUploadResult
 } from '@domain/types/message.js'
-import type { IGAuthResult } from '@domain/types/auth.js'
+import type { IGAuthResult, IGPasswordLoginOptions } from '@domain/types/auth.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
@@ -241,10 +241,19 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.comments = new CommentsCoordinator({ api: this.api, session })
         this.collections = new CollectionsCoordinator({ api: this.api, session })
         this.notes = new NotesCoordinator({ api: this.api, session })
-        this.stories = new StoriesCoordinator({ api: this.api, context, session })
+        this.stories = new StoriesCoordinator({
+            api: this.api,
+            context,
+            session,
+            publicApi: this.publicApiImpl
+        })
         this.highlights = new HighlightsCoordinator({ api: this.api, session })
         this.instants = new InstantsCoordinator({ api: this.api, session, context })
-        this.discovery = new DiscoveryCoordinator({ api: this.api, session })
+        this.discovery = new DiscoveryCoordinator({
+            api: this.api,
+            session,
+            publicApi: this.publicApiImpl
+        })
         this.notifications = new NotificationsCoordinator({ api: this.api, session })
         this.insights = new InsightsCoordinator({ api: this.api, session })
         this.mediaUpload = new MediaUploadCoordinator({ api: this.api, context, session })
@@ -621,14 +630,39 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public async login(
         username: string,
         password: string,
-        verificationCode = ''
+        verificationCode = '',
+        options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         await this.init()
-        const result = await this.auth.login(username, password, verificationCode)
+        const result = await this.auth.login(username, password, verificationCode, options)
         await this.runPostLoginFlow()
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
         return result
+    }
+
+    /**
+     * Chooses the second factor (EMAIL/SMS/AFAD) for a pending login.
+     *
+     * @param method - Channel advertised by the challenge picker. Use `AFAD`
+     * to open the number-matching approval flow.
+     * @returns The selection; for `AFAD` it includes the number to display.
+     */
+    public selectTwoFactorMethod(method: string) {
+        return this.auth.selectTwoFactorMethod(method)
+    }
+
+    /**
+     * Waits for a number-matching approval started by a CAA login.
+     *
+     * @param options - Poll timeout and interval.
+     * @returns The last polled state; best effort, since Instagram may not
+     * expose a dedicated approval endpoint.
+     */
+    public awaitTwoFactorApproval(
+        options: Parameters<AuthCoordinator['awaitTwoFactorApproval']>[0] = {}
+    ) {
+        return this.auth.awaitTwoFactorApproval(options)
     }
 
     public async loginBySessionId(sessionId: string): Promise<IGAuthResult> {

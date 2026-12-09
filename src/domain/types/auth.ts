@@ -4,6 +4,12 @@ export interface IGAuthResult {
     readonly sessionId: string
 }
 
+/** Options for password login when the account uses a second factor. */
+export interface IGPasswordLoginOptions {
+    /** Preferred channel: `EMAIL`, `SMS` or `AFAD` (approve on another device). */
+    readonly twoFactorMethod?: 'EMAIL' | 'SMS' | 'AFAD' | (string & {})
+}
+
 /** Entrada aceita para concluir um login por link/sessão. */
 export type IGLoginLinkSessionInput =
     | string
