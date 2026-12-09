@@ -72,10 +72,27 @@ await client.sendImageFromFile(threadId, './foto.jpg')
 await client.sendImageFromURL(threadId, 'https://exemplo.com/foto.jpg')
 await client.sendVideoFromFile(threadId, './video.mp4')
 await client.sendAudioFromFile(threadId, './audio.m4a')
+await client.sendDocumentFromFile(threadId, './contrato.pdf')
 await client.sendCutoutSticker(threadId, 'sticker-pk')
 ```
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).
+
+## Documentos e arquivos
+
+Arquivos arbitrários vão como anexo de documento via
+`sendDocumentFromFile`, `sendDocument` (bytes) ou `sendDocumentFromURL`. O upload usa
+`rupload.facebook.com/messenger_file/` e o broadcast `file_attachment`; o item chega como
+`media_type: 26`. Veja [Documentos no Direct](./documents.md) para o contrato completo e limitações.
+
+```ts
+const anexo = await client.sendDocumentFromFile(
+    threadId,
+    './contrato.pdf',
+    { fileName: 'contrato.pdf', mimetype: 'application/pdf' }
+)
+console.log(anexo.id, anexo.status)
+```
 
 ## Mídia de visualização única (`viewOnce`)
 

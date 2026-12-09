@@ -13,6 +13,7 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 - `DiscoveryCoordinator.mediaSearchTopGql()` e `mediaSearchTopGqlChunk()` para mídia da busca "Top" mobile, com cursor paginado e deduplicação entre páginas.
 - `StoriesCoordinator.userStoriesWeb()` para stories via GraphQL web moderno (`PolarisStoriesV3ReelPageStandaloneQuery`).
 - `PublicApi.webTokens()` + opções `includeLsd`/`includeFbDtsg`/`friendlyName` em `docIdGraphqlRequest()`, com cache dos tokens `lsd`/`fb_dtsg` da página web autenticada.
+- Envio de documentos e arquivos no Direct: `sendDocument()`, `sendDocumentFromFile()` e `sendDocumentFromURL()`, com upload em `messenger_file` e broadcast `file_attachment`; o item é entregue como `media_type: 26`.
 
 ### Corrigido
 

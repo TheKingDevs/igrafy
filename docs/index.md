@@ -11,6 +11,7 @@ Cliente TypeScript para a API privada do Instagram, com realtime MQTToT/FBNS e M
 | [Autenticação](./authentication.md)        | Login por senha, sessão, 2FA, CAA e logout                     |
 | [Sessões](./sessions.md)                   | Stores, persistência, exportação e configuração do dispositivo |
 | [Mensagens](./messaging.md)                | `send()`, destinatários, mídia, opções e entidades             |
+| [Documentos no Direct](./documents.md)     | Envio de PDF e arquivos como anexo de documento                |
 | [Eventos](./events.md)                     | Eventos de mensagem, transporte e atuação de baixo nível       |
 | [Upload de mídia](./media-upload.md)       | Feed, stories, clipes, IGTV, álbuns e música                   |
 | [Visualização única](./view-once.md)       | Envio efêmero (`viewOnce`/`viewMode`) no Direct                |
