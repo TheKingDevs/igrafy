@@ -138,7 +138,13 @@ export class PostsCoordinator {
         return match[1]
     }
 
-    /** Decode a share code into its type and pk, mirroring instagrapi. */
+    /**
+     * Decodes a share code into its media type and pk.
+     *
+     * @param codeOrUrl - Base64 share code or a share/stories URL.
+     * @returns The decoded media type and pk.
+     * @throws Error When the share code cannot be decoded.
+     */
     public shareInfo(codeOrUrl: string): { type: string; pk: string } {
         const code = /^https?:\/\//i.test(codeOrUrl) ? this.shareCodeFromUrl(codeOrUrl) : codeOrUrl
         const normalized = code.replace(/-/g, '+').replace(/_/g, '/')

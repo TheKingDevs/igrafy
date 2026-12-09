@@ -86,10 +86,10 @@ export class MessageCoordinator {
 
     /**
      * Sends a Direct message with the unified content contract.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { IGSendMessageContent } content - Message content to be sent.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param content - Message content to be sent.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public async send(
         to: IGRecipient,
@@ -138,10 +138,10 @@ export class MessageCoordinator {
 
     /**
      * Sends a plain text Direct message.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } text - Text to be sent.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param text - Text to be sent.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public sendText(
         to: IGRecipient,
@@ -153,11 +153,11 @@ export class MessageCoordinator {
 
     /**
      * Sends a text reply quoting an existing Direct message.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { IGQuote } quote - Message or identifier to quote.
-     * @param { string } text - Reply text to be sent.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param quote - Message or identifier to quote.
+     * @param text - Reply text to be sent.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public sendReply(
         to: IGRecipient,
@@ -172,10 +172,10 @@ export class MessageCoordinator {
 
     /**
      * Sends a local audio file as a Direct voice attachment.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } filePath - Local audio file path to be sent.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param filePath - Local audio file path to be sent.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public sendAudioFromFile(
         to: IGRecipient,
@@ -191,10 +191,10 @@ export class MessageCoordinator {
 
     /**
      * Downloads an audio URL and sends it as a Direct voice attachment.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } url - Audio URL to download and send.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param url - Audio URL to download and send.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public async sendAudioFromURL(
         to: IGRecipient,
@@ -335,12 +335,12 @@ export class MessageCoordinator {
 
     /**
      * Sends a reaction to a Direct message.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { IGQuotableMessage | string | number } target - Target message to react to.
-     * @param { string } emoji - Reaction emoji to be sent.
-     * @param { 'created' | 'deleted' } [action='created'] - Reaction action to perform.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param target - Target message to react to.
+     * @param emoji - Reaction emoji to be sent.
+     * @param action - Reaction action to perform. Defaults to 'created'.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public sendReaction(
         to: IGRecipient,
@@ -357,11 +357,11 @@ export class MessageCoordinator {
 
     /**
      * Reacts to a Direct message in a known thread.
-     * @param { string | number } threadId - Thread identifier containing the message.
-     * @param { string | number } messageId - Message identifier to react to.
-     * @param { string } emoji - Reaction emoji to be sent.
-     * @param { 'created' | 'deleted' } [action='created'] - Reaction action to perform.
-     * @returns { Promise<boolean> } True when the reaction request succeeds.
+     * @param threadId - Thread identifier containing the message.
+     * @param messageId - Message identifier to react to.
+     * @param emoji - Reaction emoji to be sent.
+     * @param action - Reaction action to perform. Defaults to 'created'.
+     * @returns True when the reaction request succeeds.
      */
     public async react(
         threadId: string | number,
@@ -387,9 +387,9 @@ export class MessageCoordinator {
 
     /**
      * Revokes a Direct message from a thread.
-     * @param { string | number } threadId - Thread identifier containing the message.
-     * @param { string | number } messageId - Message identifier to revoke.
-     * @returns { Promise<boolean> } True when the revoke request succeeds.
+     * @param threadId - Thread identifier containing the message.
+     * @param messageId - Message identifier to revoke.
+     * @returns True when the revoke request succeeds.
      */
     public async unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
         const result = await this.send(
@@ -404,9 +404,9 @@ export class MessageCoordinator {
 
     /**
      * Marks a Direct message as seen in a thread.
-     * @param { string | number } threadId - Thread identifier containing the message.
-     * @param { string | number } messageId - Message identifier to mark as seen.
-     * @returns { Promise<boolean> } True when the seen request succeeds.
+     * @param threadId - Thread identifier containing the message.
+     * @param messageId - Message identifier to mark as seen.
+     * @returns True when the seen request succeeds.
      */
     public async sendSeen(
         threadId: string | number,
@@ -438,8 +438,8 @@ export class MessageCoordinator {
 
     /**
      * Marks a Direct thread as unread.
-     * @param { string | number } threadId - Thread identifier to mark as unread.
-     * @returns { Promise<boolean> } True when the unread request succeeds.
+     * @param threadId - Thread identifier to mark as unread.
+     * @returns True when the unread request succeeds.
      */
     public async markUnread(threadId: string | number): Promise<boolean> {
         await this.deps.api.request(`direct_v2/threads/${threadId}/mark_unread/`, {
@@ -533,9 +533,9 @@ export class MessageCoordinator {
 
     /**
      * Uploads a cutout sticker source image.
-     * @param { IGMediaInput } image - Image media to upload as a sticker.
-     * @param { CutoutStickerOptions } [options] - Optional sticker upload options.
-     * @returns { Promise<IGStickerUploadResult> } Sticker upload result.
+     * @param image - Image media to upload as a sticker.
+     * @param options - Optional sticker upload options.
+     * @returns Sticker upload result.
      */
     public uploadSticker(
         source: Parameters<CutoutStickerClient['upload']>[0],
@@ -546,10 +546,10 @@ export class MessageCoordinator {
 
     /**
      * Sends a local image file as a Direct cutout sticker.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } filePath - Local image file path to be sent.
-     * @param { IGSendMessageOptions & CutoutStickerOptions } [options] - Optional send and sticker options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param filePath - Local image file path to be sent.
+     * @param options - Optional send and sticker options.
+     * @returns Publish result with status and identifiers.
      */
     public async sendStickerFromFile(
         to: IGRecipient,
@@ -562,10 +562,10 @@ export class MessageCoordinator {
 
     /**
      * Downloads an image URL and sends it as a Direct cutout sticker.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } url - Image URL to download and send.
-     * @param { IGSendMessageOptions & CutoutStickerOptions } [options] - Optional send and sticker options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param url - Image URL to download and send.
+     * @param options - Optional send and sticker options.
+     * @returns Publish result with status and identifiers.
      */
     public async sendStickerFromURL(
         to: IGRecipient,
@@ -584,10 +584,10 @@ export class MessageCoordinator {
 
     /**
      * Sends an uploaded cutout sticker by attachment identifier.
-     * @param { IGRecipient } to - Recipient thread, user, or user list.
-     * @param { string } attachmentFbid - Sticker attachment identifier to be sent.
-     * @param { IGSendMessageOptions } [options] - Optional send options.
-     * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @param to - Recipient thread, user, or user list.
+     * @param attachmentFbid - Sticker attachment identifier to be sent.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
      */
     public sendCutoutSticker(
         to: IGRecipient,
@@ -598,12 +598,13 @@ export class MessageCoordinator {
     }
 
     /**
-     * Envia o card de áudio do Reels pelo broadcast `reels_audio_share`.
-     * Este é o card nativo que aparece como compartilhamento de áudio do Reels.
-     * @param { IGRecipient } to - Destinatário: thread, usuário ou lista de usuários.
-     * @param { string | number | Record<string, unknown> } source - Id do cluster de áudio ou faixa retornada por `client.notes.directMusicTracks()`.
-     * @param { IGSendMessageOptions & IGReelsAudioCardOptions } [options] - Opções de envio e sobrescrita de ids.
-     * @returns { Promise<IGMessagePublishResult> } Resultado com status e identificadores.
+     * Sends the Reels audio card through the `reels_audio_share` broadcast.
+     * This is the native card that appears as a Reels audio share.
+     *
+     * @param to - Thread, user or user list that receives the card.
+     * @param source - Audio cluster id or a track returned by `client.notes.directMusicTracks()`.
+     * @param options - Send options plus id overrides.
+     * @returns Publish result with status and identifiers.
      */
     public async sendReelsAudioCard(
         to: IGRecipient,
@@ -638,7 +639,14 @@ export class MessageCoordinator {
         return this.send(to, content, options)
     }
 
-    /** Alias compatível: envia o card de áudio do Reels (`reels_audio_share`). */
+    /**
+     * Compatibility alias for `sendReelsAudioCard` (`reels_audio_share`).
+     *
+     * @param to - Thread, user or user list that receives the card.
+     * @param source - Audio cluster id or music track.
+     * @param options - Send options plus id overrides.
+     * @returns Publish result with status and identifiers.
+     */
     public sendMusicCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
@@ -649,7 +657,7 @@ export class MessageCoordinator {
 
     /**
      * Fetches the sticker tray for the current account.
-     * @returns { Promise<Record<string, unknown>> } Sticker tray payload.
+     * @returns Sticker tray payload.
      */
     public stickerTray(): Promise<Record<string, unknown>> {
         return this.deps.stickers.tray()

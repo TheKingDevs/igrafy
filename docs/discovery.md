@@ -47,21 +47,41 @@ const midias = await client.discovery.locationMediasTop(lugarPk, 20)
 
 ```ts
 const usuarios = await client.discovery.searchUsers('igrafy')
+const web = await client.discovery.webSearchUsers('igrafy') // busca web (doc-id)
 const hashtags = await client.discovery.searchHashtags('igrafy')
 const musicas = await client.discovery.searchMusic('lofi')
 const topo = await client.discovery.topSearch('igrafy')
 const midias = await client.discovery.mediaSearch('gatos', 20)
+const topGql = await client.discovery.mediaSearchTopGql('gatos', 10)
 ```
 
-| Método                        | Retorno        | Descrição                  |
-| ----------------------------- | -------------- | -------------------------- |
-| `searchUsers(query)`          | `JsonRecord[]` | Usuários                   |
-| `searchHashtags(query)`       | `JsonRecord[]` | Hashtags                   |
-| `searchMusic(query)`          | `JsonRecord[]` | Faixas                     |     | `topSearch(query)` | `JsonRecord` | Top search combinado |
-| `mediaSearch(query, amount?)` | `JsonRecord[]` | Mídias                     |
-| `recentSearches()`            | `JsonRecord[]` | Buscas recentes            |
-| `fbsearch(query, item?)`      | `JsonRecord`   | Endpoint fbsearch genérico |
-| `explore()`                   | `JsonRecord`   | Página Explorar            |
+| Método                          | Retorno             | Descrição                                    |
+| ------------------------------- | ------------------- | -------------------------------------------- |
+| `searchUsers(query)`            | `JsonRecord[]`      | Usuários (API privada)                       |
+| `webSearchUsers(query)`         | `JsonRecord[]`      | Contas pela caixa de busca web (sessão)      |
+| `searchHashtags(query)`         | `JsonRecord[]`      | Hashtags                                     |
+| `searchMusic(query)`            | `JsonRecord[]`      | Faixas                                       |
+| `topSearch(query)`              | `JsonRecord`        | Top search combinado                         |
+| `mediaSearch(query, amount?)`   | `JsonRecord[]`      | Mídias                                       |
+| `mediaSearchTopGql(query, n?)`  | `JsonRecord[]`      | Mídias da busca "Top" mobile (GraphQL)       |
+| `mediaSearchTopGqlChunk(query, cursor?)` | `{ media, cursor }` | Uma página da busca "Top" e cursor |
+| `recentSearches()`              | `JsonRecord[]`      | Buscas recentes                              |
+| `fbsearch(query, item?)`        | `JsonRecord`        | Endpoint fbsearch genérico                   |
+| `explore()`                     | `JsonRecord`        | Página Explorar                              |
+
+`webSearchUsers` e `mediaSearchTopGql*` usam a sessão autenticada. Para paginar,
+passe o `cursor` retornado de volta com a mesma `query` até ele vir `null`:
+
+```ts
+import type { MediaSearchTopCursor } from 'igrafy'
+
+let cursor: MediaSearchTopCursor | undefined
+do {
+    const page = await client.discovery.mediaSearchTopGqlChunk('gatos', cursor)
+    console.log(page.media.length)
+    cursor = page.cursor ?? undefined
+} while (cursor)
+```
 
 ## Catálogo de músicas
 

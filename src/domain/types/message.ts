@@ -197,29 +197,30 @@ export interface IGSendLinkMessage {
     readonly links?: ReadonlyArray<string>
 }
 
-/** Opções para o card de áudio do Reels enviado pelo broadcast `reels_audio_share`. */
+/** Options for the Reels audio card sent through the `reels_audio_share` broadcast. */
 export interface IGReelsAudioCardOptions {
     /**
-     * ID do cluster de áudio, enviado como `audio_id` no broadcast.
-     * É o valor usado pelo Instagram em `reels_audio_page?audio_id=...`.
+     * Audio cluster id, sent as `audio_id` in the broadcast. This is the value
+     * Instagram uses in `reels_audio_page?audio_id=...`.
      */
     readonly audioClusterId?: string | number
-    /** Alias de `audioClusterId` mantido para compatibilidade. */
+    /** Alias for `audioClusterId`, kept for compatibility. */
     readonly audioId?: string | number
-    /** ID do asset de áudio da faixa, enviado quando disponível. */
+    /** Audio asset id of the track, sent when available. */
     readonly audioAssetId?: string | number
 }
 
 export interface IGSendReelsAudioCardMessage {
     readonly type: 'reels_audio_card'
-    /** ID do cluster de áudio, equivalente ao campo `audio_id` do broadcast. */
+    /** Audio cluster id, equivalent to the broadcast `audio_id` field. */
     readonly audioId: string | number
+    /** Audio asset id, when the source provides one. */
     readonly audioAssetId?: string | number
 }
 
 /**
- * Alias de compatibilidade: `sendMusicCard` mantém o envio do card de áudio do Reels
- * (`reels_audio_share`), que já foi validado ao vivo como card nativo.
+ * Compatibility alias: `sendMusicCard` keeps sending the Reels audio card
+ * (`reels_audio_share`), which is validated as a native card.
  */
 export type IGMusicCardOptions = IGReelsAudioCardOptions
 

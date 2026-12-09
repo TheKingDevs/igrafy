@@ -41,13 +41,18 @@ export class IGThread {
         return this.messages[0] ?? null
     }
 
-    /** Tema atual da thread; `null` quando o payload não traz tema. */
+    /** Current thread theme; `null` when the payload has no theme. */
     public get theme(): IGThreadTheme | null {
         return parseThreadTheme(this.raw)
     }
 }
 
-/** Converte o bloco `theme`/`theme_data` da thread em um tipo público estável. */
+/**
+ * Converts the thread's `theme`/`theme_data` block into a stable public type.
+ *
+ * @param data - Raw thread payload.
+ * @returns The parsed theme, or `null` when the payload has no theme id.
+ */
 export const parseThreadTheme = (data: Readonly<Record<string, unknown>>): IGThreadTheme | null => {
     const theme = asRecord(data.theme)
     const themeData = asRecord(data.theme_data)
@@ -82,8 +87,13 @@ export const parseThreadTheme = (data: Readonly<Record<string, unknown>>): IGThr
 }
 
 /**
- * Ids de tema são dígitos: o valor é usado como um segmento do path `set_theme`.
- * Qualquer outro formato é recusado para não alterar a URL da requisição.
+ * Normalizes a theme id. Theme ids are digits because the value becomes a
+ * `set_theme` path segment; any other format is rejected so the request URL
+ * cannot be altered.
+ *
+ * @param value - Theme id as a string or number.
+ * @returns The validated digit-only id.
+ * @throws TypeError When the value is not made of digits.
  */
 export const normalizeThemeId = (value: string | number): string => {
     const id = typeof value === 'number' ? String(value) : value.trim()
@@ -93,7 +103,12 @@ export const normalizeThemeId = (value: string | number): string => {
     return id
 }
 
-/** Converte a resposta de `direct_v2/selectable_themes/` em temas públicos. */
+/**
+ * Converts the `direct_v2/selectable_themes/` response into public themes.
+ *
+ * @param data - Raw response payload.
+ * @returns Selectable themes with their nested alternatives.
+ */
 export const parseSelectableThreadThemes = (
     data: Readonly<Record<string, unknown>>
 ): IGSelectableThreadTheme[] =>

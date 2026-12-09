@@ -1,6 +1,10 @@
+/** Resolved authentication state returned by login and session helpers. */
 export interface IGAuthResult {
+    /** Instagram user id. */
     readonly userId: string
+    /** Username when known, otherwise `null`. */
     readonly username: string | null
+    /** Instagram `sessionid` cookie value. */
     readonly sessionId: string
 }
 
@@ -10,23 +14,26 @@ export interface IGPasswordLoginOptions {
     readonly twoFactorMethod?: 'EMAIL' | 'SMS' | 'AFAD' | (string & {})
 }
 
-/** Entrada aceita para concluir um login por link/sessão. */
+/** Input accepted to complete a login link/session. */
 export type IGLoginLinkSessionInput =
     | string
     | {
+          /** Instagram `sessionid` cookie value. */
           readonly sessionId?: string
+          /** Raw `instagram.com` cookies. */
           readonly cookies?: Readonly<Record<string, string>>
+          /** Exported settings object or its JSON string. */
           readonly settings?: string | Record<string, unknown>
       }
 
 export interface IGLoginLinkCreateOptions {
-    /** Tempo de expiração do link em milissegundos. Padrão: 10 minutos. */
+    /** Link lifetime in milliseconds. Defaults to 10 minutes. */
     readonly expiresInMs?: number
-    /** URL base para onde o usuário deve ser direcionado. Padrão: login do Instagram. */
+    /** Base URL the user is redirected to. Defaults to the Instagram login page. */
     readonly loginUrl?: string
-    /** URL de callback do integrador; se informada, é anexada como query `callback`. */
+    /** Integrator callback URL; when set it is appended as the `callback` query. */
     readonly callbackUrl?: string
-    /** Metadados opacos do integrador (não enviados ao Instagram). */
+    /** Opaque integrator metadata (never sent to Instagram). */
     readonly metadata?: Readonly<Record<string, unknown>>
 }
 

@@ -67,7 +67,12 @@ export class AccountCoordinator {
         return response
     }
 
-    /** Alias for instagrapi parity. */
+    /**
+     * Alias for `edit()`.
+     *
+     * @param data - Profile fields accepted by `accounts/edit_profile/`.
+     * @returns The private edit response.
+     */
     public accountEdit(data: Record<string, unknown>): Promise<JsonRecord> {
         return this.edit(data)
     }
