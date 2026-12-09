@@ -8,7 +8,8 @@ import type {
     IGLoginLinkCompletion,
     IGLoginLinkCreateOptions,
     IGLoginLinkSessionInput,
-    IGLoginLinkStatus
+    IGLoginLinkStatus,
+    IGPasswordLoginOptions
 } from '@domain/types/auth.js'
 import { ChallengeRequired, InstagramError, TwoFactorRequired } from '@domain/errors.js'
 import { buildAuthorizationHeader, generateJazoest, generateUuid } from '@shared/utils.js'
@@ -19,6 +20,7 @@ import {
     INSTAGRAM_WWW_URL
 } from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
+import type { CaaTwoFactorApprovalOptions, CaaTwoFactorSelection } from './auth-flow-coordinator.js'
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
     Origin: INSTAGRAM_WWW_ORIGIN,
@@ -51,30 +53,54 @@ interface LoginLinkRecord {
 /** Application service for Instagram authentication and session lifecycle. */
 export class AuthCoordinator {
     private readonly loginLinks = new Map<string, LoginLinkRecord>()
+    private flow?: AuthFlowCoordinator
 
     public constructor(private readonly deps: AuthCoordinatorDependencies) {}
+
+    /** Shared CAA flow, kept alive so a pending second factor can be resumed. */
+    private get authFlow(): AuthFlowCoordinator {
+        this.flow ??= new AuthFlowCoordinator({
+            api: this.deps.api,
+            context: this.deps.context,
+            session: this.deps.session,
+            logger: this.deps.logger
+        })
+        return this.flow
+    }
+
+    /** Choose a second factor for the pending CAA login. */
+    public selectTwoFactorMethod(method: string): Promise<CaaTwoFactorSelection> {
+        return this.authFlow.caaSelectTwoFactor(method)
+    }
+
+    /** Wait for a number-matching approval started by a CAA login. */
+    public awaitTwoFactorApproval(
+        options: CaaTwoFactorApprovalOptions = {}
+    ): Promise<Record<string, unknown>> {
+        return this.authFlow.caaWaitForTwoFactorApproval(options)
+    }
 
     public async login(
         username: string,
         password: string,
-        verificationCode = ''
+        verificationCode = '',
+        options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
-        const { api, context, session } = this.deps
+        const { context, session } = this.deps
         if (session.userId && session.cookies.sessionid) {
             const existing = await this.validateStoredSession()
             if (existing) return existing
         }
         if (!username || !password) throw new InstagramError('Username and password are required')
 
-        const flow = new AuthFlowCoordinator({ api, context, session, logger: this.deps.logger })
+        const flow = this.authFlow
         let caaResult: Record<string, unknown> | undefined
         let fallbackRequested = false
+        const clientData: Record<string, unknown> = {}
+        if (verificationCode) clientData.verification_code = verificationCode
+        if (options.twoFactorMethod) clientData.two_factor_method = options.twoFactorMethod
         try {
-            caaResult = await flow.caaLogin(
-                username,
-                password,
-                verificationCode ? { verification_code: verificationCode } : {}
-            )
+            caaResult = await flow.caaLogin(username, password, clientData)
         } catch (error) {
             const data = (error as { data?: unknown }).data
             if (!this.hasCaaFallback(data)) throw error
@@ -94,11 +120,18 @@ export class AuthCoordinator {
 
         if (caaResult && !verificationCode) {
             const twoStepContext = caaResult.two_step_verification_context
-            if (typeof twoStepContext === 'string' && twoStepContext) {
+            const twoStep = isRecord(caaResult.two_step) ? caaResult.two_step : {}
+            const methods = Array.isArray(twoStep.methods) ? twoStep.methods : []
+            if ((typeof twoStepContext === 'string' && twoStepContext) || methods.length > 0) {
                 throw new TwoFactorRequired('Two-factor authentication code required', {
                     message: 'two_factor_required',
-                    two_step_verification_context: twoStepContext,
-                    reason: caaResult.reason ?? ''
+                    two_step_verification_context:
+                        typeof twoStepContext === 'string' ? twoStepContext : '',
+                    reason: caaResult.reason ?? '',
+                    two_step: twoStep,
+                    screen: twoStep.screen ?? '',
+                    methods,
+                    number_match: twoStep.number_match ?? ''
                 })
             }
         }

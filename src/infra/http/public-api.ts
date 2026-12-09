@@ -46,6 +46,18 @@ export interface DocIdGraphQlRequestOptions {
     readonly signal?: AbortSignal
     /** Send `csrftoken` from the context cookies as `X-CSRFToken`. Defaults to true. */
     readonly withCsrfToken?: boolean
+    /** Value for the `X-FB-Friendly-Name` header (required by many web queries). */
+    readonly friendlyName?: string
+    /** Bootstrap and send the `lsd` token embedded in the logged-in web page. */
+    readonly includeLsd?: boolean
+    /** Bootstrap and send the `fb_dtsg` token embedded in the logged-in web page. */
+    readonly includeFbDtsg?: boolean
+}
+
+/** Tokens embedded in the logged-in web HTML and required by web GraphQL calls. */
+export interface PublicWebTokens {
+    readonly lsd: string
+    readonly fbDtsg: string
 }
 
 /** Result retained after a fetch attempt, including the raw body text. */
@@ -158,7 +170,40 @@ export const throwOnStatusFail = (
 
 /** Login-free HTTP helper for Instagram's public web endpoints. */
 export class PublicApi {
+    private webTokenCache?: PublicWebTokens
+
     public constructor(private readonly context: RequestContext) {}
+
+    /** Read the `lsd` token embedded in the logged-in web page HTML. */
+    private static extractLsdToken(html: string): string {
+        if (!html) return ''
+        const match =
+            /\["LSD",\[\],\{"token":"([^"]+)"\}/.exec(html) ??
+            /"LSD",\[\],\{"token":"([^"]+)"/.exec(html)
+        return match?.[1] ?? ''
+    }
+
+    /** Read the `fb_dtsg` token embedded in the logged-in web page HTML. */
+    private static extractFbDtsgToken(html: string): string {
+        if (!html) return ''
+        const match = /\["DTSG(?:Init|Initial)Data",\[\],\{"token":"([^"]+)"/.exec(html)
+        return match?.[1] ?? ''
+    }
+
+    /**
+     * Fetch and cache the `lsd`/`fb_dtsg` tokens from `www.instagram.com`.
+     * Some web GraphQL queries reject requests without them.
+     */
+    public async webTokens(force = false): Promise<PublicWebTokens> {
+        if (this.webTokenCache && !force) return this.webTokenCache
+        const page = await this.request(INSTAGRAM_WWW_URL, { method: 'GET', returnJson: false })
+        const html = typeof page.text === 'string' ? page.text : ''
+        this.webTokenCache = {
+            lsd: PublicApi.extractLsdToken(html),
+            fbDtsg: PublicApi.extractFbDtsgToken(html)
+        }
+        return this.webTokenCache
+    }
 
     private baseHeaders(): Record<string, string> {
         const headers: Record<string, string> = {
@@ -317,17 +362,28 @@ export class PublicApi {
             'X-IG-App-ID': WEB_APP_ID,
             'X-ASBD-ID': WEB_ASBD_ID
         }
+        if (options.friendlyName) headers['X-FB-Friendly-Name'] = options.friendlyName
         safeMerge(headers, sanitizeRecord(options.headers ?? {}))
         const csrfToken = this.context.cookies.csrftoken
         if (options.withCsrfToken !== false && csrfToken) headers['X-CSRFToken'] = csrfToken
 
+        const data: Record<string, unknown> = {
+            doc_id: docId,
+            variables: compactJson(variables),
+            server_timestamps: 'true'
+        }
+        if (options.includeLsd || options.includeFbDtsg) {
+            const tokens = await this.webTokens()
+            if (tokens.lsd) {
+                data.lsd = tokens.lsd
+                headers['X-FB-LSD'] = tokens.lsd
+            }
+            if (options.includeFbDtsg && tokens.fbDtsg) data.fb_dtsg = tokens.fbDtsg
+        }
+
         const body = await this.request(options.url ?? DOC_ID_GRAPHQL_URL, {
             method: 'POST',
-            data: {
-                doc_id: docId,
-                variables: compactJson(variables),
-                server_timestamps: 'true'
-            },
+            data,
             headers,
             signal: options.signal
         })

@@ -48,4 +48,45 @@ describe('RuploadClient', () => {
         }
         assert.equal(calls[1].headers['x-entity-type'], 'audio/mp4')
     })
+
+    it('uploads documents without a probe using the file attachment type', async () => {
+        const calls: Array<{ method: string; url: string; headers: Record<string, string> }> = []
+        const fetchImpl: typeof fetch = async (input, init) => {
+            calls.push({
+                method: init?.method ?? 'GET',
+                url: String(input),
+                headers: Object.fromEntries(
+                    Object.entries(init?.headers ?? {}).map(([name, value]) => [
+                        name,
+                        String(value)
+                    ])
+                )
+            })
+            return new Response('{"media_id":456}', { status: 200 })
+        }
+        const context = {
+            authorization: 'Bearer token',
+            userId: '42',
+            userAgent: 'agent',
+            igURur: 'rur',
+            mid: 'mid',
+            device: IG_DEFAULT_DEVICE,
+            fetchImpl
+        } as unknown as RequestContext
+
+        const mediaId = await new RuploadClient(context).upload(
+            'document',
+            Buffer.from('%PDF-1.4'),
+            'contrato.pdf',
+            { mimeType: 'application/pdf' }
+        )
+
+        assert.equal(mediaId, '456')
+        assert.equal(calls.length, 1)
+        assert.equal(calls[0].method, 'POST')
+        assert.match(calls[0].url, /^https:\/\/rupload\.facebook\.com\/messenger_file\//)
+        assert.equal(calls[0].headers.file_type, 'FILE_ATTACHMENT')
+        assert.equal(calls[0].headers['x-entity-name'], 'contrato.pdf')
+        assert.equal(calls[0].headers['x-entity-type'], 'application/pdf')
+    })
 })

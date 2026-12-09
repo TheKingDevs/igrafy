@@ -447,6 +447,98 @@ describe('content coordinators', () => {
         assert.equal((calls[0]?.options.params as Record<string, unknown>).q, 'alice')
     })
 
+    it('DiscoveryCoordinator.webSearchUsers reads users from the web doc-id query', async () => {
+        const docCalls: Record<string, unknown>[] = []
+        const publicApi = {
+            docIdGraphqlRequest: async (
+                docId: string,
+                variables: Record<string, unknown>,
+                options: Record<string, unknown>
+            ) => {
+                docCalls.push({ docId, variables, options })
+                return {
+                    xdt_api__v1__fbsearch__topsearch_connection: {
+                        users: [{ user: { pk: 7, username: 'bob' } }]
+                    }
+                }
+            }
+        }
+        const coordinator = new DiscoveryCoordinator({
+            api: {} as never,
+            session: makeSession(),
+            publicApi: publicApi as never
+        })
+
+        const result = await coordinator.webSearchUsers('bob')
+
+        assert.deepEqual(result, [{ pk: 7, username: 'bob' }])
+        assert.equal(docCalls[0]?.docId, '27706427925724183')
+        assert.equal((docCalls[0]?.options as Record<string, unknown>).includeFbDtsg, true)
+    })
+
+    it('DiscoveryCoordinator.mediaSearchTopGql flattens TopSerpQuery media', async () => {
+        const { api, calls } = makeApi({
+            data: {
+                xdt_fbsearch__top_serp_graphql: {
+                    edges: [
+                        {
+                            node: {
+                                __typename: 'XDTTopSerpMediaGridUnit',
+                                items: [
+                                    {
+                                        __typename: 'XDTMediaDict',
+                                        pk: '111',
+                                        id: '111_222',
+                                        user: { pk: '222', username: 'u' },
+                                        usertags: {
+                                            in: [
+                                                { user_id: '1', position: [0.1, 0.2] },
+                                                { user_id: '2', position: 'bad' }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }
+        })
+        const coordinator = new DiscoveryCoordinator({ api: api as never, session: makeSession() })
+
+        const media = await coordinator.mediaSearchTopGql('cat')
+
+        assert.equal(media.length, 1)
+        assert.equal(media[0]?.pk, '111')
+        assert.equal((media[0]?.user as Record<string, unknown>).id, '222')
+        assert.equal(((media[0]?.usertags as Record<string, unknown>).in as unknown[]).length, 1)
+        assert.equal(calls[0]?.endpoint, 'graphql/query')
+        assert.equal(
+            (calls[0]?.options.headers as Record<string, unknown>)['X-Root-Field-Name'],
+            'xdt_fbsearch__top_serp_graphql'
+        )
+    })
+
+    it('StoriesCoordinator.userStoriesWeb reads reels media items', async () => {
+        const publicApi = {
+            docIdGraphqlRequest: async () => ({
+                xdt_api__v1__feed__reels_media: {
+                    reels_media: [{ items: [{ pk: '1' }, { pk: '2' }] }]
+                }
+            })
+        }
+        const coordinator = new StoriesCoordinator({
+            api: {} as never,
+            session: makeSession(),
+            context: {} as never,
+            publicApi: publicApi as never
+        })
+
+        const stories = await coordinator.userStoriesWeb('42', 1)
+
+        assert.deepEqual(stories, [{ pk: '1' }])
+    })
+
     it('NotificationsCoordinator.set posts setting', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new NotificationsCoordinator({

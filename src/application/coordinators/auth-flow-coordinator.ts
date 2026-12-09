@@ -47,6 +47,40 @@ export interface CaaTwoFactorContexts {
     readonly submit?: string
 }
 
+/** Second-factor channels offered by the CAA challenge picker. */
+export type CaaTwoFactorMethod = 'EMAIL' | 'SMS' | 'AFAD'
+
+/** Screens the CAA second-factor flow can present. */
+export type CaaTwoFactorScreen =
+    'challenge_picker' | 'code_entry' | 'approve_from_another_device' | 'unavailable'
+
+/** Methods advertised by the challenge picker before a choice is made. */
+export interface CaaTwoFactorOptions {
+    readonly screen: CaaTwoFactorScreen
+    readonly methods: readonly CaaTwoFactorMethod[]
+    readonly reason?: string
+}
+
+/**
+ * Outcome of picking a second factor. `number_match` carries the number the
+ * login device must show while the user taps the matching one on the device
+ * that received the approval notification.
+ */
+export interface CaaTwoFactorSelection extends CaaTwoFactorOptions {
+    readonly method: CaaTwoFactorMethod | ''
+    readonly number_match: string
+    readonly context: string
+    readonly logged_in: boolean
+}
+
+/** Options accepted while waiting for a number-matching approval. */
+export interface CaaTwoFactorApprovalOptions {
+    readonly timeoutMs?: number
+    readonly intervalMs?: number
+}
+
+const CAA_TWO_FACTOR_METHODS: readonly CaaTwoFactorMethod[] = ['EMAIL', 'SMS', 'AFAD']
+
 const CAA_APP_ID = '567067343352427'
 const CAA_DOMAIN = INSTAGRAM_WEB_HOST
 const CAA_ORIGIN = INSTAGRAM_WWW_ORIGIN
@@ -62,6 +96,10 @@ const OFFLINE_EXPERIMENT_GROUP = 'caa_iteration_v3_perf_ig_4'
 const AP_2SV_ENTRYPOINT = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
 const AP_2SV_CODE_ENTRY = 'com.bloks.www.ap.two_step_verification.code_entry'
 const AP_2SV_CODE_ENTRY_ASYNC = AP_2SV_CODE_ENTRY + '_async'
+const AP_2SV_CHALLENGE_PICKER = 'com.bloks.www.ap.two_step_verification.challenge_picker'
+const AP_2SV_CHALLENGE_PICKER_ASYNC =
+    'com.bloks.www.bloks.ap.two_step_verification.challenge_picker.async'
+const AP_2SV_APPROVE_DEVICE = 'com.bloks.www.ap.two_step_verification.approve_from_another_device'
 const AAC_KEY = 'CAA_ACCOUNT_ACCESS_CONTEXT:aac'
 
 const isRecord = (value: unknown): value is JsonRecord =>
@@ -153,6 +191,151 @@ const extractContextData = (result: JsonRecord, appId: string): string => {
     }
     return ''
 }
+
+/** Return one balanced Bloks expression while respecting quoted strings. */
+const parenthesizedExpression = (value: string, start: number): string => {
+    let depth = 0
+    let inString = false
+    let escaped = false
+    for (let index = start; index < value.length; index += 1) {
+        const character = value[index]!
+        if (inString) {
+            if (escaped) escaped = false
+            else if (character === '\\') escaped = true
+            else if (character === '"') inString = false
+            continue
+        }
+        if (character === '"') inString = true
+        else if (character === '(') depth += 1
+        else if (character === ')') {
+            depth -= 1
+            if (depth === 0) return value.slice(start, index + 1)
+        }
+    }
+    return ''
+}
+
+/** Read direct operands without flattening nested expressions or scalars. */
+const expressionItems = (value: string): string[] => {
+    if (!value.startsWith('(') || !value.endsWith(')')) return []
+    const items: string[] = []
+    let index = 1
+    while (index < value.length - 1) {
+        const character = value[index]!
+        if (/\s/.test(character)) {
+            index += 1
+            continue
+        }
+        if (character === '(') {
+            const item = parenthesizedExpression(value, index)
+            if (!item) return []
+            items.push(item)
+            index += item.length
+            continue
+        }
+        if (character === '"') {
+            let end = index + 1
+            let escaped = false
+            while (end < value.length) {
+                const current = value[end]!
+                if (escaped) escaped = false
+                else if (current === '\\') escaped = true
+                else if (current === '"') {
+                    end += 1
+                    break
+                }
+                end += 1
+            }
+            items.push(value.slice(index, end))
+            index = end
+            continue
+        }
+        const atom = /^[^()\s"]+/.exec(value.slice(index))
+        if (!atom) return []
+        items.push(atom[0])
+        index += atom[0].length
+    }
+    return items
+}
+
+/** Read the static parameter maps a screen embeds for a target Bloks app. */
+const extractParamMaps = (result: JsonRecord, appId: string): JsonRecord[] => {
+    const maps: JsonRecord[] = []
+    for (const text of collectStrings(result)) {
+        let cursor = 0
+        for (;;) {
+            const found = text.indexOf(appId, cursor)
+            if (found < 0) break
+            cursor = found + appId.length
+            const mapStart = text.indexOf('(f4i', cursor)
+            if (mapStart < 0) continue
+            const expression = parenthesizedExpression(text, mapStart)
+            if (!expression) continue
+            const items = expressionItems(expression)
+            if (items.length !== 3 || items[0] !== 'f4i') continue
+            const keys = expressionItems(items[1]!)
+            const values = expressionItems(items[2]!)
+            if (keys[0] !== 'dkc' || values[0] !== 'dkc' || keys.length !== values.length) continue
+            const map: JsonRecord = {}
+            for (let index = 1; index < keys.length; index += 1) {
+                const rawKey = keys[index]!
+                if (!rawKey.startsWith('"')) continue
+                const key = parseJson(rawKey)
+                if (typeof key !== 'string') continue
+                const rawValue = values[index]!
+                map[key] = rawValue.startsWith('"') ? parseJson(rawValue) : rawValue
+            }
+            maps.push(map)
+        }
+    }
+    return maps
+}
+
+/** Pick the parameter map matching a screen id, falling back to the first one. */
+const extractParamMap = (
+    result: JsonRecord,
+    appId: string,
+    screenId?: string
+): JsonRecord | undefined => {
+    const maps = extractParamMaps(result, appId)
+    if (!screenId) return maps[0]
+    return maps.find((map) => map.INTERNAL_INFRA_screen_id === screenId) ?? maps[0]
+}
+
+/** Read the number the login device must show for number-matching approval. */
+const extractNumberMatch = (result: JsonRecord): string => {
+    const text = collectStrings(result).join('\n')
+    const match = /tap\s+(\d+)\s+to\s+verify/i.exec(text) ?? /tap\s+(\d+)\b/i.exec(text)
+    return match?.[1] ?? ''
+}
+
+/** Read the second-factor channels advertised by the challenge picker screen. */
+const extractTwoFactorMethods = (result: JsonRecord): CaaTwoFactorMethod[] => {
+    const text = collectStrings(result).join('\n')
+    const found = new Set<CaaTwoFactorMethod>()
+    for (const match of text.matchAll(/\bdqa\s+"[^"]*"\s+"([A-Z][A-Z_]+)"/g)) {
+        const method = match[1]
+        if (CAA_TWO_FACTOR_METHODS.includes(method as CaaTwoFactorMethod)) {
+            found.add(method as CaaTwoFactorMethod)
+        }
+    }
+    for (const method of CAA_TWO_FACTOR_METHODS) {
+        if (new RegExp(`"initial":\\s*"${method}"`).test(text)) found.add(method)
+    }
+    return CAA_TWO_FACTOR_METHODS.filter((method) => found.has(method))
+}
+
+/** Remove the duplicated account access context from a parameter map. */
+const omitAac = (params: JsonRecord): JsonRecord => {
+    const rest = { ...params }
+    delete rest.aac
+    return rest
+}
+
+const delay = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+        setTimeout(resolve, ms)
+    })
 
 /** Read the server-issued account access context from a CAA Bloks response. */
 const extractAac = (result: JsonRecord): string => {
@@ -283,6 +466,15 @@ const entrypointParams = (
 /** High-value authentication and account-security flows sharing one session. */
 export class AuthFlowCoordinator {
     private lastCaaResult: JsonRecord = {}
+    private twoFactorState: {
+        entryContext: string
+        pickerParams?: JsonRecord
+        methods: CaaTwoFactorMethod[]
+        selectedMethod: CaaTwoFactorMethod | ''
+        submitContext: string
+        approvalParams?: JsonRecord
+        numberMatch: string
+    } = { entryContext: '', methods: [], selectedMethod: '', submitContext: '', numberMatch: '' }
 
     public constructor(private readonly deps: AuthFlowCoordinatorDependencies) {}
 
@@ -626,9 +818,26 @@ export class AuthFlowCoordinator {
         if (!loggedIn && this.needsTwoStep(result)) {
             const code =
                 typeof clientData.verification_code === 'string' ? clientData.verification_code : ''
-            twoStep = code
-                ? await this.caaResolveTwoFactor(code)
-                : { logged_in: false, reason: 'verification code required' }
+            const requestedMethod =
+                typeof clientData.two_factor_method === 'string'
+                    ? clientData.two_factor_method.toUpperCase()
+                    : ''
+            if (code) {
+                this.twoFactorState.entryContext = ''
+                twoStep = await this.caaResolveTwoFactor(code)
+            } else if (requestedMethod) {
+                const selection = await this.caaSelectTwoFactor(requestedMethod)
+                twoStep = { ...selection }
+            } else {
+                const options = await this.caaTwoFactorOptions()
+                twoStep = {
+                    logged_in: false,
+                    screen: options.screen,
+                    methods: options.methods,
+                    number_match: '',
+                    reason: options.reason ?? 'two-factor method required'
+                }
+            }
         }
         const success = loggedIn || twoStep.logged_in === true
         return {
@@ -639,6 +848,273 @@ export class AuthFlowCoordinator {
             result,
             two_step: twoStep,
             reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session')
+        }
+    }
+
+    /** Advance the CAA challenge up to the screen that lists the second factors. */
+    private async caaPrepareTwoFactor(contexts: CaaTwoFactorContexts = {}): Promise<boolean> {
+        const { session, context } = this.deps
+        const entryContext =
+            contexts.entry ||
+            this.twoFactorState.entryContext ||
+            extractContextData(this.lastCaaResult, AP_2SV_ENTRYPOINT)
+        if (!entryContext) return false
+
+        const entryResult = await this.bloksRequest(
+            `bloks/async_action/${AP_2SV_ENTRYPOINT}/`,
+            entrypointParams(entryContext, session, context)
+        )
+        const codeContext = contexts.codeEntry || extractContextData(entryResult, AP_2SV_CODE_ENTRY)
+        if (!codeContext) return false
+
+        const codeEntryResult = await this.bloksRequest(`bloks/apps/${AP_2SV_CODE_ENTRY}/`, {
+            client_input_params: { aac: this.aac() },
+            server_params: {
+                context_data: codeContext,
+                show_close_button: 0,
+                device_id: session.uuids.uuid,
+                INTERNAL_INFRA_screen_id: 'generic_code_entry',
+                is_dismissable: 1
+            }
+        })
+        const submitContext =
+            contexts.submit || extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
+        if (!submitContext) return false
+
+        const navigation = await this.bloksRequest(
+            `bloks/async_action/${AP_2SV_CODE_ENTRY_ASYNC}/`,
+            {
+                client_input_params: { aac: this.aac() },
+                server_params: {
+                    context_data: submitContext,
+                    is_try_another_way: true,
+                    device_id: session.uuids.uuid
+                }
+            }
+        )
+        const pickerParams = extractParamMap(navigation, AP_2SV_CHALLENGE_PICKER)
+        if (!pickerParams) return false
+
+        const pickerResult = await this.bloksRequest(`bloks/apps/${AP_2SV_CHALLENGE_PICKER}/`, {
+            client_input_params: { aac: this.aac() },
+            server_params: omitAac(pickerParams)
+        })
+        const asyncParams = extractParamMap(pickerResult, AP_2SV_CHALLENGE_PICKER_ASYNC)
+        if (!asyncParams) return false
+
+        this.twoFactorState = {
+            entryContext,
+            pickerParams: asyncParams,
+            methods: extractTwoFactorMethods(pickerResult),
+            selectedMethod: '',
+            submitContext: '',
+            numberMatch: ''
+        }
+        return true
+    }
+
+    /** List the second-factor channels offered for the pending CAA login. */
+    public async caaTwoFactorOptions(
+        contexts: CaaTwoFactorContexts = {}
+    ): Promise<CaaTwoFactorOptions> {
+        if (!(await this.caaPrepareTwoFactor(contexts))) {
+            return {
+                screen: 'unavailable',
+                methods: [],
+                reason: 'missing two-step verification contexts'
+            }
+        }
+        return { screen: 'challenge_picker', methods: this.twoFactorState.methods }
+    }
+
+    /**
+     * Pick a second factor. Choosing AFAD ("approve from another device")
+     * opens the number-matching screen and returns the number to display.
+     */
+    public async caaSelectTwoFactor(
+        method: CaaTwoFactorMethod | string,
+        contexts: CaaTwoFactorContexts = {}
+    ): Promise<CaaTwoFactorSelection> {
+        const selected = String(method).toUpperCase()
+        if (!CAA_TWO_FACTOR_METHODS.includes(selected as CaaTwoFactorMethod)) {
+            return {
+                screen: 'unavailable',
+                methods: this.twoFactorState.methods,
+                method: '',
+                number_match: '',
+                context: '',
+                logged_in: false,
+                reason: `unsupported two-factor method: ${method}`
+            }
+        }
+        if (!this.twoFactorState.pickerParams && !(await this.caaPrepareTwoFactor(contexts))) {
+            return {
+                screen: 'unavailable',
+                methods: [],
+                method: '',
+                number_match: '',
+                context: '',
+                logged_in: false,
+                reason: 'missing two-step verification contexts'
+            }
+        }
+
+        const selection = await this.bloksRequest(
+            `bloks/async_action/${AP_2SV_CHALLENGE_PICKER_ASYNC}/`,
+            {
+                client_input_params: { aac: this.aac() },
+                server_params: { ...this.twoFactorState.pickerParams, selected_challenge: selected }
+            }
+        )
+        this.twoFactorState.selectedMethod = selected as CaaTwoFactorMethod
+
+        if (selected === 'AFAD') {
+            const approvalParams = extractParamMap(
+                selection,
+                AP_2SV_APPROVE_DEVICE,
+                'approve_from_another_device'
+            )
+            if (!approvalParams) {
+                return {
+                    screen: 'unavailable',
+                    methods: this.twoFactorState.methods,
+                    method: 'AFAD',
+                    number_match: '',
+                    context: '',
+                    logged_in: false,
+                    reason: 'missing approve_from_another_device parameters'
+                }
+            }
+            const screen = await this.bloksRequest(`bloks/apps/${AP_2SV_APPROVE_DEVICE}/`, {
+                client_input_params: { aac: this.aac() },
+                server_params: omitAac(approvalParams)
+            })
+            const loggedIn = this.applyLoginResponse(screen)
+            this.twoFactorState.approvalParams = omitAac(approvalParams)
+            this.twoFactorState.numberMatch = extractNumberMatch(screen)
+            return {
+                screen: 'approve_from_another_device',
+                methods: this.twoFactorState.methods,
+                method: 'AFAD',
+                number_match: this.twoFactorState.numberMatch,
+                context:
+                    typeof approvalParams.context_data === 'string'
+                        ? approvalParams.context_data
+                        : '',
+                logged_in: loggedIn,
+                reason: loggedIn ? '' : 'approval required'
+            }
+        }
+
+        const codedContext =
+            extractContextData(selection, AP_2SV_CODE_ENTRY_ASYNC) ||
+            extractContextData(selection, AP_2SV_CODE_ENTRY)
+        if (!codedContext) {
+            return {
+                screen: 'unavailable',
+                methods: this.twoFactorState.methods,
+                method: selected as CaaTwoFactorMethod,
+                number_match: '',
+                context: '',
+                logged_in: false,
+                reason: 'missing code_entry parameters'
+            }
+        }
+        const codeEntryResult = await this.bloksRequest(`bloks/apps/${AP_2SV_CODE_ENTRY}/`, {
+            client_input_params: { aac: this.aac() },
+            server_params: {
+                context_data: codedContext,
+                show_close_button: 0,
+                device_id: this.deps.session.uuids.uuid,
+                INTERNAL_INFRA_screen_id: 'generic_code_entry',
+                is_dismissable: 1
+            }
+        })
+        const submitContext = extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
+        this.twoFactorState.submitContext = submitContext
+        return {
+            screen: 'code_entry',
+            methods: this.twoFactorState.methods,
+            method: selected as CaaTwoFactorMethod,
+            number_match: '',
+            context: submitContext,
+            logged_in: false,
+            reason: submitContext
+                ? 'verification code required'
+                : 'missing code_entry_async context_data'
+        }
+    }
+
+    /** Submit the code for the second factor previously selected. */
+    public async caaSubmitSelectedTwoFactorCode(code: string): Promise<JsonRecord> {
+        const submitContext = this.twoFactorState.submitContext
+        if (!submitContext) {
+            return { logged_in: false, reason: 'no pending two-step verification code screen' }
+        }
+        const { session, context } = this.deps
+        const result = await this.bloksRequest(`bloks/async_action/${AP_2SV_CODE_ENTRY_ASYNC}/`, {
+            client_input_params: {
+                auth_secure_device_id: '',
+                aac: this.aac(),
+                code: String(code),
+                family_device_id: session.uuids.phoneId,
+                device_id: session.uuids.androidDeviceId,
+                machine_id: context.mid ?? ''
+            },
+            server_params: {
+                context_data: submitContext,
+                INTERNAL__latency_qpl_marker_id: 36707139,
+                INTERNAL__latency_qpl_instance_id: Date.now(),
+                device_id: session.uuids.uuid
+            }
+        })
+        const loggedIn = this.applyLoginResponse(result)
+        return { logged_in: loggedIn, reason: '', result }
+    }
+
+    /**
+     * Re-render the number-matching screen until an approval is reflected in
+     * the session. Instagram may not expose a dedicated poll endpoint, so this
+     * is best effort and reports `approval_required` when nothing changes.
+     */
+    public async caaWaitForTwoFactorApproval(
+        options: CaaTwoFactorApprovalOptions = {}
+    ): Promise<JsonRecord> {
+        const params = this.twoFactorState.approvalParams
+        if (!params) {
+            return { logged_in: false, reason: 'no pending number-matching approval' }
+        }
+        const timeoutMs = options.timeoutMs ?? 120_000
+        const intervalMs = options.intervalMs ?? 5_000
+        const deadline = Date.now() + timeoutMs
+        while (Date.now() < deadline) {
+            const screen = await this.bloksRequest(`bloks/apps/${AP_2SV_APPROVE_DEVICE}/`, {
+                client_input_params: { aac: this.aac() },
+                server_params: params
+            })
+            if (this.applyLoginResponse(screen)) {
+                return {
+                    logged_in: true,
+                    number_match: this.twoFactorState.numberMatch,
+                    reason: ''
+                }
+            }
+            const text = collectStrings(screen).join('\n')
+            if (!/approve_from_another_device|tap\s+\d+\s+to\s+verify/i.test(text)) {
+                return {
+                    logged_in: false,
+                    screen: 'approval_screen_changed',
+                    number_match: this.twoFactorState.numberMatch,
+                    reason: 'approval screen changed without a session'
+                }
+            }
+            await delay(intervalMs)
+        }
+        return {
+            logged_in: false,
+            screen: 'approve_from_another_device',
+            number_match: this.twoFactorState.numberMatch,
+            reason: 'approval not detected before timeout'
         }
     }
 

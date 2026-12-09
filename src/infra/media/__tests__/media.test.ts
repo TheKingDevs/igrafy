@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
     computeWaveform,
     defaultWaveform,
+    extensionForMime,
     mimeTypeFor,
     parseMp4CoverArt,
     parseMp4Metadata,
@@ -14,8 +15,11 @@ describe('media helpers', () => {
     it('detects mime types from filenames and magic bytes', () => {
         assert.equal(mimeTypeFor('voice.M4A'), 'audio/mp4')
         assert.equal(mimeTypeFor('foto.webp'), 'image/webp')
+        assert.equal(mimeTypeFor('contrato.PDF'), 'application/pdf')
+        assert.equal(extensionForMime('application/pdf; charset=binary'), 'pdf')
         assert.equal(sniffMimeType(Buffer.from([0xff, 0xd8, 0xff, 0x00])), 'image/jpeg')
         assert.equal(sniffMimeType(Buffer.from([0, 0, 0, 0, 0x66, 0x74, 0x79, 0x70])), 'video/mp4')
+        assert.equal(sniffMimeType(Buffer.from('%PDF-1.7')), 'application/pdf')
     })
 
     it('resolves in-memory media with an explicit mime type', async () => {
@@ -74,7 +78,7 @@ describe('media helpers', () => {
         const invalidType: typeof fetch = async () =>
             new Response('conteudo', {
                 status: 200,
-                headers: { 'content-type': 'text/plain' }
+                headers: { 'content-type': 'application/x-msdownload' }
             })
         await assert.rejects(
             resolveMedia('https://example.com/payload.bin', invalidType, {
