@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     const bruto = alvo?.pk ?? asRecord(alvo?.user).pk
     const userId = typeof bruto === 'string' || typeof bruto === 'number' ? bruto : undefined
     if (userId === undefined) {
-        console.log('Nenhum usuário encontrado para', username)
+        console.log('Nenhum usuário encontrado para o username informado')
         return
     }
 

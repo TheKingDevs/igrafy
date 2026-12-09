@@ -75,6 +75,33 @@ export function extensionForMime(mimeType: string): string | undefined {
     return EXTENSION_BY_MIME[mimeType.split(';')[0]?.trim().toLowerCase() ?? '']
 }
 
+const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
+
+/**
+ * Reduce an untrusted name to a single portable path segment.
+ *
+ * @param value Candidate name, usually derived from a URL path or remote header.
+ * @param fallback Name used when the candidate is empty or unsafe.
+ * @returns A file name without directory separators, control characters or reserved names.
+ */
+export function safeFilename(value: string, fallback = 'media.bin'): string {
+    const segment = value.split(/[\\/]/).pop() ?? ''
+    const withoutControls = Array.from(segment.normalize('NFKC'))
+        .filter((char) => {
+            const code = char.codePointAt(0) ?? 0
+            return code > 0x1f && code !== 0x7f
+        })
+        .join('')
+    const cleaned = withoutControls
+        .replace(/[<>:"|?*]/g, '_')
+        .replace(/^\.+/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120)
+    if (!cleaned) return fallback
+    return WINDOWS_RESERVED_NAMES.test(cleaned) ? `_${cleaned}` : cleaned
+}
+
 /** Detect common media formats by magic bytes when no filename is available. */
 export function sniffMimeType(data: Uint8Array): string | undefined {
     const bytes = Buffer.from(data.subarray(0, 16))
@@ -165,7 +192,7 @@ export async function resolveMedia(
         return {
             data,
             mimeType: source.mimeType ?? sniffMimeType(data) ?? 'application/octet-stream',
-            filename: source.filename ?? 'media.bin'
+            filename: safeFilename(source.filename ?? 'media.bin')
         }
     }
 
@@ -224,7 +251,9 @@ export async function resolveMedia(
             throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
         }
         const data = await readResponseBytes(response, maxBytes)
-        const urlFilename = decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
+        const urlFilename = safeFilename(
+            decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
+        )
         return {
             data,
             mimeType:
@@ -243,7 +272,7 @@ export async function resolveMedia(
     return {
         data,
         mimeType: mimeTypeFor(source) ?? sniffMimeType(data) ?? 'application/octet-stream',
-        filename: basename(source)
+        filename: safeFilename(basename(source))
     }
 }
 

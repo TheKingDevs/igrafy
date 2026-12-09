@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import type { SessionData } from '@domain/types/session.js'
@@ -388,9 +391,14 @@ describe('content coordinators', () => {
             session: makeSession(),
             context: { fetchImpl } as never
         })
-        const out = await coordinator.download('777_42', '/tmp/opencode')
-        assert.equal(seenUrl, 'https://cdn/big.jpg')
-        assert.match(out, /\/777-.*\.jpg$/)
+        const folder = await mkdtemp(join(tmpdir(), 'igrafy-stories-'))
+        try {
+            const out = await coordinator.download('777_42', folder)
+            assert.equal(seenUrl, 'https://cdn/big.jpg')
+            assert.match(out, /\/777-.*\.jpg$/)
+        } finally {
+            await rm(folder, { recursive: true, force: true })
+        }
     })
 
     it('StoriesCoordinator.download falls back to story item URL when info fails', async () => {
@@ -411,12 +419,17 @@ describe('content coordinators', () => {
             session: makeSession(),
             context: { fetchImpl } as never
         })
-        const out = await coordinator.download('4044742481659031000', '/tmp/opencode', {
-            pk: 4044742481659031000,
-            video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
-        })
-        assert.equal(seenUrl, 'https://cdn/story.mp4')
-        assert.match(out, /4044742481659031000-.*\.mp4$/)
+        const folder = await mkdtemp(join(tmpdir(), 'igrafy-stories-'))
+        try {
+            const out = await coordinator.download('4044742481659031000', folder, {
+                pk: 4044742481659031000,
+                video_versions: [{ width: 720, url: 'https://cdn/story.mp4' }]
+            })
+            assert.equal(seenUrl, 'https://cdn/story.mp4')
+            assert.match(out, /4044742481659031000-.*\.mp4$/)
+        } finally {
+            await rm(folder, { recursive: true, force: true })
+        }
     })
 
     it('StoriesCoordinator.like posts story like', async () => {

@@ -8,6 +8,7 @@ import {
     parseMp4CoverArt,
     parseMp4Metadata,
     resolveMedia,
+    safeFilename,
     sniffMimeType
 } from '@infra/media/media.js'
 
@@ -31,6 +32,15 @@ describe('media helpers', () => {
         assert.deepEqual([...media.data], [1, 2, 3])
         assert.equal(media.mimeType, 'audio/mp4')
         assert.equal(media.filename, 'voice.m4a')
+    })
+
+    it('reduces untrusted names to a single safe segment', () => {
+        assert.equal(safeFilename('../../etc/passwd'), 'passwd')
+        assert.equal(safeFilename('..\\..\\windows\\evil.exe'), 'evil.exe')
+        assert.equal(safeFilename('..'), 'media.bin')
+        assert.equal(safeFilename('a\u0000b.pdf'), 'ab.pdf')
+        assert.equal(safeFilename('CON.txt'), '_CON.txt')
+        assert.equal(safeFilename('contrato.pdf'), 'contrato.pdf')
     })
 
     it('downloads media from URLs', async () => {

@@ -1,12 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import type { RequestContext } from '@infra/http/private-api.js'
 import type { PublicApi } from '@infra/http/public-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { INSTAGRAM_PUBLIC_GRAPHQL_URL } from '@shared/instagram-links.js'
 import { asArray, asRecord } from '@shared/utils.js'
-import { resolveMedia } from '@infra/media/media.js'
+import { resolveMedia, safeFilename } from '@infra/media/media.js'
 import {
     boolFromStatus,
     get,
@@ -247,7 +247,7 @@ export class StoriesCoordinator {
             allowLocalPaths: false
         })
         await mkdir(folder, { recursive: true })
-        const safeName = basename(media.filename) || 'media.bin'
+        const safeName = safeFilename(media.filename, 'media.bin')
         const path = join(folder, `${mediaIdToPk(storyPk)}-${safeName}`)
         await writeFile(path, media.data)
         return path
@@ -261,7 +261,7 @@ export class StoriesCoordinator {
             allowLocalPaths: false
         })
         await mkdir(folder, { recursive: true })
-        const safeName = basename(filename ?? media.filename ?? 'story.bin')
+        const safeName = safeFilename(filename ?? media.filename ?? 'story.bin', 'story.bin')
         const path = join(folder, safeName)
         await writeFile(path, media.data)
         return path

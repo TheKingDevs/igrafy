@@ -224,13 +224,10 @@ export class RealtimeCoordinator {
         return this.client().markOffline()
     }
 
-    public readOnce(): Promise<unknown> {
-        if (!this.realtimeClient?.connected && !this.fbnsClient?.connected) {
-            throw new Error('Realtime client is not connected')
-        }
-        return this.realtimeClient?.connected
-            ? this.realtimeClient.readOnce()
-            : (this.fbnsClient?.readOnce() ?? Promise.resolve(null))
+    public async readOnce(): Promise<unknown> {
+        if (this.realtimeClient?.connected) return await this.realtimeClient.readOnce()
+        if (this.fbnsClient?.connected) return await this.fbnsClient.readOnce()
+        throw new Error('Realtime client is not connected')
     }
 
     public ping(): Promise<boolean> {
