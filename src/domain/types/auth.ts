@@ -12,7 +12,51 @@ export interface IGAuthResult {
 export interface IGPasswordLoginOptions {
     /** Preferred channel: `EMAIL`, `SMS` or `AFAD` (approve on another device). */
     readonly twoFactorMethod?: 'EMAIL' | 'SMS' | 'AFAD' | (string & {})
+    /**
+     * Optional handler invoked when the legacy login raises a challenge that
+     * can be resolved with a code. Returning a code submits it once through
+     * the challenge route; returning `null`/`undefined` keeps the original
+     * `ChallengeRequired` error. Automatic challenge resolution stays off
+     * unless this handler is provided.
+     */
+    readonly challengeCodeHandler?: IGChallengeCodeHandler
+    /**
+     * Optional handler invoked when a captcha challenge (`RecaptchaChallengeForm`,
+     * `ChallengeSelfieCaptcha` or `CaptchaChallengeRequired`) interrupts the
+     * login. Returning a token retries the CAA login once with the token
+     * attached; returning `null`/`undefined` keeps the original error.
+     * Captcha handling stays off unless this handler is provided.
+     */
+    readonly captchaHandler?: IGCaptchaHandler
 }
+
+/** Details handed to a challenge-code handler. Carries no secrets. */
+export interface IGChallengeRequest {
+    /** Challenge route, when the server exposed one. */
+    readonly challengeUrl?: string
+    /** Raw challenge payload as returned by the server, if any. */
+    readonly challenge?: Readonly<Record<string, unknown>>
+    /** Username the login was attempted with. */
+    readonly username?: string
+}
+
+/** Resolves a login challenge with a code supplied by the integrator. */
+export type IGChallengeCodeHandler = (
+    challenge: IGChallengeRequest
+) => Promise<string | null | undefined>
+
+/** Details handed to a captcha handler. Carries no secrets. */
+export interface IGCaptchaChallenge {
+    /** Challenge kind, when known (`recaptcha`, `selfie_captcha`, ...). */
+    readonly type?: string
+    /** Challenge route, when the server exposed one. */
+    readonly challengeUrl?: string
+    /** Raw challenge payload as returned by the server, if any. */
+    readonly challenge?: Readonly<Record<string, unknown>>
+}
+
+/** Supplies a captcha solution token, or `null` to leave the error untouched. */
+export type IGCaptchaHandler = (challenge: IGCaptchaChallenge) => Promise<string | null | undefined>
 
 /** Input accepted to complete a login link/session. */
 export type IGLoginLinkSessionInput =

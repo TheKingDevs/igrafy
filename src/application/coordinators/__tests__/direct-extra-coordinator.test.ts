@@ -27,6 +27,7 @@ const makeSession = (): SessionData => ({
 const makeApi = (response: Record<string, unknown> = { status: 'ok' }) => {
     const calls: Call[] = []
     const api = {
+        headers: () => ({}),
         request: async (endpoint: string, options: Record<string, unknown> = {}) => {
             calls.push({ endpoint, options })
             return response
@@ -39,7 +40,7 @@ describe('DirectExtraCoordinator', () => {
     it('updates a thread title with an unsigned request', async () => {
         const { api, calls } = makeApi()
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -52,7 +53,7 @@ describe('DirectExtraCoordinator', () => {
     it('creates a group thread and returns its id', async () => {
         const { api, calls } = makeApi({ status: 'ok', thread: { thread_id: 99 } })
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -65,7 +66,7 @@ describe('DirectExtraCoordinator', () => {
     it('validates share recipients', async () => {
         const { api } = makeApi()
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -80,7 +81,7 @@ describe('DirectExtraCoordinator', () => {
             items: [{ media: { pk: 5 } }]
         })
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -92,7 +93,7 @@ describe('DirectExtraCoordinator', () => {
     it('sends and removes message reactions', async () => {
         const { api, calls } = makeApi()
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -109,7 +110,7 @@ describe('DirectExtraCoordinator', () => {
     it('shares feed media to a thread', async () => {
         const { api, calls } = makeApi({ status: 'ok', payload: { item_id: 'm-1' } })
         const coordinator = new DirectExtraCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 

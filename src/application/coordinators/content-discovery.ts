@@ -1,8 +1,10 @@
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
-import type { PublicApi } from '@infra/http/public-api.js'
+import type { PublicApiPort } from '@application/ports/public-api.js'
+import { IGTrack } from '@domain/entities/track.js'
 import { asArray, asRecord, generateUuid } from '@shared/utils.js'
 import { compactJson } from '@utils/json.js'
+import { ExploreCoordinator } from './content-explore.js'
 import {
     boolFromStatus,
     get,
@@ -17,7 +19,7 @@ export interface DiscoveryCoordinatorDependencies extends ContentCoordinatorDepe
     readonly api: PrivateApiPort
     readonly session: SessionData
     /** Login-free web helper used by `webSearchUsers`. */
-    readonly publicApi?: PublicApi
+    readonly publicApi?: PublicApiPort
 }
 
 const WEB_SEARCH_USERS_DOC_ID = '27706427925724183'
@@ -143,7 +145,11 @@ const topSerpVariables = (
 }
 
 export class DiscoveryCoordinator {
-    public constructor(private readonly deps: DiscoveryCoordinatorDependencies) {}
+    private readonly exploreCoordinator: ExploreCoordinator
+
+    public constructor(private readonly deps: DiscoveryCoordinatorDependencies) {
+        this.exploreCoordinator = new ExploreCoordinator(deps)
+    }
 
     public hashtagInfo(name: string): Promise<JsonRecord> {
         return get(this.deps.api, `tags/${encodeURIComponent(name)}/info/`)
@@ -355,18 +361,18 @@ export class DiscoveryCoordinator {
         return this.locationMedias(pk, amount, 'recent')
     }
 
+    /**
+     * @deprecated Use {@link ExploreCoordinator.explore} instead.
+     */
     public async explore(): Promise<JsonRecord> {
-        return get(this.deps.api, 'discover/topical_explore/', {
-            is_prefetch: false,
-            omit_cover_media: false
-        })
+        return this.exploreCoordinator.explore()
     }
 
+    /**
+     * @deprecated Use {@link ExploreCoordinator.reportExploreMedia} instead.
+     */
     public reportExploreMedia(pk: string | number): Promise<JsonRecord> {
-        return postWithDefaults(this.deps, `discover/explore_report/`, {
-            m_pk: String(pk),
-            a_pk: String(this.deps.session.userId ?? '')
-        })
+        return this.exploreCoordinator.reportExploreMedia(pk)
     }
 
     public topSearch(query: string): Promise<JsonRecord> {
@@ -672,6 +678,11 @@ export class DiscoveryCoordinator {
 
     public trackInfo(canonicalId: string | number): Promise<JsonRecord> {
         return this.trackInfoByCanonicalId(canonicalId)
+    }
+
+    /** Same as {@link trackInfo} but parsed into a typed {@link IGTrack}. */
+    public async trackInfoTyped(canonicalId: string | number): Promise<IGTrack> {
+        return IGTrack.from(await this.trackInfo(canonicalId))
     }
 
     public trackInfoByCanonicalId(canonicalId: string | number): Promise<JsonRecord> {

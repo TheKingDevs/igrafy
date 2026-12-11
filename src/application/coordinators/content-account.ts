@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import type { SessionData } from '@domain/types/session.js'
+import type { HttpClientPort } from '@application/ports/http-client.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import {
+    AccountConversionService,
+    type ProfessionalConversionOptions
+} from './account-conversion-service.js'
 import {
     get,
     getSessionIds,
@@ -11,8 +16,14 @@ import {
     type JsonRecord
 } from './content-shared.js'
 
+export type {
+    ProfessionalAccountType,
+    ProfessionalConversionOptions,
+    ProfessionalTargetOptions
+} from './account-conversion-service.js'
+
 type AccountUploadApi = PrivateApiPort & {
-    readonly context: { readonly domain: string; readonly fetchImpl: typeof fetch }
+    readonly context: { readonly domain: string; readonly fetchImpl: HttpClientPort }
 }
 
 export interface AccountCoordinatorDependencies extends ContentCoordinatorDependencies {
@@ -20,19 +31,12 @@ export interface AccountCoordinatorDependencies extends ContentCoordinatorDepend
     readonly session: SessionData
 }
 
-export type ProfessionalAccountType = 2 | 3
-export interface ProfessionalConversionOptions {
-    readonly toAccountType?: ProfessionalAccountType
-    readonly categoryId?: string | number
-    readonly shouldShowCategory?: boolean
-    readonly shouldShowPublicContacts?: boolean
-    readonly entryPoint?: string
-    readonly creatorDestinationMigration?: boolean
-    readonly extraData?: Record<string, unknown>
-}
-
 export class AccountCoordinator {
-    public constructor(private readonly deps: AccountCoordinatorDependencies) {}
+    private readonly conversion: AccountConversionService
+
+    public constructor(private readonly deps: AccountCoordinatorDependencies) {
+        this.conversion = new AccountConversionService(deps)
+    }
 
     public info(): Promise<JsonRecord> {
         return get(this.deps.api, 'accounts/current_user/', { edit: 'true' })
@@ -251,61 +255,26 @@ export class AccountCoordinator {
         )
     }
 
-    public async accountSetAiInfo(enabled: boolean): Promise<JsonRecord> {
-        const AI_LABEL_DOC_ID = '85502578717429613610069073956'
-        await post(
-            this.deps.api,
-            'graphql/query',
-            {
-                method: 'post',
-                format: 'json',
-                server_timestamps: 'true',
-                locale: 'user',
-                fb_api_req_friendly_name: 'AIGMUpdateAccountLabelVisibilityMutation',
-                enable_canonical_naming: 'true',
-                enable_canonical_variable_overrides: 'true',
-                enable_canonical_naming_ambiguous_type_prefixing: 'true',
-                client_doc_id: AI_LABEL_DOC_ID,
-                variables: JSON.stringify({ is_enabled: enabled })
-            },
-            {
-                signed: false,
-                headers: { 'X-Client-Doc-Id': AI_LABEL_DOC_ID }
-            }
-        )
-        return this.accountInfo()
+    public accountSetAiInfo(enabled: boolean): Promise<JsonRecord> {
+        return this.conversion.setAiInfo(enabled)
     }
 
-    public async accountConvertToProfessional(
+    public accountConvertToProfessional(
         options: ProfessionalConversionOptions = {}
     ): Promise<JsonRecord> {
-        const toAccountType = options.toAccountType ?? 3
-        if (toAccountType !== 2 && toAccountType !== 3) {
-            throw new Error('toAccountType must be 2 (business) or 3 (creator)')
-        }
-        const data: Record<string, unknown> = {
-            entry_point: options.entryPoint ?? 'setting',
-            creator_destination_migration: options.creatorDestinationMigration ? 'true' : 'false',
-            to_account_type: String(toAccountType),
-            category_id: String(options.categoryId ?? '2347428775505624'),
-            should_show_category: options.shouldShowCategory === false ? '0' : '1',
-            should_show_public_contacts: options.shouldShowPublicContacts ? '1' : '0',
-            ...(options.extraData ?? {})
-        }
-        await postWithDefaults(this.deps, 'business/account/convert_account/', data)
-        return this.accountInfo()
+        return this.conversion.convertToProfessional(options)
     }
 
     public accountConvertToBusiness(
         options: Omit<ProfessionalConversionOptions, 'toAccountType'> = {}
     ): Promise<JsonRecord> {
-        return this.accountConvertToProfessional({ ...options, toAccountType: 2 })
+        return this.conversion.convertToBusiness(options)
     }
 
     public accountConvertToCreator(
         options: Omit<ProfessionalConversionOptions, 'toAccountType'> = {}
     ): Promise<JsonRecord> {
-        return this.accountConvertToProfessional({ ...options, toAccountType: 3 })
+        return this.conversion.convertToCreator(options)
     }
 
     public accountSetPrivate(): Promise<boolean> {

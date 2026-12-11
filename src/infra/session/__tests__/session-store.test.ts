@@ -10,7 +10,7 @@ import {
     SqliteSessionStore
 } from '@infra/session/index.js'
 
-const TEMP_ROOT = '/tmp/opencode'
+const TEMP_ROOT = '/tmp/igrafy-session-test'
 
 const session: SessionData = {
     version: 1,

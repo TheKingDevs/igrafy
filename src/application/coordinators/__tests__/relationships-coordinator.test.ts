@@ -56,7 +56,7 @@ describe('RelationshipsCoordinator', () => {
         const payload = { status: 'ok', following: true }
         const { api, calls } = makeApi([payload])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -71,7 +71,7 @@ describe('RelationshipsCoordinator', () => {
             { friendship_statuses: { '1': { following: true }, '2': { following: false } } }
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -90,7 +90,7 @@ describe('RelationshipsCoordinator', () => {
     it('searches followers and following with the follow-list parameters', async () => {
         const { api, calls } = makeApi([{ users: [{ pk: 1 }, { pk: 2 }] }, { users: [{ pk: 3 }] }])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -116,7 +116,7 @@ describe('RelationshipsCoordinator', () => {
         })
         const { api, calls } = makeApi([page([1, 2], 'cursor-2'), page([3], null)])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -151,7 +151,7 @@ describe('RelationshipsCoordinator', () => {
             }
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -168,7 +168,7 @@ describe('RelationshipsCoordinator', () => {
             { items: [{ pk: 10 }, { pk: 11 }] }
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -186,7 +186,7 @@ describe('RelationshipsCoordinator', () => {
     it('calls the private GraphQL clips and inbox queries', async () => {
         const { api, calls } = makeApi([{ data: {} }, { data: {} }])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -212,7 +212,7 @@ describe('RelationshipsCoordinator', () => {
             { response: { context: 'ctx-3', follow_up_actions: true } }
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -240,7 +240,7 @@ describe('RelationshipsCoordinator', () => {
         ]
         const { api, calls } = makeApi([{ status: 'ok' }, { status: 'ok' }])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -262,7 +262,7 @@ describe('RelationshipsCoordinator', () => {
             { items: [{ pk: 21 }] }
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -283,7 +283,7 @@ describe('RelationshipsCoordinator', () => {
     it('reads featured accounts and the account family', async () => {
         const { api, calls } = makeApi([{ accounts: [] }, { family: [] }])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
@@ -298,13 +298,13 @@ describe('RelationshipsCoordinator', () => {
     it('validates secondary account creation inputs', async () => {
         const { api } = makeApi()
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 
         await assert.rejects(() => coordinator.createSecondaryAccount('bad name!'))
         const anonymous = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession({ authorization: undefined })
         })
         await assert.rejects(() => anonymous.createSecondaryAccount('new.user'))
@@ -349,7 +349,7 @@ describe('RelationshipsCoordinator', () => {
             registration
         ])
         const coordinator = new RelationshipsCoordinator({
-            api: api as never,
+            api,
             session: makeSession()
         })
 

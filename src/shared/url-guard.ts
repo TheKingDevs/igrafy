@@ -60,12 +60,17 @@ const parseMappedIpv4 = (value: string): readonly number[] | undefined => {
     if (dotted) return dotted
     const hexParts = tail.split(':')
     if (hexParts.length === 2 && hexParts.every((part) => /^[0-9a-f]{1,4}$/i.test(part))) {
-        const high = Number.parseInt(hexParts[0]!, 16)
-        const low = Number.parseInt(hexParts[1]!, 16)
+        const highPart = hexParts[0]
+        const lowPart = hexParts[1]
+        if (highPart === undefined || lowPart === undefined) return undefined
+        const high = Number.parseInt(highPart, 16)
+        const low = Number.parseInt(lowPart, 16)
         return [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff]
     }
-    if (hexParts.length === 1 && /^[0-9a-f]{1,8}$/i.test(hexParts[0]!)) {
-        const bits = Number.parseInt(hexParts[0]!, 16)
+    if (hexParts.length === 1) {
+        const singlePart = hexParts[0]
+        if (singlePart === undefined || !/^[0-9a-f]{1,8}$/i.test(singlePart)) return undefined
+        const bits = Number.parseInt(singlePart, 16)
         return [(bits >> 24) & 0xff, (bits >> 16) & 0xff, (bits >> 8) & 0xff, bits & 0xff]
     }
     return undefined

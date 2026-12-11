@@ -92,7 +92,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
             return responses?.[endpoint] ?? { status: 'ok' }
         }
     }
-    const coordinator = new SignupFlowCoordinator({ api: api as never, context, session })
+    const coordinator = new SignupFlowCoordinator({ api, context, session })
     return { coordinator, calls, context, session, homeFetches: () => homeFetches }
 }
 

@@ -1,22 +1,23 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { SessionData } from '@domain/types/session.js'
 import { instagramRuploadUrl } from '@shared/instagram-links.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import {
-    mimeTypeFor,
     parseMp4Metadata,
     resolveMedia,
     safeFilename,
-    sniffMimeType
+    sniffMimeType,
+    type ResolvedMedia
 } from '@infra/media/media.js'
+import { MediaResolver } from '@infra/media/media-resolver.js'
 import { asRecord } from '@utils/json.js'
+import type { JsonRecord } from '@utils/record.js'
 import { generateUuid } from '@utils/random.js'
 import { withDefaultData, type PrivateApiPort } from '@application/ports/private-api.js'
 import { safeMerge } from '@shared/url-guard.js'
 
-/** Raw JSON returned by the private API and upload endpoints. */
-export type JsonRecord = Record<string, unknown>
+export type { JsonRecord } from '@utils/record.js'
 
 /** A local path, an http(s) URL, or in-memory media bytes. */
 export type MediaUploadSource = string | Uint8Array | ArrayBuffer
@@ -44,6 +45,14 @@ export interface MediaUploadOptions {
     readonly mediaType?: 'photo' | 'video'
     readonly toAlbum?: boolean
     readonly toStory?: boolean
+    /**
+     * Publish a Reel as a trial Reel (shown to non-followers first).
+     * `true` and `'manual'` graduate manually from the app; `'auto'`
+     * graduates automatically when the Reel performs well. Check
+     * eligibility first with `clipTrialEligible()`; omitted means a
+     * regular Reel. Only applies to `clipUpload` / `clipConfigure`.
+     */
+    readonly trial?: boolean | 'manual' | 'auto'
     readonly signal?: AbortSignal
 }
 
@@ -51,12 +60,6 @@ export interface MediaUploadDependencies {
     readonly api: PrivateApiPort
     readonly context: RequestContext
     readonly session: SessionData
-}
-
-interface ResolvedSource {
-    readonly data: Uint8Array
-    readonly mimeType: string
-    readonly filename: string
 }
 
 interface UploadedMedia {
@@ -70,6 +73,40 @@ interface UploadedMedia {
 
 const RETRY_CONTEXT = '{"num_step_auto_retry":0,"num_reupload":0,"num_step_manual_retry":0}'
 const DEFAULT_SIDE = 1080
+
+/** Single-source upload pipelines: kind + rupload purpose + configure step. */
+type MediaUploadPipelineId = 'photo' | 'video' | 'clip' | 'igtv' | 'story-photo' | 'story-video'
+
+interface MediaUploadPipeline {
+    /** Media kind: selects the rupload primitive and the configure merge. */
+    readonly kind: 'photo' | 'video'
+    /** Rupload purpose: selects the rupload params (album sidecar, IGTV flag, story flags). */
+    readonly purpose: 'feed' | 'story' | 'album' | 'igtv' | 'clip'
+    /** Configure step applied to the uploaded media. */
+    readonly configure:
+        'photoConfigure' | 'videoConfigure' | 'clipConfigure' | 'igtvConfigure' | 'storyConfigure'
+    /** Forced `mediaType` for the story configure step. */
+    readonly storyMediaType?: 'photo' | 'video'
+}
+
+const MEDIA_UPLOAD_PIPELINES: Record<MediaUploadPipelineId, MediaUploadPipeline> = {
+    photo: { kind: 'photo', purpose: 'feed', configure: 'photoConfigure' },
+    video: { kind: 'video', purpose: 'feed', configure: 'videoConfigure' },
+    clip: { kind: 'video', purpose: 'clip', configure: 'clipConfigure' },
+    igtv: { kind: 'video', purpose: 'igtv', configure: 'igtvConfigure' },
+    'story-photo': {
+        kind: 'photo',
+        purpose: 'story',
+        configure: 'storyConfigure',
+        storyMediaType: 'photo'
+    },
+    'story-video': {
+        kind: 'video',
+        purpose: 'story',
+        configure: 'storyConfigure',
+        storyMediaType: 'video'
+    }
+}
 
 const readJson = async (response: Response): Promise<JsonRecord> => {
     try {
@@ -96,55 +133,32 @@ const serializeUsertags = (tags: ReadonlyArray<MediaUsertag> | undefined): strin
 export class MediaUploadCoordinator {
     public constructor(private readonly deps: MediaUploadDependencies) {}
 
-    public async photoUpload(
+    public photoUpload(
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        const uploaded = await this.photoRupload(source, options, 'feed')
-        return this.photoConfigure(uploaded.uploadId, {
-            ...options,
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height
-        })
+        return this.runUploadPipeline('photo', source, options)
     }
 
-    public async videoUpload(
+    public videoUpload(
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        const uploaded = await this.videoRupload(source, options, 'feed')
-        return this.videoConfigure(uploaded.uploadId, {
-            ...options,
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height,
-            duration: options.duration ?? uploaded.duration
-        })
+        return this.runUploadPipeline('video', source, options)
     }
 
-    public async clipUpload(
+    public clipUpload(
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        const uploaded = await this.videoRupload(source, options, 'clip')
-        return this.clipConfigure(uploaded.uploadId, {
-            ...options,
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height,
-            duration: options.duration ?? uploaded.duration
-        })
+        return this.runUploadPipeline('clip', source, options)
     }
 
-    public async igtvUpload(
+    public igtvUpload(
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        const uploaded = await this.videoRupload(source, options, 'igtv')
-        return this.igtvConfigure(uploaded.uploadId, {
-            ...options,
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height,
-            duration: options.duration ?? uploaded.duration
-        })
+        return this.runUploadPipeline('igtv', source, options)
     }
 
     public async albumUpload(
@@ -154,9 +168,12 @@ export class MediaUploadCoordinator {
         if (sources.length === 0) throw new Error('Album upload requires at least one source')
         const uploadIds: string[] = []
         for (const source of sources) {
-            const uploaded = this.isVideoSource(source, options)
-                ? await this.videoRupload(source, options, 'album')
-                : await this.photoRupload(source, options, 'album')
+            const uploaded = await this.rupload(
+                this.isVideoSource(source, options) ? 'video' : 'photo',
+                source,
+                options,
+                'album'
+            )
             uploadIds.push(uploaded.uploadId)
         }
         return this.albumConfigure(uploadIds, options)
@@ -300,6 +317,17 @@ export class MediaUploadCoordinator {
             poster_frame_index: 70,
             clips_share_preview_to_feed: hidden ? '0' : '1',
             hide_from_profile_grid: hidden ? 'true' : 'false',
+            // Trial Reels carry `trial_params` with a graduation strategy:
+            // manual graduation (`true`/`'manual'`) or automatic graduation
+            // on performance (`'auto'`). Absent for regular Reels.
+            ...(options.trial === undefined || options.trial === false
+                ? {}
+                : {
+                      trial_params: JSON.stringify({
+                          graduation_strategy:
+                              options.trial === 'auto' ? 'ss_performance' : 'manual'
+                      })
+                  }),
             clips_segments_metadata: {
                 num_segments: 1,
                 clips_segments: [
@@ -339,14 +367,14 @@ export class MediaUploadCoordinator {
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        return this.uploadPhotoToStory(source, options)
+        return this.runUploadPipeline('story-photo', source, options)
     }
 
     public videoUploadToStory(
         source: MediaUploadSource,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        return this.uploadVideoToStory(source, options)
+        return this.runUploadPipeline('story-video', source, options)
     }
 
     public photoConfigureToStory(
@@ -375,37 +403,47 @@ export class MediaUploadCoordinator {
         return destination
     }
 
-    private async uploadPhotoToStory(
+    /**
+     * Run a single-source pipeline from `MEDIA_UPLOAD_PIPELINES`: rupload the
+     * source, then configure it, merging the probed dimensions (and duration
+     * for video) into the caller options. Behaviour matches the previous
+     * per-purpose methods exactly.
+     */
+    private async runUploadPipeline(
+        pipelineId: MediaUploadPipelineId,
         source: MediaUploadSource,
         options: MediaUploadOptions
     ): Promise<JsonRecord> {
-        const uploaded = await this.photoRupload(source, { ...options, toStory: true }, 'story')
-        return this.storyConfigure(uploaded.uploadId, {
+        const pipeline = MEDIA_UPLOAD_PIPELINES[pipelineId]
+        const uploaded = await this.rupload(pipeline.kind, source, options, pipeline.purpose)
+        const merged: MediaUploadOptions = {
             ...options,
-            mediaType: 'photo',
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height
-        })
-    }
-
-    private async uploadVideoToStory(
-        source: MediaUploadSource,
-        options: MediaUploadOptions
-    ): Promise<JsonRecord> {
-        const uploaded = await this.videoRupload(source, { ...options, toStory: true }, 'story')
-        return this.storyConfigure(uploaded.uploadId, {
-            ...options,
-            mediaType: 'video',
             width: options.width ?? uploaded.width,
             height: options.height ?? uploaded.height,
-            duration: options.duration ?? uploaded.duration
-        })
+            ...(pipeline.kind === 'video'
+                ? { duration: options.duration ?? uploaded.duration }
+                : {}),
+            ...(pipeline.storyMediaType ? { mediaType: pipeline.storyMediaType } : {})
+        }
+        return this[pipeline.configure](uploaded.uploadId, merged)
+    }
+
+    /** Dispatch to the photo/video rupload primitive for a pipeline purpose. */
+    private rupload(
+        kind: 'photo' | 'video',
+        source: MediaUploadSource,
+        options: MediaUploadOptions,
+        purpose: 'feed' | 'story' | 'album' | 'igtv' | 'clip'
+    ): Promise<UploadedMedia> {
+        return kind === 'photo'
+            ? this.photoRupload(source, options, purpose)
+            : this.videoRupload(source, options, purpose)
     }
 
     private async photoRupload(
         source: MediaUploadSource,
         options: MediaUploadOptions,
-        purpose: 'feed' | 'story' | 'album'
+        purpose: 'feed' | 'story' | 'album' | 'igtv' | 'clip'
     ): Promise<UploadedMedia> {
         const resolved = await this.resolveSource(source, options)
         const uploadId = options.uploadId ?? this.newUploadId()
@@ -514,44 +552,20 @@ export class MediaUploadCoordinator {
         }
     }
 
-    private async resolveSource(
+    /**
+     * Resolve an upload source through the shared {@link MediaResolver}.
+     * URL sources are downloaded with redirect handling, a size cap and the
+     * private-host guard; local paths keep the historical `image/jpeg`
+     * fallback for unidentified files.
+     */
+    private resolveSource(
         source: MediaUploadSource,
         options: MediaUploadOptions
-    ): Promise<ResolvedSource> {
-        if (typeof source === 'string' && /^https?:\/\//i.test(source)) {
-            const response = await this.deps.context.fetchImpl(source)
-            if (!response.ok)
-                throw new Error(`Failed to download media: ${response.status} ${source}`)
-            const data = Buffer.from(await response.arrayBuffer())
-            const mimeType =
-                options.mimeType ??
-                response.headers.get('content-type')?.split(';')[0] ??
-                mimeTypeFor(source) ??
-                sniffMimeType(data) ??
-                'application/octet-stream'
-            return {
-                data,
-                mimeType,
-                filename: safeFilename(
-                    options.filename ?? (basename(new URL(source).pathname) || 'media.bin')
-                )
-            }
-        }
-        if (typeof source === 'string') {
-            const data = await readFile(source)
-            return {
-                data,
-                mimeType:
-                    options.mimeType ?? mimeTypeFor(source) ?? sniffMimeType(data) ?? 'image/jpeg',
-                filename: safeFilename(options.filename ?? basename(source))
-            }
-        }
-        const data = source instanceof Uint8Array ? source : new Uint8Array(source)
-        return {
-            data,
-            mimeType: options.mimeType ?? sniffMimeType(data) ?? 'application/octet-stream',
-            filename: options.filename ?? 'media.bin'
-        }
+    ): Promise<ResolvedMedia> {
+        return new MediaResolver(this.deps.context.fetchImpl).resolve(source, {
+            mimeType: options.mimeType,
+            filename: options.filename
+        })
     }
 
     private isVideoSource(source: MediaUploadSource, options: MediaUploadOptions): boolean {
@@ -562,7 +576,7 @@ export class MediaUploadCoordinator {
     }
 
     private metadata(
-        resolved: ResolvedSource,
+        resolved: ResolvedMedia,
         options: MediaUploadOptions
     ): { width: number; height: number; duration: number } {
         const size = this.size(options)

@@ -1,3 +1,4 @@
+import type { JsonRecord } from '@utils/record.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
 import { withDefaultData } from '@application/ports/private-api.js'
@@ -8,7 +9,7 @@ export interface ContentCoordinatorDependencies {
     readonly session: SessionData
 }
 
-export type JsonRecord = Record<string, unknown>
+export type { JsonRecord } from '@utils/record.js'
 
 export const ok = (value: unknown): boolean => asRecord(value).status === 'ok'
 
@@ -85,15 +86,28 @@ export const extractNextMaxId = (value: unknown): string | undefined => {
     return typeof next === 'string' && next.length > 0 ? next : undefined
 }
 
-export const paginate = async (
+/** One page of a cursor-paginated feed. */
+export interface Page<T> {
+    readonly items: T[]
+    /** Cursor for the next page, when the server returned one. */
+    readonly nextMaxId?: string
+}
+
+/**
+ * Lazily fetch a cursor-paginated feed, yielding one {@link Page} per
+ * request. Stops at `amount` items, on a repeated/empty cursor, after 200
+ * pages, or when a page comes back empty — the same stopping rules as
+ * {@link paginate}.
+ */
+export async function* paginateAsync(
     fetchPage: (maxId?: string) => Promise<JsonRecord>,
     amount: number | undefined,
     keys: readonly string[] = ['items'],
     nextKeyCandidates: readonly string[] = ['next_max_id', 'nextMaxId']
-): Promise<JsonRecord[]> => {
+): AsyncGenerator<Page<JsonRecord>, void, undefined> {
     const limit = amount === undefined ? undefined : Math.max(0, amount)
-    if (limit === 0) return []
-    const results: JsonRecord[] = []
+    if (limit === 0) return
+    let remaining = limit
     let maxId: string | undefined
     const seenCursors = new Set<string>()
     let pages = 0
@@ -111,10 +125,8 @@ export const paginate = async (
                 }
             }
         }
-        for (const item of items) {
-            results.push(item)
-            if (limit !== undefined && results.length >= limit) return results
-        }
+        if (items.length === 0) return
+        if (remaining !== undefined) items = items.slice(0, remaining)
 
         let next: string | undefined
         for (const key of nextKeyCandidates) {
@@ -124,9 +136,26 @@ export const paginate = async (
                 break
             }
         }
-        if (!next || seenCursors.has(next) || items.length === 0) return results
+        yield { items, nextMaxId: next }
+        if (remaining !== undefined) {
+            remaining -= items.length
+            if (remaining <= 0) return
+        }
+        if (!next || seenCursors.has(next)) return
         seenCursors.add(next)
         maxId = next
+    }
+}
+
+export const paginate = async (
+    fetchPage: (maxId?: string) => Promise<JsonRecord>,
+    amount: number | undefined,
+    keys: readonly string[] = ['items'],
+    nextKeyCandidates: readonly string[] = ['next_max_id', 'nextMaxId']
+): Promise<JsonRecord[]> => {
+    const results: JsonRecord[] = []
+    for await (const page of paginateAsync(fetchPage, amount, keys, nextKeyCandidates)) {
+        results.push(...page.items)
     }
     return results
 }

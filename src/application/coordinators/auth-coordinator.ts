@@ -1,26 +1,34 @@
 import type { Logger } from '@application/ports/logger.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import type { RequestContext } from '@infra/http/private-api.js'
-import type { PrivateApi } from '@infra/http/private-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type {
     IGAuthResult,
+    IGCaptchaChallenge,
+    IGChallengeRequest,
     IGLoginLink,
     IGLoginLinkCompletion,
     IGLoginLinkCreateOptions,
     IGLoginLinkSessionInput,
-    IGLoginLinkStatus,
     IGPasswordLoginOptions
 } from '@domain/types/auth.js'
-import { ChallengeRequired, InstagramError, TwoFactorRequired } from '@domain/errors.js'
-import { buildAuthorizationHeader, generateJazoest, generateUuid } from '@shared/utils.js'
-import { encryptPassword } from '@infra/auth/password.js'
 import {
-    INSTAGRAM_LOGIN_URL,
-    INSTAGRAM_WWW_ORIGIN,
-    INSTAGRAM_WWW_URL
-} from '@shared/instagram-links.js'
+    BadPassword,
+    CaptchaChallengeRequired,
+    ChallengeRequired,
+    ChallengeSelfieCaptcha,
+    ClientNeedsUpgradeError,
+    InstagramError,
+    RecaptchaChallengeForm,
+    TwoFactorRequired
+} from '@domain/errors.js'
+import { buildAuthorizationHeader, generateJazoest, generateUuid } from '@shared/utils.js'
+import { isRecord } from '@utils/record.js'
+import { encryptPassword, type PasswordApi } from '@infra/auth/password.js'
+import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 import type { CaaTwoFactorApprovalOptions, CaaTwoFactorSelection } from './auth-flow-coordinator.js'
+import { LoginLinkService } from './login-link-service.js'
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
     Origin: INSTAGRAM_WWW_ORIGIN,
@@ -31,31 +39,43 @@ const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
 })
 
 export interface AuthCoordinatorDependencies {
-    readonly api: PrivateApi
+    readonly api: PrivateApiPort
     readonly context: RequestContext
     readonly session: SessionData
     readonly logger: Logger
     persist(): Promise<void>
     clearPersistence(): Promise<void>
     importSettings(settings: string | Record<string, unknown>): Promise<void>
-}
-
-interface LoginLinkRecord {
-    readonly id: string
-    readonly loginUrl: string
-    readonly createdAt: string
-    readonly expiresAtMs: number
-    readonly callbackUrl?: string
-    readonly metadata?: Readonly<Record<string, unknown>>
-    status: IGLoginLinkStatus | 'completing'
+    /**
+     * Optional challenge resolver, wired by `IGClient` to the signup
+     * coordinator. Without it a challenge code has nowhere to be submitted
+     * and `ChallengeRequired` propagates untouched.
+     */
+    resolveChallenge?(
+        challengeUrl: string,
+        fields: Record<string, unknown>
+    ): Promise<Record<string, unknown>>
 }
 
 /** Application service for Instagram authentication and session lifecycle. */
 export class AuthCoordinator {
-    private readonly loginLinks = new Map<string, LoginLinkRecord>()
+    private readonly loginLinkService: LoginLinkService
     private flow?: AuthFlowCoordinator
 
-    public constructor(private readonly deps: AuthCoordinatorDependencies) {}
+    public constructor(private readonly deps: AuthCoordinatorDependencies) {
+        this.loginLinkService = new LoginLinkService({
+            logger: deps.logger,
+            applyInput: (input) => this.applyLoginLinkInput(input)
+        })
+    }
+
+    /**
+     * Legacy test hook: the login-link store owned by `LoginLinkService`.
+     * Tests expire a link by mutating its record in place.
+     */
+    private get loginLinks(): LoginLinkService['records'] {
+        return this.loginLinkService.records
+    }
 
     /** Shared CAA flow, kept alive so a pending second factor can be resumed. */
     private get authFlow(): AuthFlowCoordinator {
@@ -80,73 +100,262 @@ export class AuthCoordinator {
         return this.authFlow.caaWaitForTwoFactorApproval(options)
     }
 
+    /**
+     * Sign in with a password through the CAA flow first.
+     *
+     * The CAA attempt runs once; the legacy `accounts/login/` endpoint is
+     * only used when CAA explicitly redirects to it. Login requests are
+     * never retried automatically on HTTP 429 — a throttle surfaces as
+     * `ClientThrottledError` unless the caller opted into
+     * `loginThrottleRetry`.
+     *
+     * @param username - Account username or contact point.
+     * @param password - Account password.
+     * @param verificationCode - Second-factor or backup code, when known.
+     * @param options - Second-factor channel and optional challenge/captcha handlers.
+     * @returns The authenticated session.
+     */
     public async login(
         username: string,
         password: string,
         verificationCode = '',
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
-        const { context, session } = this.deps
+        const { session } = this.deps
         if (session.userId && session.cookies.sessionid) {
             const existing = await this.validateStoredSession()
             if (existing) return existing
         }
         if (!username || !password) throw new InstagramError('Username and password are required')
 
-        const flow = this.authFlow
-        let caaResult: Record<string, unknown> | undefined
-        let fallbackRequested = false
         const clientData: Record<string, unknown> = {}
         if (verificationCode) clientData.verification_code = verificationCode
         if (options.twoFactorMethod) clientData.two_factor_method = options.twoFactorMethod
+
+        // A captcha challenge interrupts either leg of the flow; with a
+        // handler configured, retry the CAA attempt once with the token.
+        let captchaRetried = false
+        for (;;) {
+            try {
+                return await this.attemptPasswordLogin(
+                    username,
+                    password,
+                    verificationCode,
+                    options,
+                    clientData
+                )
+            } catch (error) {
+                if (
+                    !captchaRetried &&
+                    isCaptchaError(error) &&
+                    options.captchaHandler !== undefined
+                ) {
+                    const token = await options.captchaHandler(captchaChallengeFrom(error))
+                    if (token) {
+                        captchaRetried = true
+                        clientData.captcha_token = token
+                        continue
+                    }
+                }
+                throw error
+            }
+        }
+    }
+
+    /**
+     * Sign in through the legacy `accounts/login/` endpoint directly,
+     * without the CAA flow. `login()` stays the CAA-first entry point; use
+     * this only when the CAA flow is unavailable for the account. A
+     * challenge raised by the endpoint is still offered to
+     * `options.challengeCodeHandler` when one is configured.
+     *
+     * @param username - Account username or contact point.
+     * @param password - Account password.
+     * @param verificationCode - Second-factor code, when known.
+     * @param options - Optional challenge/captcha handlers.
+     * @returns The authenticated session.
+     */
+    public async loginLegacy(
+        username: string,
+        password: string,
+        verificationCode = '',
+        options: IGPasswordLoginOptions = {}
+    ): Promise<IGAuthResult> {
+        if (!username || !password) throw new InstagramError('Username and password are required')
+        return this.legacyLoginWithChallenge(username, password, verificationCode, options)
+    }
+
+    /** One CAA-first password attempt; the captcha retry loop lives in `login()`. */
+    private async attemptPasswordLogin(
+        username: string,
+        password: string,
+        verificationCode: string,
+        options: IGPasswordLoginOptions,
+        clientData: Record<string, unknown>
+    ): Promise<IGAuthResult> {
+        const flow = this.authFlow
+        let caaResult: Record<string, unknown> | undefined
+        let caaOutcome: Record<string, unknown> | undefined
+        let fallbackRequested = false
         try {
             caaResult = await flow.caaLogin(username, password, clientData)
+            caaOutcome = caaOutcomeSummary(caaResult)
         } catch (error) {
+            caaOutcome = caaOutcomeSummary(error)
             const data = (error as { data?: unknown }).data
             if (!this.hasCaaFallback(data)) throw error
             fallbackRequested = true
         }
 
-        if (caaResult?.logged_in === true) {
-            session.token = session.cookies.csrftoken ?? context.token
-            context.token = session.token
-            if (!session.username) session.username = username
-            if (session.userId && session.cookies.sessionid) {
-                this.deps.logger.info('login successful', { userId: session.userId, flow: 'caa' })
-                await this.deps.persist()
-                return this.credentials()
-            }
-        }
+        const success = caaResult ? await this.finishCaaLogin(username, caaResult) : null
+        if (success) return success
 
         if (caaResult && !verificationCode) {
-            const twoStepContext = caaResult.two_step_verification_context
-            const twoStep = isRecord(caaResult.two_step) ? caaResult.two_step : {}
-            const methods = Array.isArray(twoStep.methods) ? twoStep.methods : []
-            if ((typeof twoStepContext === 'string' && twoStepContext) || methods.length > 0) {
-                throw new TwoFactorRequired('Two-factor authentication code required', {
-                    message: 'two_factor_required',
-                    two_step_verification_context:
-                        typeof twoStepContext === 'string' ? twoStepContext : '',
-                    reason: caaResult.reason ?? '',
-                    two_step: twoStep,
-                    screen: twoStep.screen ?? '',
-                    methods,
-                    number_match: twoStep.number_match ?? ''
-                })
-            }
+            this.throwIfTwoFactorRequired(caaResult)
         }
 
         if (fallbackRequested || (caaResult && this.hasCaaFallback(caaResult))) {
-            return this.legacyLogin(username, password, verificationCode)
+            return this.legacyLoginWithFallback(
+                username,
+                password,
+                verificationCode,
+                options,
+                clientData,
+                caaOutcome
+            )
         }
         if (caaResult) {
             const reason = String(caaResult.reason ?? 'CAA login did not return a session')
-            throw new InstagramError(reason, {
-                message: reason,
-                caa_actions: this.caaActions(caaResult)
+            throw new InstagramError(
+                reason,
+                { message: reason, caa_actions: this.caaActions(caaResult) },
+                undefined,
+                undefined,
+                { caaInitialOutcome: caaOutcome }
+            )
+        }
+        return this.legacyLoginWithFallback(
+            username,
+            password,
+            verificationCode,
+            options,
+            clientData,
+            caaOutcome
+        )
+    }
+
+    /**
+     * Legacy login with challenge handling and, on `BadPassword` /
+     * `needs_upgrade`, one CAA retry with the verification code forwarded.
+     * The initial CAA outcome is retained on any error the fallback raises.
+     */
+    private async legacyLoginWithFallback(
+        username: string,
+        password: string,
+        verificationCode: string,
+        options: IGPasswordLoginOptions,
+        clientData: Record<string, unknown>,
+        caaOutcome: Record<string, unknown> | undefined
+    ): Promise<IGAuthResult> {
+        try {
+            return await this.legacyLoginWithChallenge(
+                username,
+                password,
+                verificationCode,
+                options
+            )
+        } catch (error) {
+            attachCaaOutcome(error, caaOutcome)
+            if (error instanceof BadPassword || error instanceof ClientNeedsUpgradeError) {
+                // The legacy endpoint rejected the credentials, but the CAA
+                // flow uses a different password envelope: retry it once
+                // with the verification code forwarded before giving up.
+                let retry: Record<string, unknown> | undefined
+                try {
+                    retry = await this.authFlow.caaLogin(username, password, clientData)
+                } catch {
+                    throw error
+                }
+                const success = retry ? await this.finishCaaLogin(username, retry) : null
+                if (success) return success
+                if (retry) this.throwIfTwoFactorRequired(retry)
+                throw error
+            }
+            throw error
+        }
+    }
+
+    /** Legacy login, offering a raised challenge to the configured handler. */
+    private async legacyLoginWithChallenge(
+        username: string,
+        password: string,
+        verificationCode: string,
+        options: IGPasswordLoginOptions
+    ): Promise<IGAuthResult> {
+        try {
+            return await this.legacyLogin(username, password, verificationCode)
+        } catch (error) {
+            if (
+                error instanceof ChallengeRequired &&
+                options.challengeCodeHandler !== undefined &&
+                this.deps.resolveChallenge !== undefined
+            ) {
+                const challengeUrl = challengeUrlFrom(error)
+                if (challengeUrl) {
+                    const code = await options.challengeCodeHandler(
+                        challengeRequestFrom(error, username)
+                    )
+                    if (code) {
+                        const response = await this.deps.resolveChallenge(challengeUrl, {
+                            security_code: code
+                        })
+                        if (isRecord(response.logged_in_user)) {
+                            this.applyLoginResponse(response, username)
+                            await this.deps.persist()
+                            return this.credentials()
+                        }
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    /** Persist a successful CAA login, or `null` when no session was issued. */
+    private async finishCaaLogin(
+        username: string,
+        caaResult: Record<string, unknown>
+    ): Promise<IGAuthResult | null> {
+        const { context, session } = this.deps
+        if (caaResult.logged_in !== true) return null
+        session.token = session.cookies.csrftoken ?? context.token
+        context.token = session.token
+        if (!session.username) session.username = username
+        if (session.userId && session.cookies.sessionid) {
+            this.deps.logger.info('login successful', { userId: session.userId, flow: 'caa' })
+            await this.deps.persist()
+            return this.credentials()
+        }
+        return null
+    }
+
+    /** Raise `TwoFactorRequired` when the CAA result carries a second factor. */
+    private throwIfTwoFactorRequired(caaResult: Record<string, unknown>): void {
+        const twoStepContext = caaResult.two_step_verification_context
+        const twoStep = isRecord(caaResult.two_step) ? caaResult.two_step : {}
+        const methods = Array.isArray(twoStep.methods) ? twoStep.methods : []
+        if ((typeof twoStepContext === 'string' && twoStepContext) || methods.length > 0) {
+            throw new TwoFactorRequired('Two-factor authentication code required', {
+                message: 'two_factor_required',
+                two_step_verification_context:
+                    typeof twoStepContext === 'string' ? twoStepContext : '',
+                reason: caaResult.reason ?? '',
+                two_step: twoStep,
+                screen: twoStep.screen ?? '',
+                methods,
+                number_match: twoStep.number_match ?? ''
             })
         }
-        return this.legacyLogin(username, password, verificationCode)
     }
 
     /** Sign in through the legacy accounts endpoint when CAA explicitly redirects. */
@@ -156,7 +365,14 @@ export class AuthCoordinator {
         verificationCode: string
     ): Promise<IGAuthResult> {
         const { api, context, session } = this.deps
-        const encPassword = await encryptPassword(api, password)
+        // `encryptPassword` needs the request context (uuids/authorization) that
+        // the port deliberately does not expose, so adapt the port to the
+        // minimal `PasswordApi` surface instead of depending on `PrivateApi`.
+        const passwordApi: PasswordApi = {
+            context,
+            request: (endpoint, options) => api.request(endpoint, options)
+        }
+        const encPassword = await encryptPassword(passwordApi, password)
         const payload: Record<string, unknown> = {
             jazoest: generateJazoest(session.uuids.phoneId),
             country_codes: JSON.stringify([
@@ -303,16 +519,38 @@ export class AuthCoordinator {
         session.cookies = {}
         session.userId = undefined
         session.username = undefined
-        session.token = ''
-        session.authorization = undefined
-        session.authorizationData = undefined
         session.fbnsAuth = undefined
+        // Device identity and second-factor state must not survive logout.
+        session.usdidPrivateKey = undefined
+        session.usdid = undefined
+        session.caaAac = undefined
+        session.twoStepVerificationContext = undefined
+        this.clearAuthorization()
         context.cookies = session.cookies
         context.userId = undefined
-        context.token = ''
+        await this.deps.clearPersistence()
+    }
+
+    /**
+     * Drop authorization material (header, token, mid, region hint and
+     * www-claim) from the session and the request context. Stale headers
+     * from a previous identity must never be sent after the authorization
+     * is reset — on logout or when a stored session fails validation.
+     */
+    private clearAuthorization(): void {
+        const { context, session } = this.deps
+        session.authorization = undefined
+        session.authorizationData = undefined
+        session.token = ''
+        session.mid = undefined
+        session.igURur = undefined
+        session.igWwwClaim = undefined
         context.authorization = undefined
         context.authorizationData = undefined
-        await this.deps.clearPersistence()
+        context.token = ''
+        context.mid = undefined
+        context.igURur = undefined
+        context.igWwwClaim = undefined
     }
 
     /**
@@ -326,24 +564,7 @@ export class AuthCoordinator {
      * @returns The created login link.
      */
     public createLoginLink(options: IGLoginLinkCreateOptions = {}): IGLoginLink {
-        this.cleanupExpiredLoginLinks()
-        const id = generateUuid()
-        const expiresInMs = Math.max(30_000, Math.trunc(options.expiresInMs ?? 10 * 60_000))
-        const createdAt = new Date()
-        const expiresAtMs = createdAt.getTime() + expiresInMs
-        const loginUrl = this.normalizeLoginUrl(options.loginUrl)
-        const callbackUrl = this.normalizeCallbackUrl(options.callbackUrl)
-        const record: LoginLinkRecord = {
-            id,
-            loginUrl,
-            createdAt: createdAt.toISOString(),
-            expiresAtMs,
-            callbackUrl,
-            metadata: options.metadata,
-            status: 'pending'
-        }
-        this.loginLinks.set(id, record)
-        return this.toLoginLink(record)
+        return this.loginLinkService.create(options)
     }
 
     /**
@@ -353,9 +574,7 @@ export class AuthCoordinator {
      * @returns The current link, or `null` when unknown.
      */
     public getLoginLink(id: string): IGLoginLink | null {
-        this.cleanupExpiredLoginLinks()
-        const record = this.loginLinks.get(id)
-        return record ? this.toLoginLink(record) : null
+        return this.loginLinkService.get(id)
     }
 
     /**
@@ -365,11 +584,7 @@ export class AuthCoordinator {
      * @returns The cancelled link.
      */
     public cancelLoginLink(id: string): IGLoginLink {
-        const record = this.requireLoginLink(id)
-        if (record.status === 'pending' || record.status === 'completing') {
-            record.status = 'cancelled'
-        }
-        return this.toLoginLink(record)
+        return this.loginLinkService.cancel(id)
     }
 
     /**
@@ -379,35 +594,11 @@ export class AuthCoordinator {
      * @param input - Session credentials captured by the integrator.
      * @returns The completed link and the resulting auth state.
      */
-    public async completeLoginLink(
+    public completeLoginLink(
         id: string,
         input: IGLoginLinkSessionInput
     ): Promise<IGLoginLinkCompletion> {
-        this.cleanupExpiredLoginLinks()
-        const record = this.loginLinks.get(id)
-        if (!record) throw new InstagramError('Login link not found', { loginLinkId: id })
-        if (record.status === 'completed') {
-            throw new InstagramError('Login link already completed', { loginLinkId: id })
-        }
-        if (record.status === 'completing') {
-            throw new InstagramError('Login link completion already in progress', {
-                loginLinkId: id
-            })
-        }
-        if (record.status !== 'pending') {
-            throw new InstagramError(`Login link is ${record.status}`, { loginLinkId: id })
-        }
-
-        record.status = 'completing'
-        try {
-            const auth = await this.applyLoginLinkInput(input)
-            record.status = 'completed'
-            this.deps.logger.info('login link completed', { loginLinkId: id, userId: auth.userId })
-            return { link: this.toLoginLink(record), auth }
-        } catch (error) {
-            if (record.status === 'completing') record.status = 'pending'
-            throw error
-        }
+        return this.loginLinkService.complete(id, input)
     }
 
     public credentials(): IGAuthResult {
@@ -475,72 +666,6 @@ export class AuthCoordinator {
         )
     }
 
-    private requireLoginLink(id: string): LoginLinkRecord {
-        this.cleanupExpiredLoginLinks()
-        const record = this.loginLinks.get(id)
-        if (!record) throw new InstagramError('Login link not found', { loginLinkId: id })
-        if (record.status === 'pending' && record.expiresAtMs <= Date.now()) {
-            record.status = 'expired'
-        }
-        return record
-    }
-
-    private cleanupExpiredLoginLinks(): void {
-        const now = Date.now()
-        for (const record of this.loginLinks.values()) {
-            if (record.status === 'pending' && record.expiresAtMs <= now) record.status = 'expired'
-        }
-    }
-
-    private toLoginLink(record: LoginLinkRecord): IGLoginLink {
-        if (record.status === 'pending' && record.expiresAtMs <= Date.now()) {
-            record.status = 'expired'
-        }
-        const status = record.status === 'completing' ? 'pending' : record.status
-        const url = this.buildLoginLinkUrl(record)
-        return {
-            id: record.id,
-            url,
-            loginUrl: record.loginUrl,
-            status,
-            createdAt: record.createdAt,
-            expiresAt: new Date(record.expiresAtMs).toISOString(),
-            ...(record.callbackUrl ? { callbackUrl: record.callbackUrl } : {}),
-            ...(record.metadata ? { metadata: record.metadata } : {})
-        }
-    }
-
-    private buildLoginLinkUrl(record: LoginLinkRecord): string {
-        const url = new URL(record.loginUrl)
-        url.searchParams.set('igrafy_login_link', record.id)
-        if (record.callbackUrl) url.searchParams.set('callback', record.callbackUrl)
-        return url.toString()
-    }
-
-    private normalizeLoginUrl(value: string | undefined): string {
-        const raw = value ?? INSTAGRAM_LOGIN_URL
-        let url: URL
-        try {
-            url = new URL(raw)
-        } catch {
-            throw new TypeError('loginUrl must be a valid URL')
-        }
-        if (url.protocol !== 'https:') throw new TypeError('loginUrl must use https')
-        return url.toString()
-    }
-
-    private normalizeCallbackUrl(value: string | undefined): string | undefined {
-        if (value === undefined) return undefined
-        let url: URL
-        try {
-            url = new URL(value)
-        } catch {
-            throw new TypeError('callbackUrl must be a valid URL')
-        }
-        if (url.protocol !== 'https:') throw new TypeError('callbackUrl must use https')
-        return url.toString()
-    }
-
     private async validateStoredSession(): Promise<IGAuthResult | null> {
         const { api, session } = this.deps
         try {
@@ -551,6 +676,10 @@ export class AuthCoordinator {
             await this.deps.persist()
             return this.credentials()
         } catch (error) {
+            // A stored session that no longer validates must not keep
+            // sending its authorization headers: clear them instead of
+            // only logging, so the password login below starts clean.
+            this.clearAuthorization()
             this.deps.logger.warn('stored session is invalid', { error: (error as Error).message })
             return null
         }
@@ -577,9 +706,6 @@ export class AuthCoordinator {
     }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-
 const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
 const stringRecord = (value: Record<string, unknown>): Record<string, string> => {
@@ -589,4 +715,81 @@ const stringRecord = (value: Record<string, unknown>): Record<string, string> =>
         if (typeof entry === 'string') out[key] = entry
     }
     return out
+}
+
+/**
+ * Sanitized summary of a CAA attempt: outcome markers only, never tokens,
+ * cookies, passwords or response bodies. Used to retain the initial CAA
+ * evidence on the error a later fallback raises.
+ */
+const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined => {
+    if (value instanceof InstagramError) {
+        const summary: Record<string, unknown> = {}
+        if (value.errorType) summary.error_type = value.errorType
+        if (value.status !== undefined) summary.status = value.status
+        return Object.keys(summary).length > 0 ? summary : undefined
+    }
+    if (!isRecord(value)) return undefined
+    const summary: Record<string, unknown> = {}
+    if (typeof value.logged_in === 'boolean') summary.logged_in = value.logged_in
+    if (typeof value.reason === 'string' && value.reason) summary.reason = value.reason
+    const twoStep = isRecord(value.two_step) ? value.two_step : {}
+    if (typeof twoStep.screen === 'string' && twoStep.screen) summary.screen = twoStep.screen
+    if (Array.isArray(twoStep.methods)) {
+        summary.methods = twoStep.methods.filter(
+            (method): method is string => typeof method === 'string'
+        )
+    }
+    return Object.keys(summary).length > 0 ? summary : undefined
+}
+
+/** Retain the initial CAA outcome on a fallback error, when there is one. */
+const attachCaaOutcome = (error: unknown, outcome: Record<string, unknown> | undefined): void => {
+    if (error instanceof InstagramError && outcome !== undefined) {
+        error.caaInitialOutcome = outcome
+    }
+}
+
+/** Captcha challenges the optional captcha handler can resolve. */
+const isCaptchaError = (error: unknown): boolean =>
+    error instanceof CaptchaChallengeRequired ||
+    error instanceof RecaptchaChallengeForm ||
+    error instanceof ChallengeSelfieCaptcha
+
+/** Challenge details handed to the captcha handler; no secrets included. */
+const captchaChallengeFrom = (error: unknown): IGCaptchaChallenge => {
+    const data = (error as { data?: unknown }).data
+    const challenge = isRecord(data) && isRecord(data.challenge) ? data.challenge : undefined
+    const type =
+        error instanceof RecaptchaChallengeForm
+            ? 'recaptcha'
+            : error instanceof ChallengeSelfieCaptcha
+              ? 'selfie_captcha'
+              : undefined
+    return {
+        ...(type ? { type } : {}),
+        ...(typeof challenge?.url === 'string' ? { challengeUrl: challenge.url } : {}),
+        ...(challenge ? { challenge } : {})
+    }
+}
+
+/** Challenge route carried by a `ChallengeRequired` error, if any. */
+const challengeUrlFrom = (error: ChallengeRequired): string | undefined => {
+    const challenge = error.data.challenge
+    if (typeof challenge === 'string') return challenge
+    if (isRecord(challenge) && typeof challenge.url === 'string') return challenge.url
+    if (isRecord(challenge) && typeof challenge.api_path === 'string') {
+        return challenge.api_path
+    }
+    return undefined
+}
+
+/** Challenge details handed to the challenge-code handler. */
+const challengeRequestFrom = (error: ChallengeRequired, username: string): IGChallengeRequest => {
+    const challenge = isRecord(error.data.challenge) ? error.data.challenge : undefined
+    return {
+        ...(challengeUrlFrom(error) ? { challengeUrl: challengeUrlFrom(error) } : {}),
+        ...(challenge ? { challenge } : {}),
+        username
+    }
 }

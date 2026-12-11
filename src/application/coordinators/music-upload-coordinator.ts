@@ -3,6 +3,7 @@ import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { resolveMedia, type MediaSource } from '@infra/media/media.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { isRecord } from '@utils/record.js'
 
 /** Dependencies used by the music-aware upload helpers. */
 export interface MusicUploadCoordinatorDependencies {
@@ -114,9 +115,6 @@ const TRACK_WRAPPERS: readonly string[] = [
     'media',
     'item'
 ]
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isTrack = (value: unknown): value is MusicTrack =>
     isRecord(value) && TRACK_KEYS.some((key) => key in value)

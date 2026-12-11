@@ -199,4 +199,59 @@ describe('PrivateApi', () => {
         assert.equal(captured?.method, 'POST')
         assert.equal(new URLSearchParams(String(captured?.body)).get('_uuid'), 'uuid-1')
     })
+
+    it('spaces login requests by about one second by default', async () => {
+        const startedAt: number[] = []
+        const fetchImpl: typeof fetch = async () => {
+            startedAt.push(Date.now())
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi(makeContext(fetchImpl))
+
+        await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
+        await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
+
+        assert.equal(startedAt.length, 2)
+        const gap = (startedAt[1] ?? 0) - (startedAt[0] ?? 0)
+        assert.ok(gap >= 900, `expected a ~1000ms login gap, got ${gap}ms`)
+    })
+
+    it('does not space non-login requests', async () => {
+        const startedAt: number[] = []
+        const fetchImpl: typeof fetch = async () => {
+            startedAt.push(Date.now())
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi(makeContext(fetchImpl))
+
+        await api.request('direct_v2/inbox/')
+        await api.request('direct_v2/inbox/')
+
+        const gap = (startedAt[1] ?? 0) - (startedAt[0] ?? 0)
+        assert.ok(gap < 500, `expected no login pacing, got ${gap}ms`)
+    })
+
+    it('honours an explicit login interval of zero', async () => {
+        const startedAt: number[] = []
+        const fetchImpl: typeof fetch = async () => {
+            startedAt.push(Date.now())
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const api = new PrivateApi({ ...makeContext(fetchImpl), loginRequestIntervalMs: 0 })
+
+        await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
+        await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
+
+        const gap = (startedAt[1] ?? 0) - (startedAt[0] ?? 0)
+        assert.ok(gap < 500, `expected no login pacing, got ${gap}ms`)
+    })
 })

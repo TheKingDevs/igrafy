@@ -4,20 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { createNoopLogger } from '@application/ports/logger.js'
-import type { PrivateRequestOptions } from '@application/ports/private-api.js'
 import type { MessageCoordinatorDependencies } from '@application/coordinators/message-coordinator.js'
 import { MessageCoordinator } from '@application/coordinators/message-coordinator.js'
 import { IGMessage } from '@domain/entities/message.js'
-import type { SessionData } from '@domain/types/session.js'
-import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
-
-interface Call {
-    readonly endpoint: string
-    readonly options: PrivateRequestOptions
-}
+import { makeApi, makeRequestContext, makeSession } from '../../../__tests__/factories.js'
 
 const makeDependencies = () => {
-    const calls: Call[] = []
     const events: Array<{ event: string; payload: unknown }> = []
     const uploads: Array<{
         kind: string
@@ -29,19 +21,14 @@ const makeDependencies = () => {
     }> = []
     const stickerUploads: unknown[] = []
 
-    const api = {
-        request: async (endpoint: string, options: PrivateRequestOptions = {}) => {
-            calls.push({ endpoint, options })
-            return {
-                status: 'ok',
-                payload: {
-                    item_id: 'msg-1',
-                    thread_id: 123,
-                    client_context: options.data?.client_context
-                }
-            }
+    const { api, calls } = makeApi(async ({ options }) => ({
+        status: 'ok',
+        payload: {
+            item_id: 'msg-1',
+            thread_id: 123,
+            client_context: options.data?.client_context
         }
-    }
+    }))
     const uploader = {
         upload: async (
             kind: string,
@@ -67,24 +54,12 @@ const makeDependencies = () => {
         },
         tray: async () => ({ status: 'ok' })
     }
-    const session: SessionData = {
-        version: 1,
-        cookies: {},
-        userId: '42',
-        deviceSettings: IG_DEFAULT_DEVICE,
-        uuids: {
-            phoneId: 'phone-1',
-            uuid: 'uuid-1',
-            clientSessionId: 'session-1',
-            advertisingId: 'adid-1',
-            androidDeviceId: 'android-1',
-            requestId: 'request-1',
-            traySessionId: 'tray-1'
-        }
-    }
+    const session = makeSession()
     const deps = {
+        // MessageCoordinator depends on `PrivateApiPort`; the fake implements
+        // it directly, no cast needed.
         api,
-        context: { fetchImpl: fetch, userId: '42' },
+        context: makeRequestContext(),
         session,
         logger: createNoopLogger(),
         uploader,
@@ -119,13 +94,13 @@ describe('MessageCoordinator', () => {
                             }
                         }
                     }
-                } as never,
+                },
                 folder,
                 'viewOnce.jpg'
             )
             assert.match(path, /viewOnce\.jpg$/)
             const missing = await coordinator.tryDownloadVisualMedia(
-                { visual_media: { view_mode: 'once', seen_count: 1, media: {} } } as never,
+                { visual_media: { view_mode: 'once', seen_count: 1, media: {} } },
                 folder
             )
             assert.equal(missing, null)

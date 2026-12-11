@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { chmod, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { SessionData, SessionStore } from '@domain/types/session.js'
 import { FileSessionStore, MemorySessionStore } from './session-store.js'
@@ -153,10 +153,20 @@ export class SqliteSessionStore implements SessionStore {
         }
 
         try {
-            if (this.path) await mkdir(dirname(this.path), { recursive: true })
+            if (this.path) {
+                const directory = dirname(this.path)
+                await mkdir(directory, { recursive: true })
+                // The directory holds a session database; restrict it even
+                // when it already existed with looser permissions.
+                await chmod(directory, 0o700).catch(() => undefined)
+            }
             const database = new constructor(this.path ?? ':memory:')
             await database.exec(CREATE_TABLE)
             this.database = database
+            if (this.path) {
+                // Restrict the database file even when it already existed.
+                await chmod(this.path, 0o600).catch(() => undefined)
+            }
         } catch {
             // An unusable path is treated the same as a missing node:sqlite module.
             this.useFallback()

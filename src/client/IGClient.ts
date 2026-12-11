@@ -8,10 +8,11 @@ import {
 } from '@application/ports/private-api.js'
 import type { IGRealtimeSession } from '@application/ports/realtime.js'
 import type { RequestContext } from '@infra/http/private-api.js'
-import { PrivateApi } from '@infra/http/private-api.js'
-import { PublicApi } from '@infra/http/public-api.js'
-import { GraphQlApi } from '@infra/http/graphql-api.js'
+import type { PrivateApi } from '@infra/http/private-api.js'
+import type { PublicApi } from '@infra/http/public-api.js'
+import type { GraphQlApi } from '@infra/http/graphql-api.js'
 import { ConsoleLogger } from '@infra/logging/console-logger.js'
+import { createIGClientDependencies } from './IGClientFactory.js'
 import {
     AccountCoordinator,
     AuthCoordinator,
@@ -19,9 +20,12 @@ import {
     AuthFlowCoordinator,
     CollectionsCoordinator,
     CommentsCoordinator,
-    DirectExtraCoordinator,
+    DirectThreadActionsCoordinator,
     DiscoveryCoordinator,
+    ExploreCoordinator,
+    FundraiserCoordinator,
     GeneralCoordinator,
+    GraphQlHelpersCoordinator,
     HighlightsCoordinator,
     InsightsCoordinator,
     InstantsCoordinator,
@@ -36,9 +40,11 @@ import {
     PresenceCoordinator,
     RealtimeCoordinator,
     RelationshipsCoordinator,
+    SignupCoordinator,
     SignupFlowCoordinator,
     StoriesCoordinator,
     ThreadCoordinator,
+    TotpCoordinator,
     UsersCoordinator
 } from '@application/coordinators/index.js'
 import {
@@ -74,21 +80,12 @@ import type {
     IGThreadThemeChangeResult
 } from '@domain/types/thread-theme.js'
 import { InstagramError, toError } from '@domain/errors.js'
-import {
-    asRecord,
-    buildAuthorizationHeader,
-    generateAndroidDeviceId,
-    generateUuid,
-    normalizeDelayRange
-} from '@shared/utils.js'
+import { asRecord, buildAuthorizationHeader } from '@shared/utils.js'
 import {
     buildUserAgent,
-    IG_API_CONSTANTS,
-    IG_DEFAULT_DEVICE,
     IG_FBNS_CONSTANTS,
     IG_REALTIME_CONSTANTS
 } from '@infra/config/constants.js'
-import { createSessionStore, FileSessionStore, MemorySessionStore } from '@infra/session/index.js'
 import { RuploadClient } from '@infra/media/rupload-client.js'
 import {
     CutoutStickerClient,
@@ -98,7 +95,7 @@ import { SocketMqttTransport, type MqttTransport } from '@infra/realtime/transpo
 
 export type IGClientState = 'logged_out' | 'logged_in' | 'connected'
 
-interface ResolvedEnvironment {
+export interface ResolvedEnvironment {
     readonly options: IGClientOptions
     readonly logger: Logger
     readonly store: SessionStore
@@ -110,6 +107,19 @@ interface ResolvedEnvironment {
     userAgent: string
     session: SessionData
     readonly context: RequestContext
+}
+
+/**
+ * Dependências de baixo nível do cliente, montadas pela composition root
+ * (`createIGClientDependencies` em `./IGClientFactory.js`) e entregues ao
+ * construtor. Os coordenadores não fazem parte daqui: são criados sob
+ * demanda pelos getters lazy de `IGClientImpl`.
+ */
+export interface IGClientDependencies {
+    readonly env: ResolvedEnvironment
+    readonly api: PrivateApi
+    readonly publicApi: PublicApi
+    readonly graphqlApi: GraphQlApi
 }
 
 /** Implementation backing the exported `IGClient` interface. */
@@ -125,169 +135,354 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private currentState: IGClientState = 'logged_out'
     private proxyDsn?: string
 
-    public readonly auth: AuthCoordinator
-    public readonly authExtra: AuthExtraCoordinator
-    public readonly authFlow: AuthFlowCoordinator
-    public readonly general: GeneralCoordinator
-    public readonly message: MessageCoordinator
-    public readonly threads: ThreadCoordinator
-    public readonly directExtra: DirectExtraCoordinator
-    public readonly account: AccountCoordinator
-    public readonly users: UsersCoordinator
-    public readonly posts: PostsCoordinator
-    public readonly comments: CommentsCoordinator
-    public readonly collections: CollectionsCoordinator
-    public readonly notes: NotesCoordinator
-    public readonly stories: StoriesCoordinator
-    public readonly highlights: HighlightsCoordinator
-    public readonly instants: InstantsCoordinator
-    public readonly discovery: DiscoveryCoordinator
-    public readonly notifications: NotificationsCoordinator
-    public readonly insights: InsightsCoordinator
-    public readonly mediaUpload: MediaUploadCoordinator
-    public readonly mediaExtras: MediaExtrasCoordinator
-    public readonly musicUpload: MusicUploadCoordinator
-    public readonly misc: MiscExtrasCoordinator
-    public readonly relationships: RelationshipsCoordinator
-    public readonly signupFlow: SignupFlowCoordinator
-    public readonly realtime: RealtimeCoordinator
-    public readonly presence: PresenceCoordinator
-    public readonly markOnlineUseCase: MarkOnlineUseCase
-    public readonly typingEffectUseCase: TypingEffectUseCase
-    public readonly reactionEffectUseCase: ReactionEffectUseCase
+    // Backing fields dos getters lazy abaixo. Nenhum coordenador é criado no
+    // construtor: cada getter instancia o seu na primeira leitura e guarda o
+    // resultado (`??=`), mantendo os mesmos nomes públicos de antes.
+    private _auth?: AuthCoordinator
+    private _authExtra?: AuthExtraCoordinator
+    private _totp?: TotpCoordinator
+    private _signup?: SignupCoordinator
+    private _authFlow?: AuthFlowCoordinator
+    private _general?: GeneralCoordinator
+    private _message?: MessageCoordinator
+    private _threads?: ThreadCoordinator
+    private _directExtra?: DirectThreadActionsCoordinator
+    private _account?: AccountCoordinator
+    private _users?: UsersCoordinator
+    private _posts?: PostsCoordinator
+    private _comments?: CommentsCoordinator
+    private _collections?: CollectionsCoordinator
+    private _notes?: NotesCoordinator
+    private _stories?: StoriesCoordinator
+    private _highlights?: HighlightsCoordinator
+    private _instants?: InstantsCoordinator
+    private _discovery?: DiscoveryCoordinator
+    private _explore?: ExploreCoordinator
+    private _fundraiser?: FundraiserCoordinator
+    private _notifications?: NotificationsCoordinator
+    private _insights?: InsightsCoordinator
+    private _mediaUpload?: MediaUploadCoordinator
+    private _mediaExtras?: MediaExtrasCoordinator
+    private _musicUpload?: MusicUploadCoordinator
+    private _misc?: MiscExtrasCoordinator
+    private _graphqlHelpers?: GraphQlHelpersCoordinator
+    private _relationships?: RelationshipsCoordinator
+    private _signupFlow?: SignupFlowCoordinator
+    private _realtime?: RealtimeCoordinator
+    private _presence?: PresenceCoordinator
+    private _markOnlineUseCase?: MarkOnlineUseCase
+    private _typingEffectUseCase?: TypingEffectUseCase
+    private _reactionEffectUseCase?: ReactionEffectUseCase
+    private _uploader?: RuploadClient
+    private _stickers?: CutoutStickerClient
 
-    public constructor(options: IGClientOptions = {}, logger: Logger = new ConsoleLogger('warn')) {
+    public constructor(dependencies: IGClientDependencies)
+    public constructor(options?: IGClientOptions, logger?: Logger)
+    public constructor(
+        optionsOrDependencies: IGClientOptions | IGClientDependencies = {},
+        logger: Logger = new ConsoleLogger('warn')
+    ) {
         super()
-        const device: DeviceSettings = { ...IG_DEFAULT_DEVICE, ...options.device }
-        const locale = options.locale ?? 'en_US'
-        const uuids = {
-            phoneId: generateUuid(),
-            uuid: generateUuid(),
-            clientSessionId: `UFS-${generateUuid()}-1`,
-            advertisingId: generateUuid(),
-            androidDeviceId: generateAndroidDeviceId(),
-            requestId: generateUuid(),
-            traySessionId: `UFS-${generateUuid()}-1`
-        }
-        const session: SessionData = {
-            version: 1,
-            cookies: {},
-            deviceSettings: device,
-            uuids
-        }
-        const userAgent = buildUserAgent(device, locale)
-        const store = options.sessionStore
-            ? createSessionStore(options.sessionStore, options.sessionPath)
-            : options.sessionPath
-              ? new FileSessionStore(options.sessionPath)
-              : new MemorySessionStore()
-        const context: RequestContext = {
-            domain: options.domain ?? IG_API_CONSTANTS.apiDomain,
-            locale,
-            country: options.country ?? 'US',
-            countryCode: options.countryCode ?? 1,
-            timezoneOffset: options.timezoneOffset ?? new Date().getTimezoneOffset() * 60,
-            userAgent,
-            device,
-            uuids,
-            cookies: session.cookies,
-            token: '',
-            logger,
-            fetchImpl: options.fetchImpl ?? fetch,
-            emit: (event, payload) => this.safeEmit(event, payload),
-            delayRange: normalizeDelayRange(options.delayRange),
-            requestTimeout: options.requestTimeout ?? 0,
-            retries: options.retries ?? 2,
-            navChain: options.navChain,
-            loginThrottleRetry: options.loginThrottleRetry,
-            lastJson: {}
-        }
-
-        this.env = {
-            options,
-            logger,
-            store,
-            device,
-            locale,
-            country: context.country,
-            countryCode: context.countryCode,
-            timezoneOffset: context.timezoneOffset,
-            userAgent,
-            session,
-            context
-        }
-        this.api = new PrivateApi(context)
-        this.publicApiImpl = new PublicApi(context)
-        this.graphqlApiImpl = new GraphQlApi(context, this.api)
-        const uploader = new RuploadClient(context)
-        const stickers = new CutoutStickerClient(context, this.api)
-
-        this.auth = new AuthCoordinator({
-            api: this.api,
-            context,
-            session,
-            logger,
-            persist: () => this.persistSession(),
-            clearPersistence: () => store.clear(),
-            importSettings: (settings) => this.importSettings(settings)
-        })
-        this.authExtra = new AuthExtraCoordinator({ api: this.api, context, session, logger })
-        this.authFlow = new AuthFlowCoordinator({ api: this.api, context, session, logger })
-        this.threads = new ThreadCoordinator({ api: this.api, session, logger })
-        this.general = new GeneralCoordinator({ api: this.api, context, session })
-        this.directExtra = new DirectExtraCoordinator({ api: this.api, session })
-        this.account = new AccountCoordinator({ api: this.api, session })
-        this.users = new UsersCoordinator({ api: this.api, session })
-        this.posts = new PostsCoordinator({ api: this.api, session })
-        this.comments = new CommentsCoordinator({ api: this.api, session })
-        this.collections = new CollectionsCoordinator({ api: this.api, session })
-        this.notes = new NotesCoordinator({ api: this.api, session })
-        this.stories = new StoriesCoordinator({
-            api: this.api,
-            context,
-            session,
-            publicApi: this.publicApiImpl
-        })
-        this.highlights = new HighlightsCoordinator({ api: this.api, session })
-        this.instants = new InstantsCoordinator({ api: this.api, session, context })
-        this.discovery = new DiscoveryCoordinator({
-            api: this.api,
-            session,
-            publicApi: this.publicApiImpl
-        })
-        this.notifications = new NotificationsCoordinator({ api: this.api, session })
-        this.insights = new InsightsCoordinator({ api: this.api, session })
-        this.mediaUpload = new MediaUploadCoordinator({ api: this.api, context, session })
-        this.mediaExtras = new MediaExtrasCoordinator({ api: this.api, context, session })
-        this.musicUpload = new MusicUploadCoordinator({ api: this.api, context, session })
-        this.misc = new MiscExtrasCoordinator({ api: this.api, session })
-        this.relationships = new RelationshipsCoordinator({ api: this.api, session })
-        this.signupFlow = new SignupFlowCoordinator({ api: this.api, context, session, logger })
-        this.message = new MessageCoordinator({
-            api: this.api,
-            context,
-            session,
-            logger,
-            uploader,
-            stickers,
-            maxAttempts: options.maxAttempts,
-            retryDelayMs: options.retryDelayMs,
-            ackTimeoutMs: options.ackTimeoutMs,
-            emit: (event, payload) => this.safeEmit(event, payload),
-            resolveThreadId: (userIds) => this.resolveThreadId(userIds)
-        })
-        this.realtime = new RealtimeCoordinator({
-            session: this,
-            logger,
-            createTransport: (kind) => this.createTransport(kind)
-        })
-        this.presence = new PresenceCoordinator(this.threads, this.realtime)
-        this.markOnlineUseCase = new MarkOnlineUseCase(this.realtime, this.presence)
-        this.typingEffectUseCase = new TypingEffectUseCase(this.realtime)
-        this.reactionEffectUseCase = new ReactionEffectUseCase(this.realtime)
-        context.onSessionChanged = () => {
+        // Fonte única da montagem: a factory. O construtor só recebe as
+        // dependências (já montadas ou construídas aqui via factory) e liga
+        // os callbacks do contexto que precisam desta instância.
+        const dependencies = isIGClientDependencies(optionsOrDependencies)
+            ? optionsOrDependencies
+            : createIGClientDependencies(optionsOrDependencies, logger)
+        this.env = dependencies.env
+        this.api = dependencies.api
+        this.publicApiImpl = dependencies.publicApi
+        this.graphqlApiImpl = dependencies.graphqlApi
+        this.env.context.emit = (event, payload) => this.safeEmit(event, payload)
+        this.env.context.onSessionChanged = () => {
             void this.persistSession()
         }
+    }
+
+    public get auth(): AuthCoordinator {
+        return (this._auth ??= new AuthCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger,
+            persist: () => this.persistSession(),
+            clearPersistence: () => this.env.store.clear(),
+            importSettings: (settings) => this.importSettings(settings),
+            resolveChallenge: (challengeUrl, fields) =>
+                this.signup.challengeResolve(challengeUrl, fields)
+        }))
+    }
+
+    /**
+     * @deprecated Use `client.totp` for TOTP and `client.signup` for signup,
+     * checkpoint and password recovery instead.
+     */
+    public get authExtra(): AuthExtraCoordinator {
+        return (this._authExtra ??= new AuthExtraCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger
+        }))
+    }
+
+    public get totp(): TotpCoordinator {
+        return (this._totp ??= new TotpCoordinator())
+    }
+
+    public get signup(): SignupCoordinator {
+        return (this._signup ??= new SignupCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger
+        }))
+    }
+
+    public get authFlow(): AuthFlowCoordinator {
+        return (this._authFlow ??= new AuthFlowCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger
+        }))
+    }
+
+    public get threads(): ThreadCoordinator {
+        return (this._threads ??= new ThreadCoordinator({
+            api: this.api,
+            session: this.env.session,
+            logger: this.env.logger
+        }))
+    }
+
+    /** @deprecated Use `client.misc.expose()` instead. */
+    public get general(): GeneralCoordinator {
+        return (this._general ??= new GeneralCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session
+        }))
+    }
+
+    /** @deprecated Use `client.directThreads` instead. */
+    public get directExtra(): DirectThreadActionsCoordinator {
+        return this.directThreads
+    }
+
+    public get directThreads(): DirectThreadActionsCoordinator {
+        return (this._directExtra ??= new DirectThreadActionsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get account(): AccountCoordinator {
+        return (this._account ??= new AccountCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get users(): UsersCoordinator {
+        return (this._users ??= new UsersCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get posts(): PostsCoordinator {
+        return (this._posts ??= new PostsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get comments(): CommentsCoordinator {
+        return (this._comments ??= new CommentsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get collections(): CollectionsCoordinator {
+        return (this._collections ??= new CollectionsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get notes(): NotesCoordinator {
+        return (this._notes ??= new NotesCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get stories(): StoriesCoordinator {
+        return (this._stories ??= new StoriesCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            publicApi: this.publicApiImpl
+        }))
+    }
+
+    public get highlights(): HighlightsCoordinator {
+        return (this._highlights ??= new HighlightsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get instants(): InstantsCoordinator {
+        return (this._instants ??= new InstantsCoordinator({
+            api: this.api,
+            session: this.env.session,
+            context: this.env.context
+        }))
+    }
+
+    public get discovery(): DiscoveryCoordinator {
+        return (this._discovery ??= new DiscoveryCoordinator({
+            api: this.api,
+            session: this.env.session,
+            publicApi: this.publicApiImpl
+        }))
+    }
+
+    public get explore(): ExploreCoordinator {
+        return (this._explore ??= new ExploreCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get fundraiser(): FundraiserCoordinator {
+        return (this._fundraiser ??= new FundraiserCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get notifications(): NotificationsCoordinator {
+        return (this._notifications ??= new NotificationsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get insights(): InsightsCoordinator {
+        return (this._insights ??= new InsightsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get mediaUpload(): MediaUploadCoordinator {
+        return (this._mediaUpload ??= new MediaUploadCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session
+        }))
+    }
+
+    public get mediaExtras(): MediaExtrasCoordinator {
+        return (this._mediaExtras ??= new MediaExtrasCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session
+        }))
+    }
+
+    public get musicUpload(): MusicUploadCoordinator {
+        return (this._musicUpload ??= new MusicUploadCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session
+        }))
+    }
+
+    /**
+     * @deprecated Use `client.graphqlHelpers` for the GraphQL helpers and
+     * `AccountConversionService` for account conversion instead.
+     */
+    public get misc(): MiscExtrasCoordinator {
+        return (this._misc ??= new MiscExtrasCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get graphqlHelpers(): GraphQlHelpersCoordinator {
+        return (this._graphqlHelpers ??= new GraphQlHelpersCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get relationships(): RelationshipsCoordinator {
+        return (this._relationships ??= new RelationshipsCoordinator({
+            api: this.api,
+            session: this.env.session
+        }))
+    }
+
+    public get signupFlow(): SignupFlowCoordinator {
+        return (this._signupFlow ??= new SignupFlowCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger
+        }))
+    }
+
+    public get message(): MessageCoordinator {
+        return (this._message ??= new MessageCoordinator({
+            api: this.api,
+            context: this.env.context,
+            session: this.env.session,
+            logger: this.env.logger,
+            uploader: this.uploader,
+            stickers: this.stickers,
+            maxAttempts: this.env.options.maxAttempts,
+            retryDelayMs: this.env.options.retryDelayMs,
+            ackTimeoutMs: this.env.options.ackTimeoutMs,
+            emit: (event, payload) => this.safeEmit(event, payload),
+            resolveThreadId: (userIds) => this.resolveThreadId(userIds)
+        }))
+    }
+
+    public get realtime(): RealtimeCoordinator {
+        return (this._realtime ??= new RealtimeCoordinator({
+            session: this,
+            logger: this.env.logger,
+            createTransport: (kind) => this.createTransport(kind)
+        }))
+    }
+
+    public get presence(): PresenceCoordinator {
+        return (this._presence ??= new PresenceCoordinator(this.threads, this.realtime))
+    }
+
+    public get markOnlineUseCase(): MarkOnlineUseCase {
+        return (this._markOnlineUseCase ??= new MarkOnlineUseCase(this.realtime, this.presence))
+    }
+
+    public get typingEffectUseCase(): TypingEffectUseCase {
+        return (this._typingEffectUseCase ??= new TypingEffectUseCase(this.realtime))
+    }
+
+    public get reactionEffectUseCase(): ReactionEffectUseCase {
+        return (this._reactionEffectUseCase ??= new ReactionEffectUseCase(this.realtime))
+    }
+
+    private get uploader(): RuploadClient {
+        return (this._uploader ??= new RuploadClient(this.env.context))
+    }
+
+    private get stickers(): CutoutStickerClient {
+        return (this._stickers ??= new CutoutStickerClient(this.env.context, this.api))
     }
 
     public override on<K extends keyof IGClientEventMap>(
@@ -645,7 +840,42 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         await this.init()
-        const result = await this.auth.login(username, password, verificationCode, options)
+        const result = await this.auth.login(username, password, verificationCode, {
+            ...options,
+            challengeCodeHandler:
+                options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
+            captchaHandler: options.captchaHandler ?? this.env.options.captchaHandler
+        })
+        await this.runPostLoginFlow()
+        this.currentState = 'logged_in'
+        this.safeEmit('auth', { ...result })
+        return result
+    }
+
+    /**
+     * Sign in through the legacy `accounts/login/` endpoint directly,
+     * without the CAA flow. `login()` stays the CAA-first entry point; use
+     * this only when the CAA flow is unavailable for the account.
+     *
+     * @param username - Account username or contact point.
+     * @param password - Account password.
+     * @param verificationCode - Second-factor code, when known.
+     * @param options - Optional challenge/captcha handlers.
+     * @returns The authenticated session.
+     */
+    public async loginLegacy(
+        username: string,
+        password: string,
+        verificationCode = '',
+        options: IGPasswordLoginOptions = {}
+    ): Promise<IGAuthResult> {
+        await this.init()
+        const result = await this.auth.loginLegacy(username, password, verificationCode, {
+            ...options,
+            challengeCodeHandler:
+                options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
+            captchaHandler: options.captchaHandler ?? this.env.options.captchaHandler
+        })
         await this.runPostLoginFlow()
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
@@ -720,8 +950,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         })
     }
 
+    /**
+     * @deprecated Use `client.misc.expose()` instead.
+     */
     public expose(): Promise<Record<string, unknown>> {
-        return this.general.expose()
+        return this.misc.expose()
     }
 
     public request(
@@ -750,6 +983,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         void this.persistSession()
     }
 
+    /**
+     * @deprecated Use `client.message.send(to, content, options)` instead.
+     */
     public send(
         to: IGRecipient,
         content: IGSendMessageContent,
@@ -758,6 +994,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.send(to, content, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendText(to, text, options)` instead.
+     */
     public sendText(
         to: IGRecipient,
         text: string,
@@ -766,6 +1005,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendText(to, text, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendReply(to, quote, text, options)` instead.
+     */
     public sendReply(
         to: IGRecipient,
         quote: Parameters<MessageCoordinator['sendReply']>[1],
@@ -775,6 +1017,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendReply(to, quote, text, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendAudioFromFile(to, filePath, options)` instead.
+     */
     public sendAudioFromFile(
         to: IGRecipient,
         filePath: string,
@@ -783,6 +1028,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendAudioFromFile(to, filePath, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendAudioFromURL(to, url, options)` instead.
+     */
     public sendAudioFromURL(
         to: IGRecipient,
         url: string,
@@ -791,6 +1039,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendAudioFromURL(to, url, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendImageFromFile(to, filePath, options)` instead.
+     */
     public sendImageFromFile(
         to: IGRecipient,
         filePath: string,
@@ -799,6 +1050,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendImageFromFile(to, filePath, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendImageFromURL(to, url, options)` instead.
+     */
     public sendImageFromURL(
         to: IGRecipient,
         url: string,
@@ -807,6 +1061,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendImageFromURL(to, url, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendVideoFromFile(to, filePath, options)` instead.
+     */
     public sendVideoFromFile(
         to: IGRecipient,
         filePath: string,
@@ -815,6 +1072,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendVideoFromFile(to, filePath, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendVideoFromURL(to, url, options)` instead.
+     */
     public sendVideoFromURL(
         to: IGRecipient,
         url: string,
@@ -829,6 +1089,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @param { IGMediaInput } media - Document bytes, path, or stream.
      * @param { IGSendMessageOptions } [options] - Optional send options; use `fileName` and `mimetype` to describe the document.
      * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @deprecated Use `client.message.sendDocument(to, media, options)` instead.
      */
     public sendDocument(
         to: IGRecipient,
@@ -844,6 +1105,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @param { string } filePath - Local document path to be sent.
      * @param { IGSendMessageOptions } [options] - Optional send options.
      * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @deprecated Use `client.message.sendDocumentFromFile(to, filePath, options)` instead.
      */
     public sendDocumentFromFile(
         to: IGRecipient,
@@ -859,6 +1121,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @param { string } url - Document URL to download and send.
      * @param { IGSendMessageOptions } [options] - Optional send options.
      * @returns { Promise<IGMessagePublishResult> } Publish result with status and identifiers.
+     * @deprecated Use `client.message.sendDocumentFromURL(to, url, options)` instead.
      */
     public sendDocumentFromURL(
         to: IGRecipient,
@@ -868,6 +1131,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendDocumentFromURL(to, url, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendStickerFromFile(to, filePath, options)` instead.
+     */
     public sendStickerFromFile(
         to: IGRecipient,
         filePath: string,
@@ -876,6 +1142,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendStickerFromFile(to, filePath, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendStickerFromURL(to, url, options)` instead.
+     */
     public sendStickerFromURL(
         to: IGRecipient,
         url: string,
@@ -884,6 +1153,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendStickerFromURL(to, url, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendCutoutSticker(to, stickerPk, options)` instead.
+     */
     public sendCutoutSticker(
         to: IGRecipient,
         stickerPk: string | number,
@@ -892,6 +1164,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendCutoutSticker(to, stickerPk, options)
     }
 
+    /**
+     * @deprecated Use `client.message.sendReelsAudioCard(to, source, options)` instead.
+     */
     public sendReelsAudioCard(
         to: IGRecipient,
         source: string | number | Record<string, unknown>,
@@ -908,6 +1183,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @param source - Audio cluster id or a track returned by `client.notes.directMusicTracks()`.
      * @param options - Send options plus id overrides.
      * @returns Publish result with status and identifiers.
+     * @deprecated Use `client.message.sendReelsAudioCard(to, source, options)` instead.
      */
     public sendMusicCard(
         to: IGRecipient,
@@ -917,6 +1193,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendMusicCard(to, source, options)
     }
 
+    /**
+     * @deprecated Use `client.message.uploadSticker(source, options)` instead.
+     */
     public uploadSticker(
         source: Parameters<CutoutStickerClient['upload']>[0],
         options: CutoutStickerOptions = {}
@@ -924,10 +1203,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.uploadSticker(source, options)
     }
 
+    /**
+     * @deprecated Use `client.message.stickerTray()` instead.
+     */
     public stickerTray(): Promise<Record<string, unknown>> {
         return this.message.stickerTray()
     }
 
+    /**
+     * @deprecated Use `client.message.react(threadId, messageId, emoji, action)` instead.
+     */
     public sendReaction(
         threadId: string | number,
         messageId: string | number,
@@ -937,10 +1222,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.react(threadId, messageId, emoji, action)
     }
 
+    /**
+     * @deprecated Use `client.message.unsend(threadId, messageId)` instead.
+     */
     public unsend(threadId: string | number, messageId: string | number): Promise<boolean> {
         return this.message.unsend(threadId, messageId)
     }
 
+    /**
+     * @deprecated Use `client.message.sendSeen(threadId, messageId, options)` instead.
+     */
     public sendSeen(
         threadId: string | number,
         messageId: string | number,
@@ -949,6 +1240,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.sendSeen(threadId, messageId, options)
     }
 
+    /**
+     * @deprecated Use `client.account.sendPasswordReset(identifier, recaptchaChallengeField)` instead.
+     */
     public sendPasswordReset(
         identifier: string,
         recaptchaChallengeField = ''
@@ -956,42 +1250,78 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.account.sendPasswordReset(identifier, recaptchaChallengeField)
     }
 
+    /**
+     * @deprecated Use `client.account.resetPassword(username)` instead.
+     */
     public resetPassword(username: string): Promise<Record<string, unknown>> {
         return this.account.resetPassword(username)
     }
 
+    /**
+     * @deprecated Use `client.account.accountInfo()` instead.
+     */
     public accountInfo(): Promise<Record<string, unknown>> {
         return this.account.accountInfo()
     }
+    /**
+     * @deprecated Use `client.account.accountEdit(data)` instead.
+     */
     public accountEdit(data: Record<string, unknown>): Promise<Record<string, unknown>> {
         return this.account.accountEdit(data)
     }
+    /**
+     * @deprecated Use `client.account.accountSetPrivate()` instead.
+     */
     public accountSetPrivate(): Promise<boolean> {
         return this.account.accountSetPrivate()
     }
+    /**
+     * @deprecated Use `client.account.accountSetPublic()` instead.
+     */
     public accountSetPublic(): Promise<boolean> {
         return this.account.accountSetPublic()
     }
+    /**
+     * @deprecated Use `client.account.accountSecurityInfo()` instead.
+     */
     public accountSecurityInfo(): Promise<Record<string, unknown>> {
         return this.account.accountSecurityInfo()
     }
+    /**
+     * @deprecated Use `client.account.accountSetBiography(biography)` instead.
+     */
     public accountSetBiography(biography: string): Promise<boolean> {
         return this.account.accountSetBiography(biography)
     }
+    /**
+     * @deprecated Use `client.account.accountChangePicture(pathOrBytes)` instead.
+     */
     public accountChangePicture(
         pathOrBytes: string | Uint8Array | ArrayBuffer | Buffer
     ): Promise<Record<string, unknown>> {
         return this.account.accountChangePicture(pathOrBytes)
     }
+    /**
+     * @deprecated Use `client.account.sendConfirmEmail(email)` instead.
+     */
     public sendConfirmEmail(email: string): Promise<Record<string, unknown>> {
         return this.account.sendConfirmEmail(email)
     }
+    /**
+     * @deprecated Use `client.account.confirmEmail(email, code)` instead.
+     */
     public confirmEmail(email: string, code: string): Promise<Record<string, unknown>> {
         return this.account.confirmEmail(email, code)
     }
+    /**
+     * @deprecated Use `client.account.sendConfirmPhone(phone)` instead.
+     */
     public sendConfirmPhone(phone: string): Promise<Record<string, unknown>> {
         return this.account.sendConfirmPhone(phone)
     }
+    /**
+     * @deprecated Use `client.account.confirmPhone(phone, code, hasSmsConsent)` instead.
+     */
     public confirmPhone(
         phone: string,
         code: string,
@@ -999,9 +1329,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<Record<string, unknown>> {
         return this.account.confirmPhone(phone, code, hasSmsConsent)
     }
+    /**
+     * @deprecated Use `client.account.newsInbox(markAsSeen)` instead.
+     */
     public newsInbox(markAsSeen = false): Promise<Record<string, unknown>> {
         return this.account.newsInbox(markAsSeen)
     }
+    /**
+     * @deprecated Use `client.mediaExtras.clipSeen(mediaIds, blendMediaIds, options)` instead.
+     */
     public clipSeen(
         mediaIds: ReadonlyArray<string | number>,
         blendMediaIds: ReadonlyArray<string | number> = [],
@@ -1009,22 +1345,37 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<boolean> {
         return this.mediaExtras.clipSeen(mediaIds, blendMediaIds, options)
     }
+    /**
+     * @deprecated Use `client.mediaExtras.clipChangeCover(mediaPk, coverPath)` instead.
+     */
     public clipChangeCover(
         mediaPk: string | number,
         coverPath: string | Uint8Array | ArrayBuffer
     ): Promise<boolean> {
         return this.mediaExtras.clipChangeCover(mediaPk, coverPath)
     }
+    /**
+     * @deprecated Use `client.mediaExtras.clipDownloadByUrl(url, filename, folder)` instead.
+     */
     public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> {
         return this.mediaExtras.clipDownloadByUrl(url, filename, folder)
     }
 
+    /**
+     * @deprecated Use `client.stories.download(storyPk, folder)` instead.
+     */
     public storyDownload(storyPk: string | number, folder = '.'): Promise<string> {
         return this.stories.download(storyPk, folder)
     }
+    /**
+     * @deprecated Use `client.stories.downloadByUrl(url, folder, filename)` instead.
+     */
     public storyDownloadByUrl(url: string, folder = '.', filename?: string): Promise<string> {
         return this.stories.downloadByUrl(url, folder, filename)
     }
+    /**
+     * @deprecated Use `client.stories.downloadMany(userId, folder, amount)` instead.
+     */
     public storyDownloadMany(
         userId: string | number,
         folder = '.',
@@ -1032,6 +1383,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<string[]> {
         return this.stories.downloadMany(userId, folder, amount)
     }
+    /**
+     * @deprecated Use `client.message.downloadVisualMedia(message, folder, filename)` instead.
+     */
     public downloadVisualMedia(
         message: IGMessage | Record<string, unknown>,
         folder = '.',
@@ -1039,6 +1393,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     ): Promise<string> {
         return this.message.downloadVisualMedia(message, folder, filename)
     }
+    /**
+     * @deprecated Use `client.message.tryDownloadVisualMedia(message, folder, filename)` instead.
+     */
     public tryDownloadVisualMedia(
         message: IGMessage | Record<string, unknown>,
         folder = '.',
@@ -1047,26 +1404,44 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.tryDownloadVisualMedia(message, folder, filename)
     }
 
+    /**
+     * @deprecated Use `client.message.markUnread(threadId)` instead.
+     */
     public markUnread(threadId: string | number): Promise<boolean> {
         return this.message.markUnread(threadId)
     }
 
+    /**
+     * @deprecated Use `client.threads.hide(threadId, moveToSpam)` instead.
+     */
     public hideThread(threadId: string | number, moveToSpam = false): Promise<boolean> {
         return this.threads.hide(threadId, moveToSpam)
     }
 
+    /**
+     * @deprecated Use `client.threads.updateTitle(threadId, title)` instead.
+     */
     public updateThreadTitle(threadId: string | number, title: string): Promise<boolean> {
         return this.threads.updateTitle(threadId, title)
     }
 
+    /**
+     * @deprecated Use `client.threads.mute(threadId, revert)` instead.
+     */
     public muteThread(threadId: string | number, revert = false): Promise<boolean> {
         return this.threads.mute(threadId, revert)
     }
 
+    /**
+     * @deprecated Use `client.threads.unmute(threadId)` instead.
+     */
     public unmuteThread(threadId: string | number): Promise<boolean> {
         return this.threads.unmute(threadId)
     }
 
+    /**
+     * @deprecated Use `client.threads.addUsers(threadId, userIds)` instead.
+     */
     public addThreadUsers(
         threadId: string | number,
         userIds: ReadonlyArray<string | number>
@@ -1074,6 +1449,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.addUsers(threadId, userIds)
     }
 
+    /**
+     * @deprecated Use `client.threads.removeUsers(threadId, userIds)` instead.
+     */
     public removeThreadUsers(
         threadId: string | number,
         userIds: ReadonlyArray<string | number>
@@ -1081,6 +1459,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.removeUsers(threadId, userIds)
     }
 
+    /**
+     * @deprecated Use `client.threads.addAdmins(threadId, userIds)` instead.
+     */
     public addThreadAdmins(
         threadId: string | number,
         userIds: ReadonlyArray<string | number>
@@ -1088,6 +1469,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.addAdmins(threadId, userIds)
     }
 
+    /**
+     * @deprecated Use `client.threads.removeAdmins(threadId, userIds)` instead.
+     */
     public removeThreadAdmins(
         threadId: string | number,
         userIds: ReadonlyArray<string | number>
@@ -1095,22 +1479,37 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.removeAdmins(threadId, userIds)
     }
 
+    /**
+     * @deprecated Use `client.threads.leaveThread(threadId)` instead.
+     */
     public leaveThread(threadId: string | number): Promise<boolean> {
         return this.threads.leaveThread(threadId)
     }
 
+    /**
+     * @deprecated Use `client.threads.muteMentions(threadId, revert)` instead.
+     */
     public muteThreadMentions(threadId: string | number, revert = false): Promise<boolean> {
         return this.threads.muteMentions(threadId, revert)
     }
 
+    /**
+     * @deprecated Use `client.threads.unmuteMentions(threadId)` instead.
+     */
     public unmuteThreadMentions(threadId: string | number): Promise<boolean> {
         return this.threads.unmuteMentions(threadId)
     }
 
+    /**
+     * @deprecated Use `client.threads.createGroup(userIds, title)` instead.
+     */
     public createThreadGroup(userIds: ReadonlyArray<string | number>, title = ''): Promise<string> {
         return this.threads.createGroup(userIds, title)
     }
 
+    /**
+     * @deprecated Use `client.threads.requestApprove(threadId)` instead.
+     */
     public approveThreadRequest(threadId: string | number): Promise<boolean> {
         return this.threads.requestApprove(threadId)
     }
@@ -1120,13 +1519,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      *
      * @param threadId - Direct thread id.
      * @returns The current theme, or `null` when the thread has none.
+     * @deprecated Use `client.threads.thread(threadId, 1)` and read `.theme` from the result instead.
      */
     public async threadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
         const thread = await this.threads.thread(threadId, 1)
         return thread.theme
     }
 
-    /** Descriptive alias for `threadTheme`. */
+    /** Descriptive alias for `threadTheme`.
+     * @deprecated Use `client.threads.thread(threadId, 1)` and read `.theme` from the result instead.
+     */
     public getThreadTheme(threadId: string | number): Promise<IGThreadTheme | null> {
         return this.threadTheme(threadId)
     }
@@ -1135,12 +1537,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * Lists the themes Direct offers for a thread (Customize chat → Theme).
      *
      * @returns Themes accepted by `setThreadTheme`.
+     * @deprecated Use `client.threads.selectableThemes()` instead.
      */
     public selectableThreadThemes(): Promise<IGSelectableThreadTheme[]> {
         return this.threads.selectableThemes()
     }
 
-    /** Descriptive alias for `selectableThreadThemes`. */
+    /** Descriptive alias for `selectableThreadThemes`.
+     * @deprecated Use `client.threads.selectableThemes()` instead.
+     */
     public listThreadThemes(): Promise<IGSelectableThreadTheme[]> {
         return this.selectableThreadThemes()
     }
@@ -1153,6 +1558,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @param threadId - Direct thread id.
      * @param themeId - Selectable theme id.
      * @returns The applied theme and the raw result.
+     * @deprecated Use `client.threads.setTheme(threadId, themeId)` instead.
      */
     public setThreadTheme(
         threadId: string | number,
@@ -1161,7 +1567,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.threads.setTheme(threadId, themeId)
     }
 
-    /** Descriptive alias for `setThreadTheme`. */
+    /** Descriptive alias for `setThreadTheme`.
+     * @deprecated Use `client.threads.setTheme(threadId, themeId)` instead.
+     */
     public changeThreadTheme(
         threadId: string | number,
         themeId: string | number
@@ -1169,10 +1577,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.setThreadTheme(threadId, themeId)
     }
 
+    /**
+     * @deprecated Use `client.markOnlineUseCase.run(options)` instead.
+     */
     public markOnline(options: MarkOnlineOptions = {}): Promise<MarkOnlineResult> {
         return this.markOnlineUseCase.run(options)
     }
 
+    /**
+     * @deprecated Use `client.typingEffectUseCase.run(threadId, options)` instead.
+     */
     public typingEffect(
         threadId: string | number,
         options: TypingEffectOptions = {}
@@ -1180,6 +1594,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.typingEffectUseCase.run(threadId, options)
     }
 
+    /**
+     * @deprecated Use `client.typingEffectUseCase.stop(threadId, clientContext)` instead.
+     */
     public stopTypingEffect(
         threadId: string | number,
         clientContext?: string
@@ -1187,6 +1604,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.typingEffectUseCase.stop(threadId, clientContext)
     }
 
+    /**
+     * @deprecated Use `client.reactionEffectUseCase.run(threadId, itemId, emoji, options)` instead.
+     */
     public reactionEffect(
         threadId: string | number,
         itemId: string,
@@ -1196,6 +1616,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.reactionEffectUseCase.run(threadId, itemId, emoji, options)
     }
 
+    /**
+     * @deprecated Use `client.message.upload(source, options)` instead.
+     */
     public upload(
         source: Parameters<MessageCoordinator['upload']>[0],
         options: Parameters<MessageCoordinator['upload']>[1] = {}
@@ -1308,6 +1731,29 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         ] as const) {
             if (stored[key] !== undefined) session[key] = stored[key]
         }
+        // Identity is restored from the `sessionid` cookie only: the cookie
+        // carries the `ds_user_id` prefix (`<id>%3A...`), so a stored user id
+        // that disagrees with the cookie is discarded, and without any
+        // `sessionid` there is no identity to restore at all — a stale
+        // authorization header must never resurrect a logged-out account.
+        // A cookie without a parseable prefix keeps the stored id, since
+        // some sessionids are opaque.
+        const sessionId = session.cookies.sessionid
+        const cookieUserId = sessionId ? sessionUserIdFromCookie(sessionId) : undefined
+        if (cookieUserId) {
+            session.userId = cookieUserId
+        } else if (!sessionId) {
+            session.userId = undefined
+            session.username = undefined
+            session.authorization = undefined
+            session.authorizationData = undefined
+        }
+        // The request context keeps its own copies of the device identity:
+        // point it at the restored session values instead of the fresh uuids
+        // generated by the factory, otherwise requests would use a different
+        // device than the one the session was saved with.
+        context.uuids = session.uuids
+        context.device = session.deviceSettings
         context.cookies = session.cookies
         context.userId = session.userId
         context.authorizationData = session.authorizationData
@@ -1351,7 +1797,18 @@ export interface IGClient<TPluginEvents = Record<string, never>> extends IGClien
 
 export const IGClient = IGClientImpl as unknown as {
     new (options?: IGClientOptions, logger?: Logger): IGClient
+    new (dependencies: IGClientDependencies): IGClient
 }
+
+const isIGClientDependencies = (
+    value: IGClientOptions | IGClientDependencies
+): value is IGClientDependencies =>
+    typeof value === 'object' &&
+    value !== null &&
+    'env' in value &&
+    'api' in value &&
+    'publicApi' in value &&
+    'graphqlApi' in value
 
 const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
@@ -1370,4 +1827,13 @@ const unquoteRur = (value: string): string => {
     return trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')
         ? trimmed.slice(1, -1)
         : trimmed
+}
+
+/**
+ * Read the `ds_user_id` prefix of a `sessionid` cookie (`<id>%3A...`).
+ * Returns `undefined` when the cookie has no parseable numeric prefix.
+ */
+const sessionUserIdFromCookie = (sessionId: string): string | undefined => {
+    const match = /^(\d+)(?:%3A|:)/i.exec(sessionId.trim())
+    return match?.[1]
 }

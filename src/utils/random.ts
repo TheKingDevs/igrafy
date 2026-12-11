@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 
 export const generateToken = (size = 10): string => {
     const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -13,8 +13,15 @@ export const generateJazoest = (symbols: string): string => {
 
 export const generateUuid = (): string => randomUUID()
 
-export const generateAndroidDeviceId = (): string =>
-    `android-${createHash('sha256').update(String(Date.now())).digest('hex').slice(0, 16)}`
+/**
+ * Unpredictable Android device id: 8 random bytes as 16 hex digits.
+ *
+ * A timestamp hash is predictable (same millisecond yields the same id and
+ * the value can be brute-forced), which makes every fresh client look like
+ * a new device minted at a known time. `randomBytes` keeps the id
+ * unguessable while preserving the `android-<16 hex>` shape.
+ */
+export const generateAndroidDeviceId = (): string => `android-${randomBytes(8).toString('hex')}`
 
 /** DM mutation token: a 19-digit decimal string within Instagram's accepted range. */
 export const mutationToken = (): string => {

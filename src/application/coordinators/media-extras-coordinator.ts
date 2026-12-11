@@ -4,7 +4,9 @@ import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { resolveMedia, safeFilename } from '@infra/media/media.js'
 import { instagramWebGraphqlUrl } from '@shared/instagram-links.js'
+import type { HttpClientPort } from '@application/ports/http-client.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { isRecord } from '@utils/record.js'
 import {
     asJsonRecord,
     asJsonRecords,
@@ -22,7 +24,7 @@ import {
 
 /** Dependencies for the media, live, crossposting and download helpers. */
 type MediaUploadApi = PrivateApiPort & {
-    readonly context: { readonly domain: string; readonly fetchImpl: typeof fetch }
+    readonly context: { readonly domain: string; readonly fetchImpl: HttpClientPort }
 }
 
 export interface MediaExtrasCoordinatorDependencies extends ContentCoordinatorDependencies {
@@ -89,9 +91,6 @@ const FB_SURFACES: JsonRecord[] = [
     { source_surface: 'FEED', destination_app: 'FB', destination_surface: 'FEED' },
     { source_surface: 'REELS', destination_app: 'FB', destination_surface: 'REELS' }
 ]
-
-const isRecord = (value: unknown): value is JsonRecord =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const stringValue = (record: JsonRecord, keys: readonly string[]): string | undefined => {
     for (const key of keys) {
