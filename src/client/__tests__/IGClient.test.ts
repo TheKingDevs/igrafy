@@ -2,9 +2,31 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createNoopLogger } from '@application/ports/logger.js'
 import { MemorySessionStore } from '@infra/session/session-store.js'
+import type { SessionData } from '@domain/types/session.js'
+import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import { IGClient } from '@client/IGClient.js'
 
 const SESSION_ID = '1234567890123456789012345678901234'
+
+const storedSession = (overrides: Partial<SessionData> = {}): SessionData => ({
+    version: 1,
+    username: 'stored-user',
+    userId: '111',
+    cookies: { sessionid: '999%3Aabcdefghijklmnopqrstuvwxyz0123456789', csrftoken: 'csrf-stored' },
+    deviceSettings: IG_DEFAULT_DEVICE,
+    uuids: {
+        phoneId: 'phone-stored',
+        uuid: 'uuid-stored',
+        clientSessionId: 'session-stored',
+        advertisingId: 'adid-stored',
+        androidDeviceId: 'android-stored',
+        requestId: 'request-stored',
+        traySessionId: 'tray-stored'
+    },
+    authorization: 'Bearer stored-authorization',
+    mid: 'mid-stored',
+    ...overrides
+})
 
 describe('IGClient', () => {
     it('logs in with a session id, persists it and delegates sends', async () => {
@@ -415,5 +437,74 @@ describe('IGClient', () => {
 
         await assert.rejects(() => client.setThreadTheme('123', '../456'), TypeError)
         assert.equal(urls.length, before)
+    })
+
+    it('reuses the stored device identity and derives the user id from the sessionid cookie', async () => {
+        const store = new MemorySessionStore()
+        await store.save(storedSession())
+        const captured: Array<Record<string, string>> = []
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            const record: Record<string, string> = {}
+            new Headers(init?.headers).forEach((value, key) => {
+                record[key] = value
+            })
+            captured.push(record)
+            return new Response(JSON.stringify({ status: 'ok' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const client = new IGClient(
+            { sessionStore: store, fetchImpl, realtime: { autoConnect: false } },
+            createNoopLogger()
+        )
+
+        await client.init()
+
+        // The stored user id ('111') disagrees with the sessionid cookie
+        // prefix ('999'): the cookie wins.
+        assert.equal(client.userId, '999')
+        assert.equal(client.uuid, 'uuid-stored')
+        assert.equal(client.phoneId, 'phone-stored')
+        assert.equal(client.androidDeviceId, 'android-stored')
+        assert.equal(client.sessionId, '999%3Aabcdefghijklmnopqrstuvwxyz0123456789')
+
+        await client.request('direct_v2/inbox/')
+        const headers = captured.at(-1) ?? {}
+        assert.equal(headers['x-ig-device-id'], 'uuid-stored')
+        assert.equal(headers['x-ig-android-id'], 'android-stored')
+        assert.equal(headers['x-ig-family-device-id'], 'phone-stored')
+        assert.equal(headers['ig-u-ds-user-id'], '999')
+    })
+
+    it('drops identity restored without a sessionid cookie', async () => {
+        const store = new MemorySessionStore()
+        await store.save(storedSession({ cookies: { csrftoken: 'csrf-stored' } }))
+        const client = new IGClient(
+            {
+                sessionStore: store,
+                fetchImpl: async () => new Response('{}'),
+                realtime: { autoConnect: false }
+            },
+            createNoopLogger()
+        )
+
+        await client.init()
+
+        assert.equal(client.userId, '')
+        assert.equal(client.getCredentials(), null)
+        await assert.rejects(() => client.request('direct_v2/inbox/'), /Authentication required/)
+    })
+
+    it('exposes the explore and fundraiser coordinators as lazy singletons', () => {
+        const client = new IGClient(
+            { fetchImpl: async () => new Response('{}'), realtime: { autoConnect: false } },
+            createNoopLogger()
+        )
+
+        assert.equal(client.explore, client.explore)
+        assert.equal(client.fundraiser, client.fundraiser)
+        assert.equal(typeof client.explore.explore, 'function')
+        assert.equal(typeof client.fundraiser.standaloneFundraiserInfo, 'function')
     })
 })
