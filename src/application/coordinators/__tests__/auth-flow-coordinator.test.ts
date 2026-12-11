@@ -115,7 +115,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
             return options.responses?.[endpoint] ?? options.response ?? { status: 'ok' }
         }
     }
-    const coordinator = new AuthFlowCoordinator({ api: api as never, context, session })
+    const coordinator = new AuthFlowCoordinator({ api, context, session })
     return { coordinator, calls, context, session }
 }
 
@@ -441,6 +441,86 @@ describe('AuthFlowCoordinator CAA flows', () => {
             calls.at(-1)?.endpoint,
             'bloks/async_action/com.bloks.www.ap.two_step_verification.code_entry_async/'
         )
+    })
+
+    it('auto-prepares the access context when caaLoginSendRequest has none', async () => {
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                '/graphql_www': { data: { usdid_registration: { success: true } } },
+                'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/':
+                    {
+                        status: 'ok',
+                        layout: {
+                            bloks_payload: {
+                                data: [
+                                    {
+                                        data: {
+                                            key: 'CAA_ACCOUNT_ACCESS_CONTEXT:aac',
+                                            initial: 'aac-1'
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                'attestation/create_android_keystore/': {
+                    challenge_nonce: 'nonce-1',
+                    key_nonce: 'key-1'
+                },
+                'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/': {
+                    status: 'ok'
+                },
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/': {
+                    status: 'ok'
+                }
+            }
+        })
+        assert.equal((session as JsonRecord).caaAac, undefined)
+
+        const result = await coordinator.caaLoginSendRequest('user@example.com', { password: '' })
+
+        assert.equal(result.status, 'ok')
+        assert.equal((session as JsonRecord).caaAac, 'aac-1')
+        assert.deepEqual(
+            calls.map((call) => call.endpoint),
+            [
+                '/graphql_www',
+                'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/',
+                'attestation/create_android_keystore/',
+                'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/',
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'
+            ]
+        )
+    })
+
+    it('normalizes an 8-digit backup code in the CAA two-factor path', async () => {
+        const { coordinator, calls, session } = makeHarness()
+        session.caaAac = 'aac-1'
+        await coordinator.caaResolveTwoFactor('1234 5678', {
+            entry: 'entry-ctx',
+            codeEntry: 'code-ctx',
+            submit: 'submit-ctx'
+        })
+
+        const submit = parseParams(calls.at(-1)!)
+        assert.equal(
+            calls.at(-1)?.endpoint,
+            'bloks/async_action/com.bloks.www.ap.two_step_verification.code_entry_async/'
+        )
+        assert.equal(asRecord(submit.client_input_params).code, '12345678')
+    })
+
+    it('keeps a 6-digit TOTP code untouched in the CAA two-factor path', async () => {
+        const { coordinator, calls, session } = makeHarness()
+        session.caaAac = 'aac-1'
+        await coordinator.caaResolveTwoFactor('123456', {
+            entry: 'entry-ctx',
+            codeEntry: 'code-ctx',
+            submit: 'submit-ctx'
+        })
+
+        const submit = parseParams(calls.at(-1)!)
+        assert.equal(asRecord(submit.client_input_params).code, '123456')
     })
 })
 

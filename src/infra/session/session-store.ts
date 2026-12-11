@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { SessionData, SessionStore } from '@domain/types/session.js'
 
@@ -35,6 +35,9 @@ export class FileSessionStore implements SessionStore {
     public async save(session: SessionData): Promise<void> {
         await mkdir(dirname(this.path), { recursive: true })
         await writeFile(this.path, `${JSON.stringify(session, null, 2)}\n`, { mode: 0o600 })
+        // `mode` only applies when the file is created; restrict it even
+        // when it already existed with looser permissions.
+        await chmod(this.path, 0o600).catch(() => undefined)
     }
 
     public async clear(): Promise<void> {

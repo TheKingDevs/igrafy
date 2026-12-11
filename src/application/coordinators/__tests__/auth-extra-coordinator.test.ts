@@ -81,7 +81,7 @@ const makeHarness = (response: Record<string, unknown> = { status: 'ok' }) => {
         }
     } as unknown as RequestContext
 
-    const coordinator = new AuthExtraCoordinator({ api: api as never, context, session })
+    const coordinator = new AuthExtraCoordinator({ api, context, session })
     return { coordinator, calls, context, session }
 }
 
@@ -142,7 +142,7 @@ describe('AuthExtraCoordinator auth helpers', () => {
         }
         const { session, context } = makeHarness()
         const coordinator = new AuthExtraCoordinator({
-            api: api as never,
+            api,
             context,
             session,
             logger: {

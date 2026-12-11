@@ -20,8 +20,7 @@ import {
     INSTAGRAM_WWW_ORIGIN,
     INSTAGRAM_WWW_URL
 } from '@shared/instagram-links.js'
-
-type JsonRecord = Record<string, unknown>
+import { asRecord, isRecord, type JsonRecord } from '@utils/record.js'
 
 /** Verification channels supported by the Bloks two-step flow. */
 export type TwoFactorMethod = 'sms' | 'totp' | 'backup'
@@ -102,12 +101,7 @@ const AP_2SV_CHALLENGE_PICKER_ASYNC =
 const AP_2SV_APPROVE_DEVICE = 'com.bloks.www.ap.two_step_verification.approve_from_another_device'
 const AAC_KEY = 'CAA_ACCOUNT_ACCESS_CONTEXT:aac'
 
-const isRecord = (value: unknown): value is JsonRecord =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-
 const compact = (value: unknown): string => JSON.stringify(value)
-
-const asRecord = (value: unknown): JsonRecord => (isRecord(value) ? value : {})
 
 const parseJson = (text: string): unknown => {
     try {
@@ -180,7 +174,7 @@ const extractContextData = (result: JsonRecord, appId: string): string => {
         for (const pattern of patterns) {
             const match = pattern.exec(text)
             if (!match) continue
-            const parsed = parseJson(match[1]!)
+            const parsed = parseJson(match[1] ?? '')
             if (typeof parsed === 'string' && parsed) return parsed
         }
         const embedded = parseJson(text)
@@ -198,7 +192,7 @@ const parenthesizedExpression = (value: string, start: number): string => {
     let inString = false
     let escaped = false
     for (let index = start; index < value.length; index += 1) {
-        const character = value[index]!
+        const character = value[index] ?? ''
         if (inString) {
             if (escaped) escaped = false
             else if (character === '\\') escaped = true
@@ -221,7 +215,7 @@ const expressionItems = (value: string): string[] => {
     const items: string[] = []
     let index = 1
     while (index < value.length - 1) {
-        const character = value[index]!
+        const character = value[index] ?? ''
         if (/\s/.test(character)) {
             index += 1
             continue
@@ -237,7 +231,7 @@ const expressionItems = (value: string): string[] => {
             let end = index + 1
             let escaped = false
             while (end < value.length) {
-                const current = value[end]!
+                const current = value[end] ?? ''
                 if (escaped) escaped = false
                 else if (current === '\\') escaped = true
                 else if (current === '"') {
@@ -273,16 +267,16 @@ const extractParamMaps = (result: JsonRecord, appId: string): JsonRecord[] => {
             if (!expression) continue
             const items = expressionItems(expression)
             if (items.length !== 3 || items[0] !== 'f4i') continue
-            const keys = expressionItems(items[1]!)
-            const values = expressionItems(items[2]!)
+            const keys = expressionItems(items[1] ?? '')
+            const values = expressionItems(items[2] ?? '')
             if (keys[0] !== 'dkc' || values[0] !== 'dkc' || keys.length !== values.length) continue
             const map: JsonRecord = {}
             for (let index = 1; index < keys.length; index += 1) {
-                const rawKey = keys[index]!
+                const rawKey = keys[index] ?? ''
                 if (!rawKey.startsWith('"')) continue
                 const key = parseJson(rawKey)
                 if (typeof key !== 'string') continue
-                const rawValue = values[index]!
+                const rawValue = values[index] ?? ''
                 map[key] = rawValue.startsWith('"') ? parseJson(rawValue) : rawValue
             }
             maps.push(map)
@@ -397,6 +391,12 @@ const methodChallenge = (method: TwoFactorMethod): string =>
     method === 'backup' ? 'backup_codes' : method
 
 const normalizeBackupCode = (code: string): string => code.trim().replace(/[\s-]+/g, '')
+
+/** Normalize an 8-digit backup code (strip spaces/dashes); other codes pass through untouched. */
+const normalizeVerificationCode = (code: string): string => {
+    const normalized = normalizeBackupCode(code)
+    return /^\d{8}$/.test(normalized) ? normalized : code
+}
 
 const base64Url = (value: Buffer): string => value.toString('base64url')
 
@@ -676,14 +676,25 @@ export class AuthFlowCoordinator {
         return true
     }
 
-    /** Send the CAA credentials request for a contact point. */
+    /**
+     * Send the CAA credentials request for a contact point.
+     *
+     * When no account access context is available yet, the preflight
+     * (`caaLoginPrepare`) runs first instead of failing: callers such as
+     * `login-caa.ts` can send credentials without preparing explicitly.
+     */
     public async caaLoginSendRequest(
         email: string,
         options: { readonly password?: string; readonly clientData?: JsonRecord } = {}
     ): Promise<JsonRecord> {
         const { session, context } = this.deps
+        if (!this.aac()) {
+            const prepared = await this.caaLoginPrepare(email)
+            if (!prepared || !this.aac()) {
+                throw new Error('CAA login requires a prepared account access context')
+            }
+        }
         const aac = this.aac()
-        if (!aac) throw new Error('CAA login requires a prepared account access context')
 
         const password = options.password ?? ''
         const encrypted = password.startsWith('#PWD_')
@@ -824,7 +835,9 @@ export class AuthFlowCoordinator {
                     : ''
             if (code) {
                 this.twoFactorState.entryContext = ''
-                twoStep = await this.caaResolveTwoFactor(code)
+                // An 8-digit code is a backup code: normalize it the same
+                // way the legacy two-factor flow does before submitting.
+                twoStep = await this.caaResolveTwoFactor(normalizeVerificationCode(code))
             } else if (requestedMethod) {
                 const selection = await this.caaSelectTwoFactor(requestedMethod)
                 twoStep = { ...selection }
@@ -1056,7 +1069,7 @@ export class AuthFlowCoordinator {
             client_input_params: {
                 auth_secure_device_id: '',
                 aac: this.aac(),
-                code: String(code),
+                code: normalizeVerificationCode(String(code)),
                 family_device_id: session.uuids.phoneId,
                 device_id: session.uuids.androidDeviceId,
                 machine_id: context.mid ?? ''
@@ -1154,7 +1167,7 @@ export class AuthFlowCoordinator {
             client_input_params: {
                 auth_secure_device_id: '',
                 aac: this.aac(),
-                code: String(code),
+                code: normalizeVerificationCode(String(code)),
                 family_device_id: session.uuids.phoneId,
                 device_id: session.uuids.androidDeviceId,
                 machine_id: context.mid ?? ''
