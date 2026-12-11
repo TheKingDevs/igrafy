@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import type { SessionData } from '@domain/types/session.js'
 import { GeneralCoordinator } from '@application/coordinators/general-coordinator.js'
+import { makeRequestContext } from '../../../__tests__/factories.js'
 
 describe('GeneralCoordinator', () => {
     it('posts the expose experiment with default device data', async () => {
@@ -10,13 +11,14 @@ describe('GeneralCoordinator', () => {
         let data: Record<string, unknown> = {}
         const coordinator = new GeneralCoordinator({
             api: {
+                headers: () => ({}),
                 request: async (target: string, body: Record<string, unknown>) => {
                     endpoint = target
                     data = body
                     return { status: 'ok' }
                 }
             },
-            context: {},
+            context: makeRequestContext(),
             session: {
                 version: 1,
                 cookies: {},
@@ -31,7 +33,7 @@ describe('GeneralCoordinator', () => {
                     traySessionId: 'tray-1'
                 }
             } as SessionData
-        } as never)
+        })
 
         assert.deepEqual(await coordinator.expose(), { status: 'ok' })
         assert.equal(endpoint, 'qe/expose/')
