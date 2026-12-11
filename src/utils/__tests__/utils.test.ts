@@ -4,6 +4,7 @@ import {
     buildAuthorizationHeader,
     decodeShortcode,
     encodeShortcode,
+    generateAndroidDeviceId,
     generateToken,
     jsonIds,
     parseAuthorizationHeader
@@ -22,6 +23,13 @@ describe('public utilities', () => {
     it('generates bounded random tokens', () => {
         assert.equal(generateToken(12).length, 12)
         assert.notEqual(generateToken(12), generateToken(12))
+    })
+
+    it('generates unpredictable android device ids', () => {
+        const first = generateAndroidDeviceId()
+        const second = generateAndroidDeviceId()
+        assert.match(first, /^android-[0-9a-f]{16}$/)
+        assert.notEqual(first, second)
     })
 
     it('builds and parses IGT authorization headers', () => {
