@@ -6,18 +6,34 @@ export interface ErrorData {
     [key: string]: unknown
 }
 
+/**
+ * Optional context attached to an error. Only allow-listed, non-secret
+ * fields may go here (outcome markers, reasons, statuses) — never tokens,
+ * cookies, passwords or response bodies.
+ */
+export interface InstagramErrorExtras {
+    readonly caaInitialOutcome?: Readonly<Record<string, unknown>>
+}
+
 export class InstagramError extends Error {
     public readonly data: ErrorData
     public readonly status?: number
     public readonly code?: number
     public readonly errorType?: string
     public readonly response?: Response
+    /**
+     * Sanitized summary of the first CAA attempt, retained when a later
+     * fallback also fails so the initial outcome is not lost. Set by the
+     * login flow; `undefined` when no CAA attempt ran.
+     */
+    public caaInitialOutcome?: Readonly<Record<string, unknown>>
 
     public constructor(
         message: string,
         data: ErrorData = {},
         status?: number,
-        response?: Response
+        response?: Response,
+        extras: InstagramErrorExtras = {}
     ) {
         super(message || data.message || 'Instagram error')
         this.name = new.target.name
@@ -26,6 +42,7 @@ export class InstagramError extends Error {
         this.code = Number(data.code ?? status) || undefined
         this.errorType = data.error_type === undefined ? undefined : String(data.error_type)
         this.response = response
+        this.caaInitialOutcome = extras.caaInitialOutcome
         Object.setPrototypeOf(this, new.target.prototype)
         Error.captureStackTrace?.(this, new.target)
     }
@@ -173,6 +190,140 @@ export class ValidationError extends Error {
     }
 }
 
+/** Constructor shape shared by every error class mapped from a failed response. */
+export type ErrorResponseConstructor = new (
+    message: string,
+    data: ErrorData,
+    status?: number,
+    response?: Response
+) => InstagramError
+
+/**
+ * One declarative row of the private-API error mapping.
+ *
+ * Rows are evaluated in order by {@link errorFromResponse}; the first row
+ * whose constraints all hold wins. `status: '*'` matches any HTTP status.
+ * `message` is an exact match when a string and a substring/expression test
+ * when a RegExp. `match` covers payload-dependent cases (challenge payloads,
+ * `two_factor_info`, feedback text) that a plain string comparison cannot
+ * express. `buildMessage` rewrites the message only when the reference
+ * behaviour does so (feedback suffix, fixed proxy message, defaults).
+ */
+export interface ErrorResponseRule {
+    readonly status: number | '*'
+    readonly errorType?: string
+    readonly message?: string | RegExp
+    readonly match?: (data: ErrorData, message: string, errorType: string) => boolean
+    readonly buildMessage?: (message: string, data: ErrorData) => string
+    readonly error: ErrorResponseConstructor
+}
+
+const challengeField = (data: ErrorData, key: string): string => {
+    const challenge = data.challenge
+    if (!challenge || typeof challenge !== 'object') return ''
+    return String((challenge as Record<string, unknown>)[key] ?? '')
+}
+
+const feedbackMessage = (data: ErrorData): string => String(data.feedback_message ?? '')
+
+/**
+ * Declarative mapping from failed private-API responses to error classes.
+ * Keep rows in precedence order: the global "please wait" row first, then
+ * the HTTP 400 payload rows in the same order the previous switch used,
+ * then the 401/403 login rows. Unmatched statuses fall through to the
+ * per-status fallbacks in {@link errorFromResponse}.
+ */
+export const ERROR_RESPONSE_RULES: readonly ErrorResponseRule[] = [
+    {
+        status: '*',
+        message: /Please wait a few minutes/,
+        error: PleaseWaitFewMinutes
+    },
+    {
+        status: 400,
+        match: (data, _message, errorType) =>
+            Boolean(data.two_factor_info) || errorType === 'two_factor_required',
+        buildMessage: (message) => message || 'Two-factor authentication required',
+        error: TwoFactorRequired
+    },
+    {
+        status: 400,
+        message: 'challenge_required',
+        match: (data) => challengeField(data, 'url').includes('/suspended/'),
+        error: AccountSuspended
+    },
+    {
+        status: 400,
+        message: 'challenge_required',
+        match: (data) => challengeField(data, 'type') === 'selfie_captcha',
+        error: ChallengeSelfieCaptcha
+    },
+    {
+        status: 400,
+        message: 'challenge_required',
+        match: (data) => challengeField(data, 'type') === 'recaptcha',
+        error: RecaptchaChallengeForm
+    },
+    {
+        status: 400,
+        message: 'challenge_required',
+        match: (data) => challengeField(data, 'type') === 'select_contact_point_recovery',
+        error: SelectContactPointRecoveryForm
+    },
+    { status: 400, message: 'challenge_required', error: ChallengeRequired },
+    {
+        status: 400,
+        message: 'feedback_required',
+        match: (data) => feedbackMessage(data).toLowerCase().includes('signup'),
+        buildMessage: (message, data) => `${message}: ${feedbackMessage(data)}`,
+        error: SignupSpamError
+    },
+    {
+        status: 400,
+        message: 'feedback_required',
+        buildMessage: (message, data) => `${message}: ${feedbackMessage(data)}`,
+        error: FeedbackRequired
+    },
+    { status: 400, message: 'consent_required', error: ConsentRequired },
+    { status: 400, message: 'geoblock_required', error: GeoBlockRequired },
+    { status: 400, message: 'checkpoint_required', error: CheckpointRequired },
+    { status: 400, errorType: 'sentry_block', error: SentryBlock },
+    { status: 400, errorType: 'rate_limit_error', error: RateLimitError },
+    { status: 400, errorType: 'bad_password', error: BadPassword },
+    { status: 400, errorType: 'needs_upgrade', error: NeedsUpgradeError },
+    { status: 400, errorType: 'invalid_nonce', error: InvalidNonce },
+    { status: 400, errorType: 'proxy_address_is_blocked', error: ProxyAddressIsBlocked },
+    {
+        status: 400,
+        message: /direct message request/,
+        error: DirectMessageRequestsDisabled
+    },
+    {
+        status: 400,
+        message: /Not authorized to view user/,
+        error: PrivateAccount
+    },
+    {
+        status: 400,
+        message: /Media is unavailable|has been deleted/,
+        error: MediaUnavailable
+    },
+    {
+        status: 400,
+        message: /The username you entered/,
+        buildMessage: () => 'Instagram blocked this IP address; use a quality proxy',
+        error: BadCredentials
+    },
+    {
+        status: 401,
+        match: (_data, message, errorType) =>
+            message === 'login_required' || errorType === 'client_login_required',
+        buildMessage: (message) => message || 'Login required',
+        error: ClientLoginRequired
+    },
+    { status: 403, message: 'login_required', error: LoginRequired }
+]
+
 /** Map a failed private-API response to the closest reference implementation exception. */
 export const errorFromResponse = (
     status: number,
@@ -182,89 +333,21 @@ export const errorFromResponse = (
     const message = String(data.message ?? '')
     const errorType = String(data.error_type ?? '')
 
-    if (message.includes('Please wait a few minutes')) {
-        return new PleaseWaitFewMinutes(message, data, status, response)
+    for (const rule of ERROR_RESPONSE_RULES) {
+        if (rule.status !== '*' && rule.status !== status) continue
+        if (rule.errorType !== undefined && rule.errorType !== errorType) continue
+        if (typeof rule.message === 'string' && rule.message !== message) continue
+        if (rule.message instanceof RegExp && !rule.message.test(message)) continue
+        if (rule.match && !rule.match(data, message, errorType)) continue
+        return new rule.error(rule.buildMessage?.(message, data) ?? message, data, status, response)
     }
 
     switch (status) {
-        case 400: {
-            if (data.two_factor_info || errorType === 'two_factor_required') {
-                return new TwoFactorRequired(
-                    message || 'Two-factor authentication required',
-                    data,
-                    status,
-                    response
-                )
-            }
-            if (message === 'challenge_required') {
-                const challenge = (data.challenge ?? {}) as { url?: string; type?: string }
-                if (String(challenge.url ?? '').includes('/suspended/')) {
-                    return new AccountSuspended(message, data, status, response)
-                }
-                if (challenge.type === 'selfie_captcha') {
-                    return new ChallengeSelfieCaptcha(message, data, status, response)
-                }
-                if (challenge.type === 'recaptcha') {
-                    return new RecaptchaChallengeForm(message, data, status, response)
-                }
-                if (challenge.type === 'select_contact_point_recovery') {
-                    return new SelectContactPointRecoveryForm(message, data, status, response)
-                }
-                return new ChallengeRequired(message, data, status, response)
-            }
-            if (message === 'feedback_required') {
-                const feedback = String(data.feedback_message ?? '')
-                if (feedback.toLowerCase().includes('signup')) {
-                    return new SignupSpamError(`${message}: ${feedback}`, data, status, response)
-                }
-                return new FeedbackRequired(`${message}: ${feedback}`, data, status, response)
-            }
-            if (message === 'consent_required')
-                return new ConsentRequired(message, data, status, response)
-            if (message === 'geoblock_required')
-                return new GeoBlockRequired(message, data, status, response)
-            if (message === 'checkpoint_required')
-                return new CheckpointRequired(message, data, status, response)
-            if (errorType === 'sentry_block')
-                return new SentryBlock(message, data, status, response)
-            if (errorType === 'rate_limit_error')
-                return new RateLimitError(message, data, status, response)
-            if (errorType === 'bad_password')
-                return new BadPassword(message, data, status, response)
-            if (errorType === 'needs_upgrade')
-                return new NeedsUpgradeError(message, data, status, response)
-            if (errorType === 'invalid_nonce')
-                return new InvalidNonce(message, data, status, response)
-            if (errorType === 'proxy_address_is_blocked') {
-                return new ProxyAddressIsBlocked(message, data, status, response)
-            }
-            if (message.includes('direct message request')) {
-                return new DirectMessageRequestsDisabled(message, data, status, response)
-            }
-            if (message.includes('Not authorized to view user')) {
-                return new PrivateAccount(message, data, status, response)
-            }
-            if (message.includes('Media is unavailable') || message.includes('has been deleted')) {
-                return new MediaUnavailable(message, data, status, response)
-            }
-            if (message.includes('The username you entered')) {
-                return new BadCredentials(
-                    'Instagram blocked this IP address; use a quality proxy',
-                    data,
-                    status,
-                    response
-                )
-            }
+        case 400:
             return new UnknownError(message || 'Unknown Instagram error', data, status, response)
-        }
         case 401:
-            if (message === 'login_required' || errorType === 'client_login_required') {
-                return new ClientLoginRequired(message || 'Login required', data, status, response)
-            }
             return new ClientUnauthorizedError(message || 'Unauthorized', data, status, response)
         case 403:
-            if (message === 'login_required')
-                return new LoginRequired(message, data, status, response)
             return new ClientForbiddenError(message, data, status, response)
         case 404:
             return new ClientNotFoundError(message || 'Endpoint not found', data, status, response)
