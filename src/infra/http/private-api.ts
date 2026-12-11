@@ -1,10 +1,11 @@
-import type { DeviceSettings } from '@domain/types/device.js'
-import type { SessionUuids } from '@domain/types/session.js'
+import type { SessionContext } from '@domain/types/session-context.js'
+import type { HttpClientPort } from '@application/ports/http-client.js'
 import type { Logger } from '@application/ports/logger.js'
 import {
     normalizeRequestOptions,
     type PrivateRequestOptions
 } from '@application/ports/private-api.js'
+import { isRecord } from '@utils/record.js'
 import { errorFromResponse, InstagramError } from '@domain/errors.js'
 import { idList, parseAuthorizationHeader, randomDelay, signedBody, sleep } from '@shared/utils.js'
 import {
@@ -22,34 +23,36 @@ import {
 } from '@shared/url-guard.js'
 import { instagramOrigin } from '@shared/instagram-links.js'
 
-export interface RequestContext {
-    domain: string
-    locale: string
-    country: string
-    countryCode: number
-    timezoneOffset: number
-    userAgent: string
-    device: DeviceSettings
-    uuids: SessionUuids
-    cookies: Record<string, string>
-    token: string
-    userId?: string
-    authorization?: string
-    authorizationData?: Record<string, unknown>
-    mid?: string
-    /** Signed device identity sent as `X-Meta-Usdid` once USDID is registered. */
-    usdidHeader?: string
-    igURur?: string
-    igWwwClaim?: string
+export type { SessionContext } from '@domain/types/session-context.js'
+
+/**
+ * Default minimum spacing between login (`login: true`) requests.
+ *
+ * Login steps share one device identity and are rate-limited aggressively:
+ * spacing them by about a second keeps the flow close to a human-paced
+ * client. Configurable per client through `IGClientOptions.loginRequestIntervalMs`;
+ * `0` disables the spacing (tests and callers that pace elsewhere).
+ */
+export const DEFAULT_LOGIN_REQUEST_INTERVAL_MS = 1000
+
+/**
+ * Request context for the private HTTP adapter.
+ *
+ * The session data half lives in the domain as {@link SessionContext}; this
+ * interface only adds the transport concerns (fetch implementation, logger,
+ * timeouts, last-response bookkeeping). Kept in `infra/http` for
+ * compatibility: existing imports of `RequestContext` from here keep working.
+ */
+export interface RequestContext extends SessionContext {
     logger: Logger
-    fetchImpl: typeof fetch
+    fetchImpl: HttpClientPort
     /** Optional low-level event sink; payloads are sanitized by the emitter. */
     emit?: (event: string, payload: unknown) => void
     proxyAgent?: unknown
     delayRange?: readonly [number, number]
     requestTimeout: number
     retries: number
-    /** Minimum spacing between login requests; mirrors the client's small delay. */
+    /** Minimum spacing between login requests; defaults to ~1s (see {@link DEFAULT_LOGIN_REQUEST_INTERVAL_MS}). */
     loginRequestIntervalMs?: number
     /** Opt-in throttle retry policy for credential-sending login requests. */
     loginThrottleRetry?: ThrottleRetryOptions
@@ -69,6 +72,18 @@ export class PrivateApi {
     private lastRequestAt = 0
 
     public constructor(public readonly context: RequestContext) {}
+
+    /**
+     * Drop the retained last response body/headers. The transport keeps the
+     * most recent JSON in `context.lastJson` for flows that read it (for
+     * example challenge/TOTP payloads); call `clearLastResponse()` after
+     * consuming such a payload so secrets do not linger in memory.
+     */
+    public clearLastResponse(): void {
+        this.context.lastJson = {}
+        this.context.lastResponse = undefined
+        this.context.lastHeaders = undefined
+    }
 
     private baseHeaders(): Record<string, string> {
         const ctx = this.context
@@ -239,7 +254,11 @@ export class PrivateApi {
         const requestUrl = PrivateApi.withParams(url, params)
 
         let body: BodyInit | undefined = options.body
-        const method = options.method ?? (body || options.data ? 'POST' : 'GET')
+        // An empty data object carries no payload: it must not force POST,
+        // otherwise bare reads such as `request('direct_v2/inbox/')` become
+        // POSTs and lose the idempotent retry budget.
+        const hasData = options.data !== undefined && Object.keys(options.data).length > 0
+        const method = options.method ?? (body || hasData ? 'POST' : 'GET')
         if (method === 'POST' && options.data && body === undefined) {
             headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
             const raw = JSON.stringify(options.data)
@@ -249,7 +268,18 @@ export class PrivateApi {
             }
         }
 
-        const init: RequestInit = { method, headers, body, signal: options.signal }
+        // `requestTimeout` is an abort deadline for the request, not a
+        // pre-request sleep: it is combined with the caller's signal (when
+        // present) so either one can cancel the fetch. A fetch
+        // implementation that ignores `signal` cannot enforce the deadline.
+        const timeoutSignal =
+            ctx.requestTimeout > 0 ? AbortSignal.timeout(ctx.requestTimeout) : undefined
+        const init: RequestInit = {
+            method,
+            headers,
+            body,
+            signal: combineAbortSignals(options.signal, timeoutSignal)
+        }
         if (ctx.proxyAgent)
             (init as RequestInit & { dispatcher?: unknown }).dispatcher = ctx.proxyAgent
         const bodyBytes =
@@ -273,12 +303,11 @@ export class PrivateApi {
         let attempt = 0
         for (;;) {
             if (options.login) {
-                const interval = ctx.loginRequestIntervalMs ?? 200
+                const interval = ctx.loginRequestIntervalMs ?? DEFAULT_LOGIN_REQUEST_INTERVAL_MS
                 const elapsed = Date.now() - this.lastRequestAt
                 if (this.lastRequestAt && elapsed < interval) await sleep(interval - elapsed)
             }
             if (ctx.delayRange && attempt > 0) await randomDelay(ctx.delayRange)
-            if (ctx.requestTimeout > 0) await sleep(ctx.requestTimeout)
 
             let response: Response
             const currentAttempt = attempt
@@ -298,7 +327,9 @@ export class PrivateApi {
                 this.lastRequestAt = Date.now()
                 response = await ctx.fetchImpl(requestUrl, init)
             } catch (error) {
-                if (attempt++ < retries) continue
+                // Only idempotent requests may be replayed: a POST that
+                // failed mid-flight may already have taken effect.
+                if (isIdempotentMethod(method) && attempt++ < retries) continue
                 throw error
             }
             ctx.lastResponse = response
@@ -370,8 +401,31 @@ export class PrivateApi {
                     await (throttle.delay ?? sleep)(delayMs)
                     continue
                 }
-                if ([429, 500, 502, 503, 504].includes(response.status) && attempt++ < retries)
+                // Idempotent requests may be retried on 429/5xx with bounded
+                // backoff honoring `Retry-After`. POSTs with side effects are
+                // never replayed here (login keeps its own throttle rule
+                // above); 401/403 are never retried.
+                if (
+                    isIdempotentMethod(method) &&
+                    [429, 500, 502, 503, 504].includes(response.status) &&
+                    attempt < retries
+                ) {
+                    attempt += 1
+                    const delayMs = throttleDelayMs(
+                        attempt,
+                        { baseDelayMs: 500, maxDelayMs: 10_000 },
+                        response.headers.get('retry-after')
+                    )
+                    ctx.logger.debug('private api retrying idempotent request', {
+                        method,
+                        url: redactUrl(requestUrl),
+                        status: response.status,
+                        attempt,
+                        delayMs
+                    })
+                    await sleep(delayMs)
                     continue
+                }
                 throw errorFromResponse(response.status, json, response)
             }
 
@@ -406,6 +460,7 @@ const formBody = (data: Record<string, unknown>): string => {
     return params.toString()
 }
 
+/** Exact keys whose captured values are always redacted. */
 const SENSITIVE_CAPTURE_KEYS = new Set([
     'password',
     'enc_password',
@@ -419,8 +474,40 @@ const SENSITIVE_CAPTURE_KEYS = new Set([
     'token',
     'cookie',
     'cookies',
-    'headers'
+    'headers',
+    'verification_code',
+    'code',
+    'two_factor_identifier',
+    'backup_codes',
+    'totp_seed',
+    'device_secret',
+    'attestation',
+    'login_nonce',
+    'challenge',
+    'usdid',
+    'usdid_private_key',
+    'caa_aac'
 ])
+
+/** Key prefixes that always denote sensitive material (lowercase). */
+const SENSITIVE_CAPTURE_PREFIXES = ['fbns', 'usdid', 'caa']
+
+/** Key suffixes that always denote sensitive material (lowercase). */
+const SENSITIVE_CAPTURE_SUFFIXES = ['_secret', '_code', '_token', '_password', '_session']
+
+/**
+ * Whether a captured key holds sensitive material: an exact match, a
+ * sensitive prefix (`fbns*`, `usdid*`, `caa*`), or a sensitive suffix
+ * (`*secret`, `*code`, `*token`, `*password`, `*session`). Matching is
+ * deliberately conservative — a redacted non-secret is harmless, a leaked
+ * secret is not.
+ */
+const isSensitiveCaptureKey = (key: string): boolean => {
+    const normalized = key.toLowerCase()
+    if (SENSITIVE_CAPTURE_KEYS.has(normalized)) return true
+    if (SENSITIVE_CAPTURE_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true
+    return SENSITIVE_CAPTURE_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+}
 
 const redactCapturedValue = (value: unknown, depth = 0): unknown => {
     if (depth > 6) return '[truncated]'
@@ -430,7 +517,7 @@ const redactCapturedValue = (value: unknown, depth = 0): unknown => {
     if (isRecord(value)) {
         const out: Record<string, unknown> = {}
         for (const [key, item] of Object.entries(value).slice(0, 60)) {
-            if (SENSITIVE_CAPTURE_KEYS.has(key.toLowerCase())) {
+            if (isSensitiveCaptureKey(key)) {
                 out[key] = '[redacted]'
             } else {
                 out[key] = redactCapturedValue(item, depth + 1)
@@ -467,7 +554,7 @@ const captureRequestBody = (body: BodyInit | undefined, raw = false): unknown =>
         const params = new URLSearchParams(body)
         const out: Record<string, unknown> = {}
         for (const [key, value] of params.entries()) {
-            if (!raw && SENSITIVE_CAPTURE_KEYS.has(key.toLowerCase())) {
+            if (!raw && isSensitiveCaptureKey(key)) {
                 out[key] = '[redacted]'
                 continue
             }
@@ -482,5 +569,23 @@ const captureRequestBody = (body: BodyInit | undefined, raw = false): unknown =>
     return '[unsupported body]'
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
+/** Combine abort signals so any of them can cancel the request. */
+const combineAbortSignals = (
+    ...signals: ReadonlyArray<AbortSignal | undefined>
+): AbortSignal | undefined => {
+    const active = signals.filter((signal): signal is AbortSignal => signal !== undefined)
+    if (active.length === 0) return undefined
+    if (active.length === 1) return active[0]
+    const controller = new AbortController()
+    for (const signal of active) {
+        if (signal.aborted) {
+            controller.abort(signal.reason)
+            break
+        }
+        signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+    }
+    return controller.signal
+}
+
+/** Only GET/HEAD requests are safe to replay after a failure. */
+const isIdempotentMethod = (method: string): boolean => method === 'GET' || method === 'HEAD'

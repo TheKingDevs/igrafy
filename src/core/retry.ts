@@ -4,9 +4,45 @@ import { ClientThrottledError } from '@domain/errors.js'
 export interface RetryOptions {
     readonly maxAttempts?: number
     readonly retryDelayMs?: number
+    /**
+     * Decides whether a failure may be retried. When omitted, only transient
+     * failures are retried (see `isTransientRetryableError`); callers that
+     * need a broader policy must pass an explicit predicate.
+     */
     readonly isRetryable?: (error: unknown) => boolean
     readonly onRetry?: (error: unknown, attempt: number) => void | Promise<void>
     readonly delay?: (ms: number) => Promise<void>
+}
+
+/** Error codes that indicate a transient transport failure. */
+const TRANSIENT_ERROR_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EPIPE'])
+
+/**
+ * Safe default retry predicate: only HTTP 429 / 5xx responses and transient
+ * transport errors (reset/timeout/aborted connections). Anything else —
+ * notably 4xx client errors and aborts requested by the caller — is not
+ * retried, so side effects are never replayed by default.
+ */
+export const isTransientRetryableError = (error: unknown): boolean => {
+    let current: unknown = error
+    for (let depth = 0; depth < 3; depth += 1) {
+        if (!current || typeof current !== 'object') return false
+        const candidate = current as {
+            status?: unknown
+            response?: { status?: unknown }
+            code?: unknown
+            cause?: unknown
+        }
+        const status = candidate.status ?? candidate.response?.status
+        if (typeof status === 'number' && (status === 429 || (status >= 500 && status < 600))) {
+            return true
+        }
+        if (typeof candidate.code === 'string' && TRANSIENT_ERROR_CODES.has(candidate.code)) {
+            return true
+        }
+        current = candidate.cause
+    }
+    return false
 }
 
 /** Bounded, opt-in retry policy for HTTP 429 responses. */
@@ -29,7 +65,7 @@ export const retryOperation = async <T>(
     const attempts = Math.max(1, options.maxAttempts ?? 1)
     const retryDelayMs = options.retryDelayMs ?? 0
     const delay = options.delay ?? sleep
-    const isRetryable = options.isRetryable ?? (() => true)
+    const isRetryable = options.isRetryable ?? isTransientRetryableError
 
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
         try {
