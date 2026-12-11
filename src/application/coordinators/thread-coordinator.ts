@@ -1,5 +1,5 @@
 import type { Logger } from '@application/ports/logger.js'
-import type { PrivateApi } from '@infra/http/private-api.js'
+import type { PrivateApiPort } from '@application/ports/private-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { IGSendAttribute } from '@domain/types/message.js'
 import type {
@@ -14,7 +14,7 @@ import { asArray, asRecord, generateUuid, idList } from '@shared/utils.js'
 import { get, ok, postWithDefaults } from './content-shared.js'
 
 export interface ThreadCoordinatorDependencies {
-    readonly api: PrivateApi
+    readonly api: PrivateApiPort
     readonly session: SessionData
     readonly logger: Logger
 }

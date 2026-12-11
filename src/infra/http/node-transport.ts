@@ -6,6 +6,11 @@ import {
     type IncomingMessage
 } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import {
+    connect as connectHttp2,
+    type ClientHttp2Session,
+    type IncomingHttpHeaders
+} from 'node:http2'
 import type { Duplex } from 'node:stream'
 import { connect as connectTls, type ConnectionOptions } from 'node:tls'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
@@ -407,3 +412,214 @@ export const createFetchHttpTransport = (
         return toCurlResponse(response.status, response.url || url, content, headers)
     }
 })
+
+/** Options for the Node `http2` fetch adapter. */
+export interface Http2FetchOptions {
+    /** Per-request timeout in milliseconds. Defaults to 15000. */
+    readonly timeoutMs?: number
+    /** Verify the server certificate. Defaults to true. */
+    readonly rejectUnauthorized?: boolean
+}
+
+/**
+ * TLS floor for the HTTP/2 adapter: TLS 1.3 minimum with ALPN `h2`.
+ * The adapter refuses to speak HTTP/1.1 over TLS — a server that does not
+ * negotiate `h2` fails loudly instead of silently downgrading.
+ */
+export const http2TlsOptions = (
+    options: Http2FetchOptions = {}
+): {
+    readonly minVersion: 'TLSv1.3'
+    readonly ALPNProtocols: readonly ['h2']
+    readonly rejectUnauthorized: boolean
+} => ({
+    minVersion: 'TLSv1.3',
+    ALPNProtocols: ['h2'],
+    rejectUnauthorized: options.rejectUnauthorized !== false
+})
+
+/** HTTP/2 sessions reused per origin by the fetch adapter. */
+const http2Sessions = new Map<string, ClientHttp2Session>()
+
+/** Close every cached HTTP/2 session (tests and graceful shutdown). */
+export const closeHttp2Sessions = (): void => {
+    for (const session of http2Sessions.values()) {
+        try {
+            session.destroy()
+        } catch {
+            // Already closed; nothing to do.
+        }
+    }
+    http2Sessions.clear()
+}
+
+/** Connection-specific headers HTTP/2 forbids on the wire. */
+const HTTP2_FORBIDDEN_HEADERS = new Set([
+    'connection',
+    'keep-alive',
+    'proxy-connection',
+    'transfer-encoding',
+    'upgrade',
+    'host',
+    'te'
+])
+
+/** Read the negotiated ALPN protocol from a socket, when it is a TLS socket. */
+const alpnProtocolOf = (socket: unknown): string | undefined => {
+    if (typeof socket !== 'object' || socket === null || !('alpnProtocol' in socket)) {
+        return undefined
+    }
+    const value = (socket as { alpnProtocol?: unknown }).alpnProtocol
+    return typeof value === 'string' ? value : undefined
+}
+
+const http2SessionFor = async (
+    url: URL,
+    options: Http2FetchOptions
+): Promise<ClientHttp2Session> => {
+    const origin = url.origin
+    const cached = http2Sessions.get(origin)
+    if (cached && !cached.destroyed && !cached.closed) return cached
+    const isHttps = url.protocol === 'https:'
+    const session = connectHttp2(origin, isHttps ? http2TlsOptions(options) : {})
+    try {
+        await new Promise<void>((resolve, reject) => {
+            session.once('connect', resolve)
+            session.once('error', reject)
+        })
+    } catch (error) {
+        session.destroy()
+        throw error
+    }
+    if (isHttps && alpnProtocolOf(session.socket) !== 'h2') {
+        session.destroy()
+        throw new UnsupportedError(
+            `HTTP/2 (ALPN h2) is required by the native-http2 transport but ${origin} negotiated ${alpnProtocolOf(session.socket) ?? 'no ALPN protocol'}`
+        )
+    }
+    const forget = (): void => {
+        if (http2Sessions.get(origin) === session) http2Sessions.delete(origin)
+    }
+    session.once('close', forget)
+    session.once('error', forget)
+    http2Sessions.set(origin, session)
+    return session
+}
+
+/** Flatten request headers, dropping the ones HTTP/2 forbids. */
+const http2RequestHeaders = (
+    url: URL,
+    method: string,
+    init?: RequestInit
+): Record<string, string> => {
+    const headers: Record<string, string> = {
+        ':method': method,
+        ':path': `${url.pathname}${url.search}`,
+        ':scheme': url.protocol.slice(0, -1),
+        ':authority': url.host
+    }
+    if (init?.headers) {
+        new Headers(init.headers).forEach((value, key) => {
+            if (!HTTP2_FORBIDDEN_HEADERS.has(key.toLowerCase())) headers[key] = value
+        })
+    }
+    return headers
+}
+
+/** Bodies the HTTP/2 adapter can send directly; anything else goes to `fetch`. */
+const http2RequestBody = (body: BodyInit | null | undefined): Buffer | undefined => {
+    if (body === undefined || body === null) return undefined
+    if (typeof body === 'string') return Buffer.from(body)
+    if (body instanceof Uint8Array) return Buffer.from(body)
+    if (body instanceof ArrayBuffer) return Buffer.from(body)
+    if (body instanceof URLSearchParams) return Buffer.from(body.toString())
+    return undefined
+}
+
+/**
+ * A `fetch`-compatible adapter backed by Node's built-in `http2` client.
+ *
+ * Opt-in through `IGClientOptions.httpTransport: 'native-http2'`: HTTPS
+ * requests negotiate ALPN `h2` with TLS 1.3 minimum and reuse one session
+ * per origin. Plain `http:` URLs use prior-knowledge HTTP/2 (h2c). Bodies
+ * that cannot be buffered (streams, `FormData`, `Blob`) and requests with
+ * an undici `dispatcher` (proxy) fall back to the global `fetch`, so the
+ * adapter never silently drops a request it cannot represent. No new
+ * runtime dependency: everything here is a Node builtin.
+ *
+ * @param options - Timeout and TLS verification for the adapter.
+ * @returns A `typeof fetch` implementation for `RequestContext.fetchImpl`.
+ */
+export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): typeof fetch => {
+    const timeoutMs = options.timeoutMs ?? 15000
+    return (async (input, init) => {
+        if (typeof input !== 'string' && !(input instanceof URL)) {
+            // A `Request` object carries a stream body; let `fetch` handle it.
+            return fetch(input, init)
+        }
+        if ((init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher) {
+            return fetch(input, init)
+        }
+        const url = new URL(input)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+            throw new UnsupportedError(`Unsupported URL protocol: ${url.protocol}`)
+        }
+        const body = http2RequestBody(init?.body ?? null)
+        if (init?.body !== undefined && init.body !== null && body === undefined) {
+            return fetch(input, init)
+        }
+        const session = await http2SessionFor(url, options)
+        const method = init?.method ?? (body === undefined ? 'GET' : 'POST')
+        const signal = init?.signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined)
+
+        return new Promise<Response>((resolve, reject) => {
+            const stream = session.request(http2RequestHeaders(url, method, init))
+            const chunks: Buffer[] = []
+            let status = 0
+            let responseHeaders: IncomingHttpHeaders = {}
+            let settled = false
+            const fail = (error: unknown): void => {
+                if (settled) return
+                settled = true
+                stream.close()
+                reject(error)
+            }
+            stream.once('response', (headers) => {
+                status = Number(headers[':status'] ?? 0)
+                responseHeaders = headers
+            })
+            stream.on('data', (chunk: Buffer | string) => {
+                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+            })
+            stream.once('end', () => {
+                if (settled) return
+                settled = true
+                const headers = new Headers()
+                for (const [key, value] of Object.entries(responseHeaders)) {
+                    if (key.startsWith(':') || value === undefined) continue
+                    if (Array.isArray(value)) {
+                        for (const item of value) headers.append(key, item)
+                    } else {
+                        headers.append(key, String(value))
+                    }
+                }
+                const safeStatus = status >= 200 && status <= 599 ? status : 200
+                resolve(new Response(Buffer.concat(chunks), { status: safeStatus, headers }))
+            })
+            stream.once('error', fail)
+            if (signal) {
+                if (signal.aborted) {
+                    fail(signal.reason)
+                    return
+                }
+                signal.addEventListener(
+                    'abort',
+                    () => fail(signal.reason ?? new Error('HTTP/2 request aborted')),
+                    { once: true }
+                )
+            }
+            if (body === undefined) stream.end()
+            else stream.end(body)
+        })
+    }) as typeof fetch
+}

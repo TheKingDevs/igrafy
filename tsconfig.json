@@ -31,5 +31,6 @@
             "@examples/*": ["examples/*"]
         }
     },
-    "include": ["src/**/*.ts", "examples/**/*.ts"]
+    "include": ["src/**/*.ts", "examples/**/*.ts"],
+    "exclude": ["examples/projeto-minimo/**"]
 }

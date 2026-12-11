@@ -10,10 +10,13 @@ import {
     type JsonRecord
 } from './content-shared.js'
 
-export interface DirectExtraCoordinatorDependencies extends ContentCoordinatorDependencies {
+export interface DirectThreadActionsCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort
     readonly session: SessionData
 }
+
+/** @deprecated Use {@link DirectThreadActionsCoordinatorDependencies} instead. */
+export type DirectExtraCoordinatorDependencies = DirectThreadActionsCoordinatorDependencies
 
 export interface DirectShareRecipients {
     readonly userIds?: ReadonlyArray<string | number | bigint>
@@ -31,8 +34,14 @@ export interface DirectMediaShareOptions {
     readonly mediaType?: 'photo' | 'video'
 }
 
-export class DirectExtraCoordinator {
-    public constructor(private readonly deps: DirectExtraCoordinatorDependencies) {}
+/**
+ * Direct thread management: requests, titles, members, mute state,
+ * reactions and shares that do not belong to `ThreadCoordinator` (inbox
+ * listing) or `MessageCoordinator` (sending). Previously named
+ * `DirectExtraCoordinator`.
+ */
+export class DirectThreadActionsCoordinator {
+    public constructor(private readonly deps: DirectThreadActionsCoordinatorDependencies) {}
 
     public async approveRequest(threadId: string | number): Promise<boolean> {
         return boolFromStatus(
@@ -380,3 +389,10 @@ export class DirectExtraCoordinator {
             : { thread_ids: JSON.stringify(threads) }
     }
 }
+
+/**
+ * @deprecated Use {@link DirectThreadActionsCoordinator} instead
+ * (`client.directThreads`); kept so `client.directExtra` keeps working.
+ */
+export const DirectExtraCoordinator = DirectThreadActionsCoordinator
+export type DirectExtraCoordinator = DirectThreadActionsCoordinator

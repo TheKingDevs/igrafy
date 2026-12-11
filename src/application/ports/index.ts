@@ -1,3 +1,5 @@
+export * from './http-client.js'
 export * from './logger.js'
 export * from './private-api.js'
+export * from './public-api.js'
 export * from './realtime.js'

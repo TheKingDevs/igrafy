@@ -1,12 +1,19 @@
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
-import { compactJson } from '@shared/utils.js'
+import { withDefaultData } from '@application/ports/private-api.js'
+import {
+    AccountConversionService,
+    type ProfessionalConversionOptions,
+    type ProfessionalTargetOptions
+} from './account-conversion-service.js'
+import { GraphQlHelpersCoordinator } from './graphql-helpers-coordinator.js'
+import { ExploreCoordinator } from './content-explore.js'
+import { FundraiserCoordinator } from './content-fundraiser.js'
 import {
     asJsonRecord,
     get,
     mediaIdToPk,
     paginate,
-    post,
     postWithDefaults,
     type JsonRecord
 } from './content-shared.js'
@@ -17,76 +24,7 @@ export interface MiscExtrasCoordinatorDependencies {
     readonly session: SessionData
 }
 
-interface ProfessionalConversionOptions {
-    readonly toAccountType?: 2 | 3
-    readonly categoryId?: string | number
-    readonly shouldShowCategory?: boolean
-    readonly shouldShowPublicContacts?: boolean
-    readonly entryPoint?: string
-    readonly creatorDestinationMigration?: boolean
-    readonly extraData?: JsonRecord
-}
-
-type ProfessionalTargetOptions = Omit<ProfessionalConversionOptions, 'toAccountType'>
-
 const COLLECTION_TYPES = '["ALL_MEDIA_AUTO_COLLECTION","PRODUCT_AUTO_COLLECTION","MEDIA"]'
-const DEFAULT_CATEGORY_ID = '2347428775505624'
-const AI_LABEL_DOC_ID = '85502578717429613610069073956'
-const AI_LABEL_FRIENDLY_NAME = 'AIGMUpdateAccountLabelVisibilityMutation'
-const USER_PROFILE_DOC_ID = '28036671149327607'
-const PRIVATE_GRAPHQL_URL = 'https://i.instagram.com/graphql/query'
-const PUBLIC_GRAPHQL_URL = 'https://www.instagram.com/graphql/query/'
-const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded; charset=UTF-8'
-
-const flag = (value: boolean): '1' | '0' => (value ? '1' : '0')
-
-const textFlag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false')
-
-/** Fields shared by the form-encoded GraphQL queries and mutations. */
-const graphQlFields = (friendlyName: string, variables: JsonRecord, docId: string): JsonRecord => ({
-    method: 'post',
-    pretty: 'false',
-    format: 'json',
-    server_timestamps: 'true',
-    locale: 'user',
-    fb_api_req_friendly_name: friendlyName,
-    enable_canonical_naming: 'true',
-    enable_canonical_variable_overrides: 'true',
-    enable_canonical_naming_ambiguous_type_prefixing: 'true',
-    variables: compactJson(variables),
-    client_doc_id: docId
-})
-
-const graphQlHeaders = (
-    friendlyName: string,
-    rootField: string,
-    docId: string,
-    priority?: string,
-    extraHeaders: Readonly<Record<string, string>> = {}
-): Record<string, string> => ({
-    'Content-Type': FORM_CONTENT_TYPE,
-    'X-FB-Friendly-Name': friendlyName,
-    'X-Root-Field-Name': rootField,
-    'X-Client-Doc-Id': docId,
-    ...(priority ? { Priority: priority } : {}),
-    ...extraHeaders
-})
-
-/** Submit a doc-id query on the authenticated mobile GraphQL surface. */
-const privateGraphQl = (
-    deps: MiscExtrasCoordinatorDependencies,
-    friendlyName: string,
-    rootField: string,
-    variables: JsonRecord,
-    docId: string,
-    priority?: string,
-    extraHeaders: Readonly<Record<string, string>> = {}
-): Promise<JsonRecord> =>
-    post(deps.api, 'graphql/query', graphQlFields(friendlyName, variables, docId), {
-        url: PRIVATE_GRAPHQL_URL,
-        signed: false,
-        headers: graphQlHeaders(friendlyName, rootField, docId, priority, extraHeaders)
-    })
 
 const typeahead = (
     api: PrivateApiPort,
@@ -103,60 +41,66 @@ const typeahead = (
     return get(api, endpoint, params)
 }
 
-/** Miscellaneous REST, search and GraphQL helpers with raw JSON results. */
+/**
+ * Miscellaneous REST, search and GraphQL helpers with raw JSON results.
+ *
+ * @deprecated Prefer the domain homes: `GraphQlHelpersCoordinator`
+ * (`client.graphqlHelpers`) for the GraphQL helpers,
+ * `AccountConversionService` for account conversion,
+ * `ExploreCoordinator` for the explore helpers and `FundraiserCoordinator`
+ * for fundraiser info. This class is kept as a facade so `client.misc.*`
+ * keeps working; the remaining REST helpers (collections, comments,
+ * location, typeahead) still live here pending a dedicated home.
+ */
 export class MiscExtrasCoordinator {
-    public constructor(private readonly deps: MiscExtrasCoordinatorDependencies) {}
+    private readonly conversion: AccountConversionService
+    private readonly graphqlHelpers: GraphQlHelpersCoordinator
+    private readonly explore: ExploreCoordinator
+    private readonly fundraiser: FundraiserCoordinator
 
-    private accountInfo(): Promise<JsonRecord> {
-        return get(this.deps.api, 'accounts/current_user/', { edit: 'true' }).then((response) =>
-            asJsonRecord(response.user ?? response)
-        )
+    public constructor(private readonly deps: MiscExtrasCoordinatorDependencies) {
+        this.conversion = new AccountConversionService(deps)
+        this.graphqlHelpers = new GraphQlHelpersCoordinator(deps)
+        this.explore = new ExploreCoordinator(deps)
+        this.fundraiser = new FundraiserCoordinator(deps)
     }
 
     /** Toggle the AI-generated content label and return the refreshed account. */
-    public async setAiInfo(enabled: boolean): Promise<JsonRecord> {
-        await post(
-            this.deps.api,
-            'graphql/query',
-            graphQlFields(AI_LABEL_FRIENDLY_NAME, { is_enabled: enabled }, AI_LABEL_DOC_ID),
-            {
-                url: PRIVATE_GRAPHQL_URL,
-                signed: false,
-                headers: {
-                    'Content-Type': FORM_CONTENT_TYPE,
-                    'X-FB-Friendly-Name': AI_LABEL_FRIENDLY_NAME,
-                    'X-Client-Doc-Id': AI_LABEL_DOC_ID
-                }
-            }
-        )
-        return this.accountInfo()
+    public setAiInfo(enabled: boolean): Promise<JsonRecord> {
+        return this.conversion.setAiInfo(enabled)
     }
 
-    private convert(options: ProfessionalConversionOptions): Promise<JsonRecord> {
-        const data: JsonRecord = {
-            entry_point: options.entryPoint ?? 'setting',
-            creator_destination_migration: textFlag(options.creatorDestinationMigration ?? false),
-            to_account_type: String(options.toAccountType ?? 3),
-            category_id: String(options.categoryId ?? DEFAULT_CATEGORY_ID),
-            should_show_category: flag(options.shouldShowCategory ?? true),
-            should_show_public_contacts: flag(options.shouldShowPublicContacts ?? false),
-            ...(options.extraData ?? {})
-        }
-        return postWithDefaults(this.deps, 'business/account/convert_account/', data).then(() =>
-            this.accountInfo()
+    /** Boosts the profile-contextual-feed experiment, matching the reference implementation's `expose()`. */
+    public expose(): Promise<JsonRecord> {
+        const { api, session } = this.deps
+        return api.request(
+            'qe/expose/',
+            withDefaultData(
+                {
+                    id: session.uuids.uuid,
+                    experiment: 'ig_android_profile_contextual_feed'
+                },
+                session.uuids.uuid,
+                session.uuids.androidDeviceId
+            )
         )
     }
 
     public convertToProfessional(options: ProfessionalConversionOptions = {}): Promise<JsonRecord> {
-        return this.convert(options)
+        return this.conversion.convertToProfessional(options)
     }
 
     public convertToBusiness(options: ProfessionalTargetOptions = {}): Promise<JsonRecord> {
-        return this.convert({ ...options, toAccountType: 2 })
+        return this.conversion.convertToBusiness(options)
     }
 
     public convertToCreator(options: ProfessionalTargetOptions = {}): Promise<JsonRecord> {
-        return this.convert({ ...options, toAccountType: 3 })
+        return this.conversion.convertToCreator(options)
+    }
+
+    /** Compact user record from the web profile GraphQL document. */
+    public userShortGql(userId: string | number): Promise<JsonRecord> {
+        return this.graphqlHelpers.userShortGql(userId)
     }
 
     /** Resolve a collection by name, then page through its media. */
@@ -224,12 +168,13 @@ export class MiscExtrasCoordinator {
         })
     }
 
-    /** Media metadata shown when an explore item is opened. */
-    public async explorePageMediaInfo(mediaPk: string | number): Promise<JsonRecord> {
-        const response = await get(this.deps.api, '/v1/discover/media_metadata/', {
-            media_id: mediaIdToPk(mediaPk)
-        })
-        return asJsonRecord(response.media_or_ad ?? response)
+    /**
+     * Media metadata shown when an explore item is opened.
+     *
+     * @deprecated Use {@link ExploreCoordinator.explorePageMediaInfo} instead.
+     */
+    public explorePageMediaInfo(mediaPk: string | number): Promise<JsonRecord> {
+        return this.explore.explorePageMediaInfo(mediaPk)
     }
 
     /** Build the location sticker payload from a location info response. */
@@ -264,85 +209,32 @@ export class MiscExtrasCoordinator {
         })
     }
 
-    /** Compact user record from the web profile GraphQL document. */
-    public async userShortGql(userId: string | number): Promise<JsonRecord> {
-        const id = String(userId)
-        const headers: Record<string, string> = {
-            'Content-Type': FORM_CONTENT_TYPE,
-            Referer: `https://www.instagram.com/${id}/`
-        }
-        const csrfToken = this.deps.session.cookies.csrftoken
-        if (csrfToken) headers['X-CSRFToken'] = csrfToken
-        const response = await post(
-            this.deps.api,
-            'graphql/query',
-            {
-                variables: compactJson({
-                    enable_integrity_filters: true,
-                    id,
-                    render_surface: 'PROFILE',
-                    __relay_internal__pv__PolarisCannesGuardianExperienceEnabledrelayprovider: true,
-                    __relay_internal__pv__PolarisCASB976ProfileEnabledrelayprovider: false,
-                    __relay_internal__pv__PolarisWebSchoolsEnabledrelayprovider: false,
-                    __relay_internal__pv__PolarisRepostsConsumptionEnabledrelayprovider: false,
-                    __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: false
-                }),
-                doc_id: USER_PROFILE_DOC_ID,
-                server_timestamps: 'true'
-            },
-            { url: PUBLIC_GRAPHQL_URL, signed: false, headers }
-        )
-        return asJsonRecord(asJsonRecord(response.data).user)
-    }
-
     public async newFeedExist(): Promise<boolean> {
         const response = await get(this.deps.api, 'feed/new_feed_posts_exist/')
         return response.new_feed_posts_exist === true
     }
 
+    /**
+     * @deprecated Use {@link FundraiserCoordinator.standaloneFundraiserInfo} instead.
+     */
     public standaloneFundraiserInfo(fundraiserId: string | number): Promise<JsonRecord> {
-        return get(this.deps.api, `fundraiser/${String(fundraiserId)}/standalone_fundraiser_info/`)
+        return this.fundraiser.standaloneFundraiserInfo(fundraiserId)
     }
 
     public memoriesPog(): Promise<JsonRecord> {
-        return privateGraphQl(
-            this.deps,
-            'MemoriesPogQuery',
-            'xdt_get_story_memories_pog',
-            { request: { user_id: 0 } },
-            '4160563056814166588457451196'
-        )
+        return this.graphqlHelpers.memoriesPog()
     }
 
     public realtimeRegionHint(): Promise<JsonRecord> {
-        return privateGraphQl(
-            this.deps,
-            'IGRealtimeRegionHintQuery',
-            'xdt_igd_msg_region',
-            {},
-            '52232106018313849661757113193',
-            'u=3, i'
-        )
+        return this.graphqlHelpers.realtimeRegionHint()
     }
 
     public topAudioTrendsEligibleCategories(): Promise<JsonRecord> {
-        return privateGraphQl(
-            this.deps,
-            'GetTopAudioTrendsEligibleCategories',
-            'xdt_top_audio_trends_eligible_tabs',
-            {},
-            '10243243298540497152200027985'
-        )
+        return this.graphqlHelpers.topAudioTrendsEligibleCategories()
     }
 
     public updateInboxTrayLastSeen(): Promise<JsonRecord> {
-        return privateGraphQl(
-            this.deps,
-            'UpdateInboxTrayLastSeenTimestamp',
-            '__typename',
-            {},
-            '41048505499858972910914091441'
-        )
+        return this.graphqlHelpers.updateInboxTrayLastSeen()
     }
 
     public typeahead(query: string, amount = 30): Promise<JsonRecord> {

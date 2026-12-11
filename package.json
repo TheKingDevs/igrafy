@@ -59,6 +59,16 @@
             "require": "./dist/application/coordinators/auth-extra-coordinator.js",
             "import": "./dist/esm/application/coordinators/auth-extra-coordinator.js"
         },
+        "./totp": {
+            "types": "./dist/application/coordinators/totp-coordinator.d.ts",
+            "require": "./dist/application/coordinators/totp-coordinator.js",
+            "import": "./dist/esm/application/coordinators/totp-coordinator.js"
+        },
+        "./signup": {
+            "types": "./dist/application/coordinators/signup-coordinator.d.ts",
+            "require": "./dist/application/coordinators/signup-coordinator.js",
+            "import": "./dist/esm/application/coordinators/signup-coordinator.js"
+        },
         "./auth-flow": {
             "types": "./dist/application/coordinators/auth-flow-coordinator.d.ts",
             "require": "./dist/application/coordinators/auth-flow-coordinator.js",
@@ -88,6 +98,11 @@
             "types": "./dist/application/coordinators/misc-extras-coordinator.d.ts",
             "require": "./dist/application/coordinators/misc-extras-coordinator.js",
             "import": "./dist/esm/application/coordinators/misc-extras-coordinator.js"
+        },
+        "./graphql-helpers": {
+            "types": "./dist/application/coordinators/graphql-helpers-coordinator.d.ts",
+            "require": "./dist/application/coordinators/graphql-helpers-coordinator.js",
+            "import": "./dist/esm/application/coordinators/graphql-helpers-coordinator.js"
         },
         "./music-upload": {
             "types": "./dist/application/coordinators/music-upload-coordinator.d.ts",
