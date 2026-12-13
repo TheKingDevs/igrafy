@@ -36,7 +36,7 @@ describe('createHttp2FetchImpl', () => {
             server.close()
             closeHttp2Sessions()
         })
-        const http2Fetch = createHttp2FetchImpl()
+        const http2Fetch = createHttp2FetchImpl({ allowPrivateHosts: true })
 
         const get = await http2Fetch(`http://127.0.0.1:${port}/ping`, {
             headers: { 'x-test-header': 'hello' }
@@ -67,7 +67,23 @@ describe('createHttp2FetchImpl', () => {
             closeHttp2Sessions()
         })
 
-        await assert.rejects(() => createHttp2FetchImpl()(`http://127.0.0.1:${port}/`))
+        await assert.rejects(() =>
+            createHttp2FetchImpl({ allowPrivateHosts: true })(`http://127.0.0.1:${port}/`)
+        )
+    })
+
+    it('rejects private destinations by default', async () => {
+        await assert.rejects(
+            () => createHttp2FetchImpl()('http://127.0.0.1:9/'),
+            /Private or reserved host/
+        )
+        await assert.rejects(
+            () =>
+                createHttp2FetchImpl({
+                    resolver: async () => [{ address: '169.254.169.254', family: 4 }]
+                })('https://cdn.example.test/'),
+            /resolves to 169\.254\.169\.254/
+        )
     })
 
     it('rejects non-HTTP protocols', async () => {

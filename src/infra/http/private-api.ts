@@ -19,9 +19,11 @@ import {
     assertSafeHttpUrl,
     isAllowedInstagramHost,
     redactUrl,
-    sanitizeRecord
+    sanitizeRecord,
+    UrlGuardError
 } from '@shared/url-guard.js'
 import { instagramOrigin } from '@shared/instagram-links.js'
+import { fetchWithValidatedRedirects } from './pinned-fetch.js'
 
 export type { SessionContext } from '@domain/types/session-context.js'
 
@@ -278,6 +280,7 @@ export class PrivateApi {
             method,
             headers,
             body,
+            redirect: 'manual',
             signal: combineAbortSignals(options.signal, timeoutSignal)
         }
         if (ctx.proxyAgent)
@@ -325,10 +328,25 @@ export class PrivateApi {
             })
             try {
                 this.lastRequestAt = Date.now()
-                response = await ctx.fetchImpl(requestUrl, init)
+                // Redirects are followed manually so every hop is checked
+                // against the platform allowlist before credentials or a
+                // signed body can be resent to it.
+                response = await fetchWithValidatedRedirects(ctx.fetchImpl, requestUrl, init, {
+                    maxRedirects: 5,
+                    preserveCredentialsOnRedirect: true,
+                    validateUrl: (next) => {
+                        assertSafeHttpUrl(next.toString(), {
+                            allowedHosts: [ctx.domain, domain],
+                            requireHttps: true
+                        })
+                    },
+                    onRedirectResponse: (intermediate) => this.parseCookies(intermediate)
+                })
             } catch (error) {
-                // Only idempotent requests may be replayed: a POST that
-                // failed mid-flight may already have taken effect.
+                // Policy rejections (allowlist, private DNS) are not
+                // transient; only idempotent requests may be replayed
+                // after a network failure.
+                if (error instanceof UrlGuardError) throw error
                 if (isIdempotentMethod(method) && attempt++ < retries) continue
                 throw error
             }

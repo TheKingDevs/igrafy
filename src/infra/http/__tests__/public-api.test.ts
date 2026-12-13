@@ -88,6 +88,45 @@ describe('PublicApi', () => {
         )
     })
 
+    it('follows redirects inside the allowlist and rejects leaving it', async () => {
+        const inside = makeContext([
+            new Response(null, {
+                status: 302,
+                headers: { location: 'https://www.instagram.com/final/' }
+            }),
+            jsonResponse({ status: 'ok' })
+        ])
+        assert.deepEqual(await new PublicApi(inside.context).request('https://ig.me/abc'), {
+            status: 'ok'
+        })
+        assert.equal(inside.calls.length, 2)
+        assert.equal(inside.calls[0].init.redirect, 'manual')
+
+        const outside = makeContext([
+            new Response(null, {
+                status: 302,
+                headers: { location: 'https://169.254.169.254/latest/meta-data/' }
+            })
+        ])
+        await assert.rejects(
+            () => new PublicApi(outside.context).request('https://www.instagram.com/x/'),
+            /Private or reserved host|Host is not allowed/
+        )
+        assert.equal(outside.calls.length, 1)
+
+        const downgrade = makeContext([
+            new Response(null, {
+                status: 302,
+                headers: { location: 'http://www.instagram.com/x/' }
+            })
+        ])
+        await assert.rejects(
+            () => new PublicApi(downgrade.context).request('https://www.instagram.com/x/'),
+            /HTTPS is required/
+        )
+        assert.equal(downgrade.calls.length, 1)
+    })
+
     it('sends GET params and returns the parsed body while retaining lastJson', async () => {
         const body = { status: 'ok', users: [{ pk: 1 }] }
         const { context, calls } = makeContext([jsonResponse(body)])

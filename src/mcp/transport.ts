@@ -1,6 +1,13 @@
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
+import type { DnsResolver } from '@shared/dns.js'
 import { assertSafeHttpUrl } from '@shared/url-guard.js'
+import {
+    createPinnedFetch,
+    fetchWithValidatedRedirects,
+    isPinnedFetch,
+    type PinnedFetch
+} from '@infra/http/pinned-fetch.js'
 import { parseMcpMessage } from './json-rpc.js'
 import type { McpMessage, McpTransport } from './types.js'
 
@@ -9,8 +16,16 @@ export interface HttpMcpTransportOptions {
     readonly fetch?: typeof fetch
     readonly headers?: Readonly<Record<string, string>>
     readonly signal?: AbortSignal
-    /** Allow localhost/private destinations for local agents and tests. */
+    /**
+     * Allow localhost/private destinations (and plain http) for local
+     * agents and tests. Without it, HTTPS is required and destinations
+     * resolving to private/reserved addresses are rejected.
+     */
     readonly allowPrivateHosts?: boolean
+    /** DNS resolver for the built-in pinned transport, mainly for tests. */
+    readonly resolver?: DnsResolver
+    /** Redirect hops followed, each revalidated. Defaults to 5. */
+    readonly maxRedirects?: number
     /** Maximum accepted response line, in bytes; prevents unbounded buffering. */
     readonly maxLineBytes?: number
     readonly requestTimeoutMs?: number
@@ -31,12 +46,45 @@ const combinedSignal = (
     return controller.signal
 }
 
+/** Validate an MCP endpoint: HTTPS unless private hosts were opted into. */
+const assertMcpUrl = (url: string, options: HttpMcpTransportOptions): URL =>
+    assertSafeHttpUrl(url, {
+        allowPrivateHosts: options.allowPrivateHosts,
+        requireHttps: !options.allowPrivateHosts
+    })
+
+/**
+ * Fetch for MCP transports: the built-in pinned transport unless the
+ * caller injected a custom fetch (a trusted override). Redirects are
+ * followed manually and every hop is revalidated either way.
+ */
+const mcpTransportFetch = (options: HttpMcpTransportOptions): typeof fetch =>
+    options.fetch ??
+    createPinnedFetch({
+        allowPrivateHosts: options.allowPrivateHosts,
+        resolver: options.resolver
+    })
+
+const mcpFetch = (
+    transport: typeof fetch,
+    options: HttpMcpTransportOptions,
+    url: URL,
+    init: RequestInit
+): Promise<Response> =>
+    fetchWithValidatedRedirects(transport, url.toString(), init, {
+        maxRedirects: options.maxRedirects ?? 5,
+        validateUrl: (next) => {
+            assertMcpUrl(next.toString(), options)
+        }
+    })
+
 /** Dispatch each MCP message as an NDJSON POST and read NDJSON responses. */
 export const createHttpMcpTransport = (
     url: string,
     options: HttpMcpTransportOptions = {}
 ): McpTransport => {
-    const target = assertSafeHttpUrl(url, { allowPrivateHosts: options.allowPrivateHosts })
+    const target = assertMcpUrl(url, options)
+    const transport = mcpTransportFetch(options)
     const handlers = new Set<(message: McpMessage) => void>()
     let closed = false
 
@@ -47,7 +95,7 @@ export const createHttpMcpTransport = (
                 options.signal,
                 options.requestTimeoutMs ? AbortSignal.timeout(options.requestTimeoutMs) : undefined
             )
-            const response = await (options.fetch ?? fetch)(target.toString(), {
+            const response = await mcpFetch(transport, options, target, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json; charset=utf-8',
@@ -57,7 +105,10 @@ export const createHttpMcpTransport = (
                 body: `${JSON.stringify(message)}\n`,
                 ...(signal ? { signal } : {})
             })
-            if (!response.ok) throw new Error(`MCP HTTP transport failed: ${response.status}`)
+            if (!response.ok) {
+                await response.body?.cancel().catch(() => undefined)
+                throw new Error(`MCP HTTP transport failed: ${response.status}`)
+            }
             if (!response.body) return
             const reader = response.body.getReader()
             const decoder = new TextDecoder()
@@ -79,6 +130,9 @@ export const createHttpMcpTransport = (
                     }
                     if (buffer.length > limit) throw new Error('MCP response line is too large')
                 }
+            } catch (error) {
+                await reader.cancel().catch(() => undefined)
+                throw error
             } finally {
                 reader.releaseLock()
             }
@@ -90,6 +144,7 @@ export const createHttpMcpTransport = (
         close: () => {
             closed = true
             handlers.clear()
+            if (isPinnedFetch(transport)) (transport as PinnedFetch).close()
         }
     }
 }
@@ -105,22 +160,24 @@ export const createSseMcpTransport = (
     url: string,
     options: SseMcpTransportOptions = {}
 ): McpTransport => {
-    const stream = assertSafeHttpUrl(url, { allowPrivateHosts: options.allowPrivateHosts })
-    const post = options.postUrl
-        ? assertSafeHttpUrl(options.postUrl, { allowPrivateHosts: options.allowPrivateHosts })
-        : stream
+    const stream = assertMcpUrl(url, options)
+    const post = options.postUrl ? assertMcpUrl(options.postUrl, options) : stream
     const sender = createHttpMcpTransport(post.toString(), options)
+    const transport = mcpTransportFetch(options)
     const handlers = new Set<(message: McpMessage) => void>()
     let closed = false
     const abort = new AbortController()
 
     const consume = async (): Promise<void> => {
         const requestSignal = combinedSignal(abort.signal, options.signal) ?? abort.signal
-        const response = await (options.fetch ?? fetch)(stream.toString(), {
+        const response = await mcpFetch(transport, options, stream, {
             headers: { Accept: 'text/event-stream', ...options.headers },
             signal: requestSignal
         })
-        if (!response.ok) throw new Error(`MCP SSE transport failed: ${response.status}`)
+        if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined)
+            throw new Error(`MCP SSE transport failed: ${response.status}`)
+        }
         if (!response.body) return
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
@@ -163,6 +220,7 @@ export const createSseMcpTransport = (
             abort.abort()
             handlers.clear()
             sender.close?.()
+            if (isPinnedFetch(transport)) (transport as PinnedFetch).close()
         }
     }
 }

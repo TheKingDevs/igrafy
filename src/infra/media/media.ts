@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { Readable } from 'node:stream'
+import type { DnsResolver } from '@shared/dns.js'
 import { toStreamBuffer } from '@shared/utils.js'
-import { assertSafeHttpUrl } from '@shared/url-guard.js'
+import { assertSafeHttpUrl, UrlGuardError } from '@shared/url-guard.js'
+import { createPinnedFetch, isPinnedFetch, pinnedFetchOptions } from '@infra/http/pinned-fetch.js'
 
 export interface ResolvedMedia {
     data: Buffer
@@ -146,6 +148,19 @@ export interface ResolveMediaOptions {
     readonly allowPrivateHosts?: boolean
     readonly maxBytes?: number
     readonly maxRedirects?: number
+    /**
+     * Inactivity deadline in milliseconds: the download is aborted when no
+     * response headers or body chunk arrive within this window. It is not a
+     * total deadline, so large files on slow links still complete.
+     * Defaults to 30000; `0` disables it.
+     */
+    readonly timeoutMs?: number
+    /** Caller cancellation, combined with the inactivity deadline. */
+    readonly signal?: AbortSignal
+    /** Allow an https URL to redirect to http. Defaults to false. */
+    readonly allowHttpDowngrade?: boolean
+    /** DNS resolver for the built-in pinned transport, mainly for tests. */
+    readonly resolver?: DnsResolver
 }
 
 const DEFAULT_MAX_MEDIA_BYTES = 64 * 1024 * 1024
@@ -157,19 +172,39 @@ const DOCUMENT_MIME_TYPES: ReadonlySet<string> = new Set(
 )
 
 /** Read a response stream with an explicit size cap to avoid memory exhaustion. */
-const readResponseBytes = async (response: Response, maxBytes: number): Promise<Buffer> => {
+const readResponseBytes = async (
+    response: Response,
+    maxBytes: number,
+    onActivity?: () => void,
+    signal?: AbortSignal
+): Promise<Buffer> => {
     const declared = Number(response.headers.get('content-length') ?? 0)
     if (Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel().catch(() => undefined)
         throw new Error(`Media response exceeded ${maxBytes} bytes`)
     }
-    if (!response.body) return Buffer.from(await response.arrayBuffer())
+    if (!response.body) {
+        const data = Buffer.from(await response.arrayBuffer())
+        if (data.length > maxBytes) throw new Error(`Media response exceeded ${maxBytes} bytes`)
+        return data
+    }
     const reader = response.body.getReader()
     const chunks: Buffer[] = []
     let total = 0
+    const onAbort = (): void => {
+        void reader.cancel(signal?.reason).catch(() => undefined)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     try {
         for (;;) {
             const { done, value } = await reader.read()
+            if (signal?.aborted) {
+                throw signal.reason instanceof Error
+                    ? signal.reason
+                    : new Error('Media download aborted')
+            }
             if (done) break
+            onActivity?.()
             const part = Buffer.from(value)
             total += part.length
             if (total > maxBytes) {
@@ -179,6 +214,7 @@ const readResponseBytes = async (response: Response, maxBytes: number): Promise<
             chunks.push(part)
         }
     } finally {
+        signal?.removeEventListener('abort', onAbort)
         reader.releaseLock()
     }
     return Buffer.concat(chunks, total)
@@ -214,58 +250,127 @@ export async function resolveMedia(
     }
 
     if (/^https?:\/\//i.test(source)) {
+        const allowPrivateHosts = options.allowPrivateHosts ?? false
         let current = assertSafeHttpUrl(source, {
             requireHttps: false,
-            allowPrivateHosts: options.allowPrivateHosts ?? false
+            allowPrivateHosts
         })
-        let redirects = 0
-        let response: Response
-        for (;;) {
-            response = await fetchImpl(current.toString(), { redirect: 'manual' })
-            if (
-                response.status >= 300 &&
-                response.status < 400 &&
-                response.headers.has('location') &&
-                redirects < (options.maxRedirects ?? 3)
-            ) {
-                current = assertSafeHttpUrl(
-                    new URL(response.headers.get('location') ?? '', current).toString(),
-                    {
-                        requireHttps: false,
-                        allowPrivateHosts: options.allowPrivateHosts ?? false
-                    }
-                )
-                redirects += 1
-                continue
+        // The built-in transport resolves and validates DNS, then connects
+        // only to the validated addresses. An injected custom fetch is a
+        // trusted override outside that guarantee; redirect destinations
+        // are still validated below either way.
+        const transport =
+            fetchImpl === fetch || isPinnedFetch(fetchImpl)
+                ? createPinnedFetch({
+                      allowPrivateHosts,
+                      resolver: options.resolver ?? pinnedFetchOptions(fetchImpl)?.resolver,
+                      allowHttpDowngrade: options.allowHttpDowngrade,
+                      keepAlive: false
+                  })
+                : fetchImpl
+        const timeoutMs = options.timeoutMs ?? 30_000
+        const controller = new AbortController()
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const armIdleTimer = (): void => {
+            if (timer) clearTimeout(timer)
+            if (timeoutMs > 0) {
+                timer = setTimeout(() => {
+                    controller.abort(
+                        new Error(`Media download timed out after ${timeoutMs}ms without data`)
+                    )
+                }, timeoutMs)
             }
-            break
         }
-        if (!response.ok)
-            throw new Error(`Failed to download media: ${response.status} ${current.host}`)
-        const mimeTypeFromHeader = response.headers
-            .get('content-type')
-            ?.split(';')[0]
-            ?.toLowerCase()
-        if (
-            mimeTypeFromHeader &&
-            !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
-            !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
-            mimeTypeFromHeader !== 'application/octet-stream'
-        ) {
-            throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
-        }
-        const data = await readResponseBytes(response, maxBytes)
-        const urlFilename = safeFilename(
-            decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
-        )
-        return {
-            data,
-            mimeType:
-                mimeTypeFromHeader ??
-                sniffMimeType(data) ??
-                mimeTypeFor(urlFilename) ??
-                'application/octet-stream',
-            filename: urlFilename
+        const onCallerAbort = (): void => controller.abort(options.signal?.reason)
+        if (options.signal?.aborted) onCallerAbort()
+        else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
+        try {
+            let redirects = 0
+            let response: Response
+            for (;;) {
+                armIdleTimer()
+                response = await transport(current.toString(), {
+                    redirect: 'manual',
+                    signal: controller.signal
+                })
+                armIdleTimer()
+                if (
+                    response.status >= 300 &&
+                    response.status < 400 &&
+                    response.headers.has('location')
+                ) {
+                    if (redirects >= (options.maxRedirects ?? 3)) {
+                        await response.body?.cancel().catch(() => undefined)
+                        throw new Error(
+                            `Media download exceeded ${options.maxRedirects ?? 3} redirects`
+                        )
+                    }
+                    let next: URL
+                    try {
+                        next = assertSafeHttpUrl(
+                            new URL(response.headers.get('location') ?? '', current).toString(),
+                            { requireHttps: false, allowPrivateHosts }
+                        )
+                    } catch (error) {
+                        await response.body?.cancel().catch(() => undefined)
+                        throw error
+                    }
+                    if (
+                        current.protocol === 'https:' &&
+                        next.protocol === 'http:' &&
+                        !options.allowHttpDowngrade &&
+                        !allowPrivateHosts
+                    ) {
+                        await response.body?.cancel().catch(() => undefined)
+                        throw new UrlGuardError(
+                            `HTTPS downgrade redirect is not allowed: ${next.hostname}`
+                        )
+                    }
+                    await response.body?.cancel().catch(() => undefined)
+                    current = next
+                    redirects += 1
+                    continue
+                }
+                break
+            }
+            if (!response.ok) {
+                await response.body?.cancel().catch(() => undefined)
+                throw new Error(`Failed to download media: ${response.status} ${current.host}`)
+            }
+            const mimeTypeFromHeader = response.headers
+                .get('content-type')
+                ?.split(';')[0]
+                ?.toLowerCase()
+            if (
+                mimeTypeFromHeader &&
+                !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+                !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
+                mimeTypeFromHeader !== 'application/octet-stream'
+            ) {
+                await response.body?.cancel().catch(() => undefined)
+                throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
+            }
+            const data = await readResponseBytes(
+                response,
+                maxBytes,
+                armIdleTimer,
+                controller.signal
+            )
+            const urlFilename = safeFilename(
+                decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
+            )
+            return {
+                data,
+                mimeType:
+                    mimeTypeFromHeader ??
+                    sniffMimeType(data) ??
+                    mimeTypeFor(urlFilename) ??
+                    'application/octet-stream',
+                filename: urlFilename
+            }
+        } finally {
+            if (timer) clearTimeout(timer)
+            options.signal?.removeEventListener('abort', onCallerAbort)
         }
     }
 

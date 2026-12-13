@@ -1,3 +1,4 @@
+import type { DnsResolver } from '@shared/dns.js'
 import { resolveMedia, safeFilename, type ResolvedMedia } from './media.js'
 
 /** Upload-specific overrides applied on top of the resolved media. */
@@ -7,6 +8,10 @@ export interface UploadSourceOptions {
     /** Reject downloads from private hosts unless explicitly allowed. */
     readonly allowPrivateHosts?: boolean
     readonly maxBytes?: number
+    /** Inactivity deadline for URL downloads; see `ResolveMediaOptions`. */
+    readonly timeoutMs?: number
+    readonly signal?: AbortSignal
+    readonly resolver?: DnsResolver
 }
 
 /**
@@ -40,7 +45,10 @@ export class MediaResolver {
         }
         const resolved = await resolveMedia(source, this.fetchImpl, {
             allowPrivateHosts: options.allowPrivateHosts ?? false,
-            maxBytes: options.maxBytes
+            maxBytes: options.maxBytes,
+            timeoutMs: options.timeoutMs,
+            signal: options.signal,
+            resolver: options.resolver
         })
         const isLocalPath = !/^https?:\/\//i.test(source)
         return {
