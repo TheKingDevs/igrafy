@@ -19,6 +19,18 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 - Ignora posições de marcação de usuário inválidas em itens da busca Top, preservando `x`/`y` válidos e evitando descartar o carrossel inteiro.
 
+### Segurança
+
+- Transporte pinned embutido como padrão: resolve o DNS, rejeita destinos com qualquer resposta A/AAAA privada/reservada e conecta somente nos endereços validados (Host/SNI/certificado pelo hostname original), fechando SSRF por DNS rebinding em mídia, MCP e APIs. `fetchImpl` injetado e proxy/`dispatcher` do chamador são overrides confiáveis fora dessa garantia, documentados em `docs/security.md`.
+- Redirecionamentos seguidos manualmente com revalidação a cada salto (allowlist das APIs, HTTPS, host privado, sem downgrade `https`→`http`) em API privada/pública, GraphQL, mídia, MCP e transportes Node/HTTP2; cabeçalhos de credencial são removidos quando o host muda.
+- Guarda de URL cobre faixas especiais IPv4/IPv6 completas (CGNAT, documentação, benchmarking, multicast, reservado, link-local `fe80::/10`, NAT64/mapped desembrulhados) e grafias alternativas de IP.
+- `resolveMedia()` cancela o corpo quando `content-length` excede o limite e aborta downloads parados (`timeoutMs` de inatividade, padrão 30s).
+
+### Alterado
+
+- MCP HTTP/SSE agora exige HTTPS por padrão; `http` puro e destinos privados só com `allowPrivateHosts: true`.
+- O transporte padrão do cliente não é mais o `fetch` global, e sim o transporte pinned embutido; injetar `fetchImpl` mantém o comportamento anterior como override confiável. Novo opt-out `allowPrivateHosts` e resolvedor injetável `dnsResolver` nas opções do cliente.
+
 ## [0.1.0-beta] - 2026-12-07
 
 Primeira versão pública, publicada como pré-release (`beta`).
