@@ -36,6 +36,7 @@ import type { Logger } from '@application/ports/logger.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { DEFAULT_LOGIN_REQUEST_INTERVAL_MS, PrivateApi } from '@infra/http/private-api.js'
 import { createHttp2FetchImpl } from '@infra/http/node-transport.js'
+import { createPinnedFetch } from '@infra/http/pinned-fetch.js'
 import { PublicApi } from '@infra/http/public-api.js'
 import { GraphQlApi } from '@infra/http/graphql-api.js'
 import { ConsoleLogger } from '@infra/logging/console-logger.js'
@@ -103,8 +104,16 @@ export function createIGClientDependencies(
         logger,
         fetchImpl:
             retry.httpTransport === 'native-http2'
-                ? createHttp2FetchImpl({ timeoutMs: retry.requestTimeout })
-                : (options.fetchImpl ?? fetch),
+                ? createHttp2FetchImpl({
+                      timeoutMs: retry.requestTimeout,
+                      allowPrivateHosts: options.allowPrivateHosts,
+                      resolver: options.dnsResolver
+                  })
+                : (options.fetchImpl ??
+                  createPinnedFetch({
+                      allowPrivateHosts: options.allowPrivateHosts,
+                      resolver: options.dnsResolver
+                  })),
         delayRange: normalizeDelayRange(retry.delayRange),
         loginRequestIntervalMs: retry.loginRequestIntervalMs ?? DEFAULT_LOGIN_REQUEST_INTERVAL_MS,
         requestTimeout: retry.requestTimeout ?? 0,

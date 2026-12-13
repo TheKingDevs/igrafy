@@ -15,6 +15,15 @@ import type { Duplex } from 'node:stream'
 import { connect as connectTls, type ConnectionOptions } from 'node:tls'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { UnsupportedError } from '@domain/errors.js'
+import type { DnsResolver } from '@shared/dns.js'
+import { assertSafeHttpUrl, isIpLiteral, normalizeHost, UrlGuardError } from '@shared/url-guard.js'
+import {
+    createPinnedFetch,
+    fetchWithValidatedRedirects,
+    pinnedLookup,
+    resolveValidatedAddresses,
+    stripCrossOriginCredentials
+} from './pinned-fetch.js'
 
 /** Minimal response shape returned by a low-level HTTP transport. */
 export interface CurlResponse {
@@ -53,6 +62,15 @@ export interface NodeHttpTransportOptions {
     readonly proxyUrl?: string
     readonly maxResponseBytes?: number
     readonly fetchImpl?: typeof fetch
+    /**
+     * Allow private/reserved destinations (local development). Without it,
+     * DNS answers are validated and the connection is pinned to them.
+     * A configured proxy resolves the target itself and is outside the
+     * pinning guarantee.
+     */
+    readonly allowPrivateHosts?: boolean
+    /** DNS resolver for destination validation, mainly for tests. */
+    readonly resolver?: DnsResolver
 }
 
 export interface NormalizedCurlOptions {
@@ -198,19 +216,6 @@ const headersToRecord = (headers: IncomingMessage['headers']): Record<string, st
     return result
 }
 
-const stripCrossOriginCredentials = (
-    headers: Record<string, string>,
-    from: URL,
-    to: URL
-): Record<string, string> => {
-    if (from.host === to.host) return headers
-    const next = { ...headers }
-    for (const key of Object.keys(next)) {
-        if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete next[key]
-    }
-    return next
-}
-
 interface NodeRequestConfig {
     readonly url: URL
     readonly method: string
@@ -221,6 +226,8 @@ interface NodeRequestConfig {
     readonly proxyUrl?: string
     readonly decompression: boolean
     readonly maxResponseBytes: number
+    readonly allowPrivateHosts?: boolean
+    readonly resolver?: DnsResolver
 }
 
 const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlResponse> => {
@@ -233,10 +240,18 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
               oncreate: (error: Error | null, socket: Duplex) => void
           ) => Duplex)
         | undefined
-    let targetHost = url.hostname
+    let targetHost = normalizeHost(url.hostname)
     let targetPort = url.port ? Number(url.port) : isHttps ? 443 : 80
     let path = `${url.pathname}${url.search}`
     const requestHeaders = { ...headers }
+    // Without a proxy, validate DNS and pin the connection to the answers.
+    const addresses = config.proxyUrl
+        ? undefined
+        : await resolveValidatedAddresses(url.hostname, {
+              allowPrivateHosts: config.allowPrivateHosts,
+              resolver: config.resolver,
+              signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
+          })
 
     if (config.proxyUrl) {
         const proxy = new URL(config.proxyUrl)
@@ -286,8 +301,24 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
             path,
             headers: requestHeaders,
             timeout: timeoutMs,
+            ...(addresses
+                ? {
+                      // No shared agent pool: a pooled socket from an
+                      // earlier, differently-validated request must never
+                      // be reused for this destination.
+                      agent: false,
+                      lookup: pinnedLookup(addresses) as ClientRequestArgs['lookup']
+                  }
+                : {}),
             ...(createConnection ? { agent: false, createConnection } : {}),
-            ...(isHttps ? tls : {})
+            ...(isHttps
+                ? {
+                      ...tls,
+                      ...(isIpLiteral(url.hostname)
+                          ? {}
+                          : { servername: normalizeHost(url.hostname) })
+                  }
+                : {})
         }
         const request: ClientRequest = doRequest(options, (response) => {
             void (async () => {
@@ -330,7 +361,8 @@ export const createNodeHttpTransport = (
                 ...((rawOptions.headers as Record<string, string> | undefined) ?? {})
             }
             const rawBody = rawOptions.body
-            const body =
+            let currentMethod = method
+            let body =
                 rawBody === undefined
                     ? undefined
                     : Buffer.isBuffer(rawBody)
@@ -339,19 +371,21 @@ export const createNodeHttpTransport = (
             let current = new URL(url)
             let redirects = 0
             for (;;) {
-                if (current.protocol !== 'http:' && current.protocol !== 'https:') {
-                    throw new UnsupportedError(`Unsupported URL protocol: ${current.protocol}`)
-                }
+                assertSafeHttpUrl(current.toString(), {
+                    allowPrivateHosts: options.allowPrivateHosts
+                })
                 const response = await performRequest({
                     url: current,
-                    method,
+                    method: currentMethod,
                     headers: requestHeaders,
                     body,
                     timeoutMs: Number(rawOptions.timeoutMs ?? options.timeoutMs ?? 15000),
                     tls,
                     proxyUrl: (rawOptions.proxyUrl as string | undefined) ?? options.proxyUrl,
                     decompression,
-                    maxResponseBytes
+                    maxResponseBytes,
+                    allowPrivateHosts: options.allowPrivateHosts,
+                    resolver: options.resolver
                 })
                 const location = response.headers.location
                 if (
@@ -360,19 +394,41 @@ export const createNodeHttpTransport = (
                     redirects < followRedirects
                 ) {
                     const next = new URL(location, current)
-                    if (next.protocol !== 'http:' && next.protocol !== 'https:') return response
-                    Object.assign(
-                        requestHeaders,
-                        stripCrossOriginCredentials(requestHeaders, current, next)
-                    )
+                    assertSafeHttpUrl(next.toString(), {
+                        allowPrivateHosts: options.allowPrivateHosts
+                    })
+                    if (
+                        current.protocol === 'https:' &&
+                        next.protocol === 'http:' &&
+                        !options.allowPrivateHosts
+                    ) {
+                        throw new UrlGuardError(
+                            `HTTPS downgrade redirect is not allowed: ${next.hostname}`
+                        )
+                    }
+                    const stripped = stripCrossOriginCredentials(requestHeaders, current, next)
+                    for (const key of Object.keys(requestHeaders)) {
+                        if (!(key in stripped)) delete requestHeaders[key]
+                    }
+                    Object.assign(requestHeaders, stripped)
+                    if (next.host !== current.host) {
+                        for (const key of Object.keys(requestHeaders)) {
+                            if (key.toLowerCase() === 'host') requestHeaders[key] = next.host
+                        }
+                    }
+                    if (
+                        response.status === 303 ||
+                        ((response.status === 301 || response.status === 302) &&
+                            currentMethod === 'POST')
+                    ) {
+                        if (currentMethod !== 'HEAD') currentMethod = 'GET'
+                        body = undefined
+                        for (const key of Object.keys(requestHeaders)) {
+                            if (/^content-(length|type)$/i.test(key)) delete requestHeaders[key]
+                        }
+                    }
                     current = next
                     redirects += 1
-                    if (response.status === 303) {
-                        if (method !== 'HEAD') {
-                            requestHeaders['Content-Length'] = '0'
-                        }
-                        continue
-                    }
                     continue
                 }
                 return response
@@ -384,34 +440,60 @@ export const createNodeHttpTransport = (
 /** Fetch-based transport for environments that provide a compliant global fetch. */
 export const createFetchHttpTransport = (
     options: NodeHttpTransportOptions = {}
-): NativeHttpTransport => ({
-    async request(method, url, rawOptions = {}) {
-        const parsed = new URL(url)
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            throw new UnsupportedError(`Unsupported URL protocol: ${parsed.protocol}`)
+): NativeHttpTransport => {
+    const transport =
+        options.fetchImpl ??
+        createPinnedFetch({
+            allowPrivateHosts: options.allowPrivateHosts,
+            resolver: options.resolver
+        })
+    return {
+        async request(method, url, rawOptions = {}) {
+            assertSafeHttpUrl(url, { allowPrivateHosts: options.allowPrivateHosts })
+            const timeoutMs = Number(rawOptions.timeoutMs ?? options.timeoutMs ?? 15000)
+            const signal =
+                (rawOptions.signal as AbortSignal | undefined) ??
+                (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined)
+            const response = await fetchWithValidatedRedirects(
+                transport,
+                url,
+                {
+                    method,
+                    headers: {
+                        ...options.headers,
+                        ...((rawOptions.headers as Record<string, string> | undefined) ?? {})
+                    },
+                    ...(rawOptions.body !== undefined ? { body: rawOptions.body as BodyInit } : {}),
+                    ...(signal ? { signal } : {}),
+                    redirect: 'manual'
+                },
+                {
+                    maxRedirects: options.followRedirects ?? 20,
+                    validateUrl: (next, previous) => {
+                        assertSafeHttpUrl(next.toString(), {
+                            allowPrivateHosts: options.allowPrivateHosts
+                        })
+                        if (
+                            previous.protocol === 'https:' &&
+                            next.protocol === 'http:' &&
+                            !options.allowPrivateHosts
+                        ) {
+                            throw new UrlGuardError(
+                                `HTTPS downgrade redirect is not allowed: ${next.hostname}`
+                            )
+                        }
+                    }
+                }
+            )
+            const content = new Uint8Array(await response.arrayBuffer())
+            const headers: Record<string, string> = {}
+            response.headers.forEach((value, key) => {
+                headers[key] = value
+            })
+            return toCurlResponse(response.status, response.url || url, content, headers)
         }
-        const timeoutMs = Number(rawOptions.timeoutMs ?? options.timeoutMs ?? 15000)
-        const signal =
-            (rawOptions.signal as AbortSignal | undefined) ??
-            (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined)
-        const response = await (options.fetchImpl ?? fetch)(url, {
-            method,
-            headers: {
-                ...options.headers,
-                ...((rawOptions.headers as Record<string, string> | undefined) ?? {})
-            },
-            ...(rawOptions.body !== undefined ? { body: rawOptions.body as BodyInit } : {}),
-            ...(signal ? { signal } : {}),
-            redirect: 'follow'
-        })
-        const content = new Uint8Array(await response.arrayBuffer())
-        const headers: Record<string, string> = {}
-        response.headers.forEach((value, key) => {
-            headers[key] = value
-        })
-        return toCurlResponse(response.status, response.url || url, content, headers)
     }
-})
+}
 
 /** Options for the Node `http2` fetch adapter. */
 export interface Http2FetchOptions {
@@ -419,6 +501,10 @@ export interface Http2FetchOptions {
     readonly timeoutMs?: number
     /** Verify the server certificate. Defaults to true. */
     readonly rejectUnauthorized?: boolean
+    /** Allow private/reserved destinations (local development). */
+    readonly allowPrivateHosts?: boolean
+    /** DNS resolver for destination validation, mainly for tests. */
+    readonly resolver?: DnsResolver
 }
 
 /**
@@ -438,12 +524,12 @@ export const http2TlsOptions = (
     rejectUnauthorized: options.rejectUnauthorized !== false
 })
 
-/** HTTP/2 sessions reused per origin by the fetch adapter. */
-const http2Sessions = new Map<string, ClientHttp2Session>()
+/** Every live HTTP/2 session, so tests and shutdown can close them all. */
+const http2Sessions = new Set<ClientHttp2Session>()
 
 /** Close every cached HTTP/2 session (tests and graceful shutdown). */
 export const closeHttp2Sessions = (): void => {
-    for (const session of http2Sessions.values()) {
+    for (const session of http2Sessions) {
         try {
             session.destroy()
         } catch {
@@ -473,19 +559,50 @@ const alpnProtocolOf = (socket: unknown): string | undefined => {
     return typeof value === 'string' ? value : undefined
 }
 
+/**
+ * Session cache is per adapter instance: a session is only reused under
+ * the same validation policy (resolver, private-host opt-out) that
+ * created it, and it stays connected to the address validated then.
+ */
 const http2SessionFor = async (
+    cache: Map<string, ClientHttp2Session>,
     url: URL,
-    options: Http2FetchOptions
+    options: Http2FetchOptions,
+    signal?: AbortSignal
 ): Promise<ClientHttp2Session> => {
     const origin = url.origin
-    const cached = http2Sessions.get(origin)
+    const cached = cache.get(origin)
     if (cached && !cached.destroyed && !cached.closed) return cached
     const isHttps = url.protocol === 'https:'
-    const session = connectHttp2(origin, isHttps ? http2TlsOptions(options) : {})
+    const addresses = await resolveValidatedAddresses(url.hostname, {
+        allowPrivateHosts: options.allowPrivateHosts,
+        resolver: options.resolver,
+        signal
+    })
+    const session = connectHttp2(origin, {
+        ...(isHttps ? http2TlsOptions(options) : {}),
+        lookup: pinnedLookup(addresses),
+        ...(isHttps && !isIpLiteral(url.hostname)
+            ? { servername: normalizeHost(url.hostname) }
+            : {})
+    } as Parameters<typeof connectHttp2>[1])
     try {
         await new Promise<void>((resolve, reject) => {
-            session.once('connect', resolve)
-            session.once('error', reject)
+            const onAbort = (): void =>
+                reject(signal?.reason ?? new Error('HTTP/2 connection aborted'))
+            if (signal?.aborted) {
+                onAbort()
+                return
+            }
+            signal?.addEventListener('abort', onAbort, { once: true })
+            session.once('connect', () => {
+                signal?.removeEventListener('abort', onAbort)
+                resolve()
+            })
+            session.once('error', (error) => {
+                signal?.removeEventListener('abort', onAbort)
+                reject(error)
+            })
         })
     } catch (error) {
         session.destroy()
@@ -498,11 +615,13 @@ const http2SessionFor = async (
         )
     }
     const forget = (): void => {
-        if (http2Sessions.get(origin) === session) http2Sessions.delete(origin)
+        if (cache.get(origin) === session) cache.delete(origin)
+        http2Sessions.delete(session)
     }
     session.once('close', forget)
     session.once('error', forget)
-    http2Sessions.set(origin, session)
+    cache.set(origin, session)
+    http2Sessions.add(session)
     return session
 }
 
@@ -510,23 +629,21 @@ const http2SessionFor = async (
 const http2RequestHeaders = (
     url: URL,
     method: string,
-    init?: RequestInit
+    headers: Readonly<Record<string, string>>
 ): Record<string, string> => {
-    const headers: Record<string, string> = {
+    const result: Record<string, string> = {
         ':method': method,
         ':path': `${url.pathname}${url.search}`,
         ':scheme': url.protocol.slice(0, -1),
         ':authority': url.host
     }
-    if (init?.headers) {
-        new Headers(init.headers).forEach((value, key) => {
-            if (!HTTP2_FORBIDDEN_HEADERS.has(key.toLowerCase())) headers[key] = value
-        })
+    for (const [key, value] of Object.entries(headers)) {
+        if (!HTTP2_FORBIDDEN_HEADERS.has(key.toLowerCase())) result[key] = value
     }
-    return headers
+    return result
 }
 
-/** Bodies the HTTP/2 adapter can send directly; anything else goes to `fetch`. */
+/** Bodies the HTTP/2 adapter can send directly; anything else is buffered elsewhere. */
 const http2RequestBody = (body: BodyInit | null | undefined): Buffer | undefined => {
     if (body === undefined || body === null) return undefined
     if (typeof body === 'string') return Buffer.from(body)
@@ -541,39 +658,36 @@ const http2RequestBody = (body: BodyInit | null | undefined): Buffer | undefined
  *
  * Opt-in through `IGClientOptions.httpTransport: 'native-http2'`: HTTPS
  * requests negotiate ALPN `h2` with TLS 1.3 minimum and reuse one session
- * per origin. Plain `http:` URLs use prior-knowledge HTTP/2 (h2c). Bodies
- * that cannot be buffered (streams, `FormData`, `Blob`) and requests with
- * an undici `dispatcher` (proxy) fall back to the global `fetch`, so the
- * adapter never silently drops a request it cannot represent. No new
- * runtime dependency: everything here is a Node builtin.
+ * per origin. Plain `http:` URLs use prior-knowledge HTTP/2 (h2c). DNS
+ * answers are validated and the session connects only to a validated
+ * address, keeping the hostname for SNI and certificate checks; redirects
+ * are revalidated hop by hop. Bodies that cannot be buffered (streams,
+ * `FormData`, `Blob`) fall back to the pinned HTTP/1.1 transport, and a
+ * request with an undici `dispatcher` (proxy) falls back to the global
+ * `fetch`, so the adapter never silently drops a request it cannot
+ * represent. No new runtime dependency: everything here is a Node builtin.
  *
- * @param options - Timeout and TLS verification for the adapter.
+ * @param options - Timeout, TLS verification and destination policy.
  * @returns A `typeof fetch` implementation for `RequestContext.fetchImpl`.
  */
 export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): typeof fetch => {
     const timeoutMs = options.timeoutMs ?? 15000
-    return (async (input, init) => {
-        if (typeof input !== 'string' && !(input instanceof URL)) {
-            // A `Request` object carries a stream body; let `fetch` handle it.
-            return fetch(input, init)
-        }
-        if ((init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher) {
-            return fetch(input, init)
-        }
-        const url = new URL(input)
-        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-            throw new UnsupportedError(`Unsupported URL protocol: ${url.protocol}`)
-        }
-        const body = http2RequestBody(init?.body ?? null)
-        if (init?.body !== undefined && init.body !== null && body === undefined) {
-            return fetch(input, init)
-        }
-        const session = await http2SessionFor(url, options)
-        const method = init?.method ?? (body === undefined ? 'GET' : 'POST')
-        const signal = init?.signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined)
+    const sessions = new Map<string, ClientHttp2Session>()
+    const fallback = createPinnedFetch({
+        allowPrivateHosts: options.allowPrivateHosts,
+        resolver: options.resolver
+    })
 
+    const requestOnce = async (
+        url: URL,
+        method: string,
+        headers: Record<string, string>,
+        body: Buffer | undefined,
+        signal: AbortSignal | undefined
+    ): Promise<Response> => {
+        const session = await http2SessionFor(sessions, url, options, signal)
         return new Promise<Response>((resolve, reject) => {
-            const stream = session.request(http2RequestHeaders(url, method, init))
+            const stream = session.request(http2RequestHeaders(url, method, headers))
             const chunks: Buffer[] = []
             let status = 0
             let responseHeaders: IncomingHttpHeaders = {}
@@ -584,9 +698,9 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): typeof fe
                 stream.close()
                 reject(error)
             }
-            stream.once('response', (headers) => {
-                status = Number(headers[':status'] ?? 0)
-                responseHeaders = headers
+            stream.once('response', (responseHeaderBlock) => {
+                status = Number(responseHeaderBlock[':status'] ?? 0)
+                responseHeaders = responseHeaderBlock
             })
             stream.on('data', (chunk: Buffer | string) => {
                 chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
@@ -594,17 +708,37 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): typeof fe
             stream.once('end', () => {
                 if (settled) return
                 settled = true
-                const headers = new Headers()
+                const responseHeaderRecord = new Headers()
                 for (const [key, value] of Object.entries(responseHeaders)) {
                     if (key.startsWith(':') || value === undefined) continue
                     if (Array.isArray(value)) {
-                        for (const item of value) headers.append(key, item)
+                        for (const item of value) responseHeaderRecord.append(key, item)
                     } else {
-                        headers.append(key, String(value))
+                        responseHeaderRecord.append(key, String(value))
                     }
                 }
                 const safeStatus = status >= 200 && status <= 599 ? status : 200
-                resolve(new Response(Buffer.concat(chunks), { status: safeStatus, headers }))
+                const nullBody = [204, 205, 304].includes(safeStatus) || method === 'HEAD'
+                let content: Buffer = Buffer.concat(chunks)
+                const encoding = responseHeaderRecord.get('content-encoding')
+                if (!nullBody && encoding && encoding.toLowerCase() !== 'identity') {
+                    try {
+                        content = decompressResponseBody(content, encoding)
+                        responseHeaderRecord.delete('content-encoding')
+                        responseHeaderRecord.delete('content-length')
+                    } catch {
+                        // Unsupported encoding: deliver the wire body as-is.
+                    }
+                }
+                const response = new Response(nullBody ? null : Uint8Array.from(content), {
+                    status: safeStatus,
+                    headers: responseHeaderRecord
+                })
+                Object.defineProperty(response, 'url', {
+                    value: url.toString(),
+                    configurable: true
+                })
+                resolve(response)
             })
             stream.once('error', fail)
             if (signal) {
@@ -621,5 +755,79 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): typeof fe
             if (body === undefined) stream.end()
             else stream.end(body)
         })
+    }
+
+    return (async (input, init) => {
+        if ((init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher) {
+            return fetch(input, init)
+        }
+        if (typeof input !== 'string' && !(input instanceof URL)) {
+            return fallback(input, init)
+        }
+        const url = new URL(input)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+            throw new UnsupportedError(`Unsupported URL protocol: ${url.protocol}`)
+        }
+        assertSafeHttpUrl(url.toString(), { allowPrivateHosts: options.allowPrivateHosts })
+        const body = http2RequestBody(init?.body ?? null)
+        if (init?.body !== undefined && init.body !== null && body === undefined) {
+            return fallback(input, init)
+        }
+        const signal = init?.signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined)
+        const redirectMode = init?.redirect ?? 'follow'
+        let current = url
+        let method = (init?.method ?? (body === undefined ? 'GET' : 'POST')).toUpperCase()
+        let headers: Record<string, string> = {}
+        if (init?.headers) {
+            new Headers(init.headers).forEach((value, key) => {
+                headers[key] = value
+            })
+        }
+        headers['accept-encoding'] ??= 'gzip, deflate, br'
+        let currentBody = body
+        let redirects = 0
+        for (;;) {
+            const response = await requestOnce(current, method, headers, currentBody, signal)
+            const location = response.headers.get('location')
+            if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+                if (redirects > 0) {
+                    Object.defineProperty(response, 'redirected', {
+                        value: true,
+                        configurable: true
+                    })
+                }
+                return response
+            }
+            if (redirectMode === 'manual') return response
+            if (redirectMode === 'error') {
+                throw new UrlGuardError(`Redirect not allowed: ${current.toString()}`)
+            }
+            if (redirects >= 20) {
+                throw new UrlGuardError('Maximum redirects (20) exceeded')
+            }
+            const next = new URL(location, current)
+            assertSafeHttpUrl(next.toString(), {
+                allowPrivateHosts: options.allowPrivateHosts
+            })
+            if (
+                current.protocol === 'https:' &&
+                next.protocol === 'http:' &&
+                !options.allowPrivateHosts
+            ) {
+                throw new UrlGuardError(`HTTPS downgrade redirect is not allowed: ${next.hostname}`)
+            }
+            headers = stripCrossOriginCredentials(headers, current, next)
+            if (
+                response.status === 303 ||
+                ((response.status === 301 || response.status === 302) && method === 'POST')
+            ) {
+                if (method !== 'HEAD') method = 'GET'
+                currentBody = undefined
+                delete headers['content-length']
+                delete headers['content-type']
+            }
+            current = next
+            redirects += 1
+        }
     }) as typeof fetch
 }

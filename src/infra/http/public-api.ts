@@ -8,7 +8,8 @@ import {
     INSTAGRAM_WWW_URL
 } from '@shared/instagram-links.js'
 import { asArray, asRecord, compactJson } from '@utils/json.js'
-import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '@shared/url-guard.js'
+import { assertSafeHttpUrl, safeMerge, sanitizeRecord, UrlGuardError } from '@shared/url-guard.js'
+import { fetchWithValidatedRedirects } from './pinned-fetch.js'
 
 const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
 const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL
@@ -124,19 +125,56 @@ const normalizeForm = (fields: Readonly<Record<string, unknown>>): Record<string
  * Fetch with the context's retry budget. Network errors and retryable HTTP
  * statuses are retried; the last parsed body is always stored in the context.
  */
+export interface FetchJsonRecordOptions {
+    /** Follow redirects manually, revalidating each hop. Defaults to true. */
+    readonly followRedirects?: boolean
+    /** Throw to reject a redirect destination (allowlist, HTTPS, private). */
+    readonly validateRedirectUrl?: (url: URL, previous: URL) => void
+    readonly maxRedirects?: number
+    readonly preserveCredentialsOnRedirect?: boolean
+}
+
 export const fetchJsonRecord = async (
     context: RequestContext,
     url: string,
-    init: RequestInit
+    init: RequestInit,
+    options: FetchJsonRecordOptions = {}
 ): Promise<PublicFetchResult> => {
+    if (init.body instanceof ReadableStream) {
+        // Buffer once: retries and redirect hops resend the same payload,
+        // and a stream can only be consumed a single time.
+        const chunks: Buffer[] = []
+        const reader = init.body.getReader()
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            chunks.push(Buffer.from(value))
+        }
+        init = { ...init, body: Buffer.concat(chunks) }
+    }
     const attempts = Math.max(1, Math.floor(context.retries ?? 0) + 1)
     let last: PublicFetchResult | undefined
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
         let response: Response
         try {
-            response = await context.fetchImpl(url, init)
+            response =
+                options.followRedirects === false
+                    ? await context.fetchImpl(url, { ...init, redirect: 'manual' })
+                    : await fetchWithValidatedRedirects(context.fetchImpl, url, init, {
+                          maxRedirects: options.maxRedirects ?? 20,
+                          validateUrl: (next, previous) => {
+                              if (options.validateRedirectUrl) {
+                                  options.validateRedirectUrl(next, previous)
+                              } else {
+                                  assertSafeHttpUrl(next.toString(), { requireHttps: true })
+                              }
+                          }
+                      })
         } catch (error) {
+            // A rejected redirect destination is a policy failure, not a
+            // transient network error: never retry it.
+            if (error instanceof UrlGuardError) throw error
             if (attempt === attempts - 1) throw error
             continue
         }
@@ -222,9 +260,18 @@ export class PublicApi {
         const init: RequestInit = {
             method: 'HEAD',
             headers: this.baseHeaders(),
-            redirect: followRedirects ? 'follow' : 'manual'
+            redirect: 'manual'
         }
-        const { response, json } = await fetchJsonRecord(this.context, url, init)
+        const { response, json } = await fetchJsonRecord(this.context, url, init, {
+            followRedirects,
+            preserveCredentialsOnRedirect: true,
+            validateRedirectUrl: (next) => {
+                assertSafeHttpUrl(next.toString(), {
+                    allowedHosts: [this.context.domain],
+                    requireHttps: true
+                })
+            }
+        })
         const isRedirect = response.status >= 300 && response.status < 400
         if (!response.ok && !isRedirect) {
             throw errorFromResponse(response.status, json, response)
@@ -295,13 +342,22 @@ export class PublicApi {
             headers,
             body,
             signal: options.signal,
-            redirect: options.followRedirects === false ? 'manual' : 'follow'
+            redirect: 'manual'
         }
         if (this.context.proxyAgent) {
             ;(init as RequestInit & { dispatcher?: unknown }).dispatcher = this.context.proxyAgent
         }
 
-        const { response, text, json } = await fetchJsonRecord(this.context, requestUrl, init)
+        const { response, text, json } = await fetchJsonRecord(this.context, requestUrl, init, {
+            followRedirects: options.followRedirects !== false,
+            preserveCredentialsOnRedirect: true,
+            validateRedirectUrl: (next) => {
+                assertSafeHttpUrl(next.toString(), {
+                    allowedHosts: [this.context.domain],
+                    requireHttps: true
+                })
+            }
+        })
         if (!response.ok) throw errorFromResponse(response.status, json, response)
         throwOnStatusFail(json, response.status, response)
         return options.returnJson === false ? { text } : json

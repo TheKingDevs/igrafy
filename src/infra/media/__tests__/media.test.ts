@@ -99,6 +99,75 @@ describe('media helpers', () => {
         )
     })
 
+    it('cancels the body when content-length exceeds the cap', async () => {
+        let cancelled = false
+        const stream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                controller.enqueue(new Uint8Array(1024))
+            },
+            cancel() {
+                cancelled = true
+            }
+        })
+        const fetchImpl: typeof fetch = async () =>
+            new Response(stream, {
+                status: 200,
+                headers: { 'content-type': 'video/mp4', 'content-length': '999999' }
+            })
+        await assert.rejects(
+            resolveMedia('https://example.com/video.mp4', fetchImpl, { maxBytes: 64 }),
+            /exceeded 64 bytes/
+        )
+        assert.equal(cancelled, true)
+    })
+
+    it('rejects redirects to private hosts and https downgrades', async () => {
+        const toPrivate: typeof fetch = async () =>
+            new Response(null, {
+                status: 302,
+                headers: { location: 'http://169.254.169.254/latest/meta-data/' }
+            })
+        await assert.rejects(
+            resolveMedia('https://example.com/a.jpg', toPrivate),
+            /Private or reserved host/
+        )
+        const downgrade: typeof fetch = async () =>
+            new Response(null, {
+                status: 302,
+                headers: { location: 'http://example.com/a.jpg' }
+            })
+        await assert.rejects(
+            resolveMedia('https://example.com/a.jpg', downgrade),
+            /HTTPS downgrade/
+        )
+    })
+
+    it('rejects media hosts resolving to private addresses (rebinding)', async () => {
+        await assert.rejects(
+            resolveMedia('https://media.example.test/a.jpg', fetch, {
+                resolver: async () => [
+                    { address: '93.184.216.34', family: 4 },
+                    { address: '10.0.0.5', family: 4 }
+                ]
+            }),
+            /resolves to 10\.0\.0\.5/
+        )
+    })
+
+    it('aborts a download that stalls without data', async () => {
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('partial'))
+            }
+        })
+        const fetchImpl: typeof fetch = async () =>
+            new Response(stream, { status: 200, headers: { 'content-type': 'video/mp4' } })
+        await assert.rejects(
+            resolveMedia('https://example.com/video.mp4', fetchImpl, { timeoutMs: 30 }),
+            /timed out after 30ms/
+        )
+    })
+
     it('finds embedded JPEG cover art in MP4 containers', () => {
         const box = (type: string, payload: Buffer): Buffer => {
             const header = Buffer.alloc(8)

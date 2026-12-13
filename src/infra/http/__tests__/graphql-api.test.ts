@@ -157,6 +157,21 @@ describe('GraphQlApi', () => {
         assert.deepEqual(context.lastJson, { status: 'ok', data: { ok: true } })
     })
 
+    it('rejects www redirects leaving the allowlist', async () => {
+        const { context, calls } = makeContext([
+            new Response(null, {
+                status: 307,
+                headers: { location: 'https://169.254.169.254/latest/meta-data/' }
+            })
+        ])
+        await assert.rejects(
+            () => new GraphQlApi(context).wwwRequest('Foo'),
+            /Private or reserved host|Host is not allowed/
+        )
+        assert.equal(calls.length, 1)
+        assert.equal(calls[0].init.redirect, 'manual')
+    })
+
     it('reuses fb_dtsg and lsd from a previous JSON response', async () => {
         const { context, calls } = makeContext([jsonResponse({ status: 'ok' })], {
             lastJson: {

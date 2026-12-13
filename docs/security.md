@@ -22,8 +22,11 @@ No MCP, `igrafy_status` e `igrafy://client/status` expõem somente `state`, `use
 
 - Prefira `https` e mantenha verificação TLS ativa.
 - `setProxy()` com credenciais deve receber URLs de fontes confiáveis; o valor não deve ser logado.
-- `fetchImpl` permite injetar um transporte auditado ou um cofre de TLS corporativo.
-- `createNodeHttpTransport()` e `createFetchHttpTransport()` usam apenas builtins do Node; `normalizeCurlOptions()` valida opções curl conhecidas e reporta as não suportadas.
+- Sem `fetchImpl` injetado, o cliente usa o transporte pinned embutido (`createPinnedFetch()`): ele resolve o DNS, rejeita o destino se qualquer resposta A/AAAA for privada/reservada e conecta somente nos endereços validados, mantendo o hostname original para `Host`, SNI e verificação de certificado. Isso fecha DNS rebinding/TOCTOU entre validação e conexão.
+- `fetchImpl` injetado é um override confiável: validação de DNS e pinning passam a ser responsabilidade do transporte injetado. O mesmo vale para proxy/`dispatcher` configurado pelo chamador (inclusive dispatcher global, que o transporte pinned não honra), porque quem resolve o destino é o proxy. Redirecionamentos continuam sendo seguidos manualmente com revalidação de cada salto (allowlist, HTTPS, host privado) nos caminhos de API, mídia e MCP, desde que o transporte respeite `redirect: 'manual'`.
+- `allowPrivateHosts: true` (cliente, mídia, MCP e transportes Node) é o opt-out explícito para desenvolvimento local: permite destinos privados/reservados e, no MCP, `http` puro. Não habilite para URLs vindas de payloads ou de terceiros.
+- `dnsResolver`/`resolver` permite injetar a resolução DNS do transporte embutido (testes, resolvedor corporativo); as respostas continuam validadas.
+- `createNodeHttpTransport()`, `createFetchHttpTransport()` e o adaptador `native-http2` também validam DNS e fazem pinning sem proxy, usando apenas builtins do Node; `normalizeCurlOptions()` valida opções curl conhecidas e reporta as não suportadas.
 
 ## Adaptadores nativos e externos
 
@@ -33,9 +36,9 @@ Renderizadores SVG/PNG são gerados localmente por utilitários do pacote. Para 
 
 ## Validação de entrada
 
-- URLs de API e de mídia passam por `assertSafeHttpUrl`: apenas `http(s)`, sem credenciais na URL e sem hosts privados/reservados por padrão. Destinos fora de `instagram.com`, `ig.me` e domínios configurados nunca recebem `Cookie` ou `Authorization`.
-- `createHttpMcpTransport()` e `createSseMcpTransport()` exigem HTTPS e permitem `localhost` somente com `allowPrivateHosts: true`; linhas e eventos têm limite de tamanho.
-- `resolveMedia()` impõe limite de bytes, valida `content-type` e segue no máximo três redirecionamentos, validando cada destino. Helpers `...FromURL` não aceitam caminhos locais; use `...FromFile` para arquivos.
+- URLs de API e de mídia passam por `assertSafeHttpUrl`: apenas `http(s)`, sem credenciais na URL e sem hosts privados/reservados por padrão, incluindo grafias alternativas de IP (`0x7f.1`, `2130706433`, IPv4 mapeado em IPv6, link-local `fe80::/10` completo). Destinos fora de `instagram.com`, `ig.me` e domínios configurados nunca recebem `Cookie` ou `Authorization`; redirecionamentos das APIs são seguidos manualmente e cada salto precisa continuar dentro da allowlist em HTTPS.
+- `createHttpMcpTransport()` e `createSseMcpTransport()` exigem HTTPS e permitem `localhost`/destinos privados somente com `allowPrivateHosts: true`; redirecionamentos são revalidados a cada salto e linhas e eventos têm limite de tamanho.
+- `resolveMedia()` impõe limite de bytes (cancelando o corpo ao excedê-lo), valida `content-type`, segue no máximo três redirecionamentos validando cada destino, rejeita downgrade `https`→`http` e aborta downloads sem dados por mais de `timeoutMs` (padrão 30s de inatividade, não prazo total). Helpers `...FromURL` não aceitam caminhos locais; use `...FromFile` para arquivos.
 - `safeMerge()` e `sanitizeRecord()` descartam `__proto__`, `prototype` e `constructor` em objetos vindos de rede ou de configuração.
 - `igrafy_import_session` devolve apenas `ok`, `userId` e `username`; o `sessionid` nunca volta no resultado do MCP.
 - `parseMcpMessage` valida frames antes de despachá-los.

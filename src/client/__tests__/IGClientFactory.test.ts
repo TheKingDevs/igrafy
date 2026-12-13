@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { createNoopLogger } from '@application/ports/logger.js'
 import { createIGClientDependencies } from '@client/IGClientFactory.js'
 import { DEFAULT_LOGIN_REQUEST_INTERVAL_MS } from '@infra/http/private-api.js'
+import { isPinnedFetch } from '@infra/http/pinned-fetch.js'
 
 describe('createIGClientDependencies', () => {
     it('defaults login pacing to about one second', () => {
@@ -19,9 +20,16 @@ describe('createIGClientDependencies', () => {
         assert.equal(env.context.loginRequestIntervalMs, 250)
     })
 
-    it('keeps fetch as the default transport', () => {
+    it('uses the pinned transport by default', () => {
         const { env } = createIGClientDependencies({}, createNoopLogger())
-        assert.equal(env.context.fetchImpl, fetch)
+        assert.notEqual(env.context.fetchImpl, fetch)
+        assert.equal(isPinnedFetch(env.context.fetchImpl as typeof fetch), true)
+    })
+
+    it('keeps an injected fetch as a trusted override', () => {
+        const fetchImpl: typeof fetch = async () => new Response('{}')
+        const { env } = createIGClientDependencies({ fetchImpl }, createNoopLogger())
+        assert.equal(env.context.fetchImpl, fetchImpl)
     })
 
     it('wires the native HTTP/2 adapter when opted in', () => {

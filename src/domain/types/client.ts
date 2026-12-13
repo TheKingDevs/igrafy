@@ -1,4 +1,5 @@
 import type { ThrottleRetryOptions } from '@core/retry.js'
+import type { DnsResolver } from '@shared/dns.js'
 import type { DeviceSettings } from './device.js'
 import type { SessionStore, SessionStoreKind } from './session.js'
 import type { IGCaptchaHandler, IGChallengeCodeHandler } from './auth.js'
@@ -45,7 +46,20 @@ export interface IGClientOptions {
      * @deprecated Use `retryConfig.transport.proxy` instead.
      */
     readonly proxy?: string
+    /**
+     * Custom fetch implementation. This is a trusted override: DNS
+     * validation and address pinning are the injected transport's
+     * responsibility. Without it, the built-in pinned transport resolves
+     * and validates DNS, then connects only to the validated addresses.
+     */
     readonly fetchImpl?: typeof fetch
+    /** DNS resolver for the built-in pinned transport. Answers are validated. */
+    readonly dnsResolver?: DnsResolver
+    /**
+     * Allow the built-in transport to reach private/reserved addresses
+     * (local development mocks). Defaults to false.
+     */
+    readonly allowPrivateHosts?: boolean
     /**
      * HTTP transport for private API requests. `'fetch'` (default) uses the
      * injected `fetchImpl`; `'native-http2'` uses the Node `http2` adapter

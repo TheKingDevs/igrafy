@@ -102,6 +102,49 @@ describe('MCP transports', () => {
         transport.close?.()
     })
 
+    it('requires HTTPS unless private hosts are explicitly allowed', async () => {
+        assert.throws(() => createHttpMcpTransport('http://example.test/mcp'), /HTTPS is required/)
+        assert.throws(
+            () => createHttpMcpTransport('http://127.0.0.1:9/mcp'),
+            /Private or reserved host|HTTPS is required/
+        )
+        const fetchImpl: typeof fetch = async () => new Response('{}', { status: 200 })
+        const transport = createHttpMcpTransport('http://127.0.0.1:9/mcp', {
+            fetch: fetchImpl,
+            allowPrivateHosts: true
+        })
+        await transport.send(ping)
+        transport.close?.()
+    })
+
+    it('rejects redirects to private hosts and downgrades', async () => {
+        const calls: string[] = []
+        const toPrivate: typeof fetch = async (input) => {
+            calls.push(String(input))
+            return new Response(null, {
+                status: 307,
+                headers: { location: 'https://169.254.169.254/latest/meta-data/' }
+            })
+        }
+        const transport = createHttpMcpTransport('https://example.test/mcp', {
+            fetch: toPrivate
+        })
+        await assert.rejects(transport.send(ping), /Private or reserved host/)
+        assert.deepEqual(calls, ['https://example.test/mcp'])
+        transport.close?.()
+
+        const downgrade: typeof fetch = async () =>
+            new Response(null, {
+                status: 307,
+                headers: { location: 'http://example.test/mcp' }
+            })
+        const second = createHttpMcpTransport('https://example.test/mcp', {
+            fetch: downgrade
+        })
+        await assert.rejects(second.send(ping), /HTTPS is required/)
+        second.close?.()
+    })
+
     it('ignores malformed stream lines', async () => {
         const input = new PassThrough()
         const output = new PassThrough()

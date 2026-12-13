@@ -211,9 +211,18 @@ export class GraphQlApi {
             headers,
             body: formBody(data),
             signal: options.signal,
-            redirect: options.followRedirects === false ? 'manual' : 'follow'
+            redirect: 'manual'
         }
-        const { response, json } = await fetchJsonRecord(this.context, url, init)
+        const { response, json } = await fetchJsonRecord(this.context, url, init, {
+            followRedirects: options.followRedirects !== false,
+            preserveCredentialsOnRedirect: true,
+            validateRedirectUrl: (next) => {
+                assertSafeHttpUrl(next.toString(), {
+                    allowedHosts: [domain, this.context.domain],
+                    requireHttps: true
+                })
+            }
+        })
         if (!response.ok) throw errorFromResponse(response.status, json, response)
         return assertGraphQlResult(json, response.status, response)
     }
