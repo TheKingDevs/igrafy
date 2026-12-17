@@ -43,16 +43,55 @@ const REQUEST_OPTION_KEYS: ReadonlySet<string> = new Set([
     'signal'
 ])
 
-/** Support both `request(endpoint, options)` and the reference implementation's `request(endpoint, data, options)`. */
+/**
+ * Support both `request(endpoint, options)` and
+ * `request(endpoint, data, options)` without confusing a payload for
+ * options: when a third argument is present the second is always data,
+ * and a lone second argument is options only when every key is a known
+ * option key with a plausible option value. A payload such as
+ * `{ url, caption }` or `{ method: 'share' }` therefore stays data.
+ */
 export const normalizeRequestOptions = (
     optionsOrData: PrivateRequestOptions | Record<string, unknown> = {},
     extra: PrivateRequestOptions = {}
 ): PrivateRequestOptions => {
-    const isOptions =
-        'data' in optionsOrData ||
-        Object.keys(optionsOrData).some((key) => REQUEST_OPTION_KEYS.has(key))
-    if (isOptions) return { ...(optionsOrData as PrivateRequestOptions), ...extra }
-    return { ...extra, data: optionsOrData as Record<string, unknown> }
+    if (Object.keys(extra).length > 0) {
+        return { ...extra, data: optionsOrData as Record<string, unknown> }
+    }
+    const keys = Object.keys(optionsOrData)
+    if (keys.length === 0) return {}
+    const record = optionsOrData as Record<string, unknown>
+    const plausible = (key: string): boolean => {
+        const value = record[key]
+        if (value === undefined) return true
+        switch (key) {
+            case 'method':
+                return value === 'GET' || value === 'POST'
+            case 'signed':
+            case 'login':
+                return typeof value === 'boolean'
+            case 'data':
+            case 'params':
+            case 'headers':
+                return typeof value === 'object' && value !== null && !Array.isArray(value)
+            case 'extraSig':
+                return Array.isArray(value)
+            case 'signal':
+                return typeof AbortSignal !== 'undefined' && value instanceof AbortSignal
+            case 'throttleRetry':
+                return value === false || (typeof value === 'object' && value !== null)
+            case 'domain':
+            case 'url':
+                // Ambiguous alone (common payload fields): only options
+                // when combined with another option key.
+                return keys.length > 1
+            default:
+                return true
+        }
+    }
+    const isOptions = keys.every((key) => REQUEST_OPTION_KEYS.has(key) && plausible(key))
+    if (isOptions) return optionsOrData as PrivateRequestOptions
+    return { data: optionsOrData as Record<string, unknown> }
 }
 
 /** Helpers shared by the HTTP adapter and the coordinators. */

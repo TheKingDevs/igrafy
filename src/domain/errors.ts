@@ -65,7 +65,6 @@ export class SecondaryAccountError extends ClientError {
 export class CrosspostingDestinationError extends ClientError {}
 export class ClientUnknownError extends ClientError {}
 export class WrongCursorError extends ClientError {}
-export class ClientStatusFail extends ClientError {}
 export class ClientErrorWithTitle extends ClientError {}
 export class ResetPasswordError extends ClientError {}
 export class GenericRequestError extends ClientError {}
@@ -112,6 +111,8 @@ export class CaptchaChallengeRequired extends ClientError {
 export class PrivateError extends ClientError {}
 export class NotFoundError extends PrivateError {}
 export class UnknownError extends PrivateError {}
+/** Unmatched `status: fail` body; still an unknown private failure. */
+export class ClientStatusFail extends UnknownError {}
 export class ClientNeedsUpgradeError extends UnknownError {}
 /** Legacy TypeScript name kept for existing consumers. */
 export class NeedsUpgradeError extends ClientNeedsUpgradeError {}
@@ -294,9 +295,43 @@ export const ERROR_RESPONSE_RULES: readonly ErrorResponseRule[] = [
     { status: 400, errorType: 'invalid_nonce', error: InvalidNonce },
     { status: 400, errorType: 'proxy_address_is_blocked', error: ProxyAddressIsBlocked },
     {
-        status: 400,
-        message: /direct message request/,
+        status: '*',
+        message:
+            /direct message request|direct messaging is disabled|direct.*disabled|disabled.*direct/i,
         error: DirectMessageRequestsDisabled
+    },
+    {
+        status: '*',
+        message: /invalid target user/i,
+        error: InvalidTargetUser
+    },
+    { status: '*', errorType: 'invalid_target_user', error: InvalidTargetUser },
+    {
+        status: '*',
+        message: /invalid media_id|media_id is invalid/i,
+        error: InvalidMediaId
+    },
+    { status: '*', errorType: 'invalid_media_id', error: InvalidMediaId },
+    {
+        status: '*',
+        message: /video is too long|video_too_long|videotoolong/i,
+        error: VideoTooLongException
+    },
+    { status: '*', errorType: 'video_too_long', error: VideoTooLongException },
+    {
+        // A blocked egress address is not a credential problem: keep the
+        // two outcomes distinct so callers do not prompt for a new password
+        // when the network identity is what was rejected.
+        status: '*',
+        message: /blocked this ip|ip address.*blocked|proxy.*blocked|address is blocked/i,
+        error: ProxyAddressIsBlocked
+    },
+    {
+        // Challenge payloads are sometimes masked behind 404/403; they are
+        // never "not found" and must keep their typed identity.
+        status: '*',
+        message: 'challenge_required',
+        error: ChallengeRequired
     },
     {
         status: 400,
@@ -311,7 +346,6 @@ export const ERROR_RESPONSE_RULES: readonly ErrorResponseRule[] = [
     {
         status: 400,
         message: /The username you entered/,
-        buildMessage: () => 'Instagram blocked this IP address; use a quality proxy',
         error: BadCredentials
     },
     {
@@ -332,9 +366,12 @@ export const errorFromResponse = (
 ): InstagramError => {
     const message = String(data.message ?? '')
     const errorType = String(data.error_type ?? '')
+    // `status: fail` bodies often arrive with HTTP 200; their payload rules
+    // are the 400 rules, while the error keeps the real HTTP status.
+    const matchStatus = status === 200 && data.status === 'fail' ? 400 : status
 
     for (const rule of ERROR_RESPONSE_RULES) {
-        if (rule.status !== '*' && rule.status !== status) continue
+        if (rule.status !== '*' && rule.status !== matchStatus) continue
         if (rule.errorType !== undefined && rule.errorType !== errorType) continue
         if (typeof rule.message === 'string' && rule.message !== message) continue
         if (rule.message instanceof RegExp && !rule.message.test(message)) continue
@@ -342,6 +379,12 @@ export const errorFromResponse = (
         return new rule.error(rule.buildMessage?.(message, data) ?? message, data, status, response)
     }
 
+    if (data.status === 'fail') {
+        return new ClientStatusFail(message || 'Request failed', data, status, response)
+    }
+    if (data.error_title) {
+        return new ClientErrorWithTitle(String(data.error_title), data, status, response)
+    }
     switch (status) {
         case 400:
             return new UnknownError(message || 'Unknown Instagram error', data, status, response)

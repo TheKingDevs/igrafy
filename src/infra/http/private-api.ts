@@ -6,7 +6,7 @@ import {
     type PrivateRequestOptions
 } from '@application/ports/private-api.js'
 import { isRecord } from '@utils/record.js'
-import { errorFromResponse, InstagramError } from '@domain/errors.js'
+import { ClientJSONDecodeError, errorFromResponse, InstagramError } from '@domain/errors.js'
 import { idList, parseAuthorizationHeader, signedBody, sleep } from '@shared/utils.js'
 import type { IGLoginPacingOptions } from '@domain/types/client.js'
 import {
@@ -277,7 +277,10 @@ export class PrivateApi {
     ): Promise<Record<string, unknown>> {
         const options = normalizeRequestOptions(optionsOrData, extra)
         const ctx = this.context
-        if (!options.login && !ctx.userId) {
+        // A cookie-only (or authorization-only) session is authenticated
+        // even before a user id is known; only a session with no credential
+        // at all is rejected here.
+        if (!options.login && !ctx.userId && !ctx.cookies.sessionid && !ctx.authorization) {
             throw new InstagramError(
                 'Authentication required: call `await client.login(...)` first'
             )
@@ -426,9 +429,24 @@ export class PrivateApi {
             let json: Record<string, unknown> = {}
             if (text) {
                 try {
-                    json = JSON.parse(text) as Record<string, unknown>
+                    const parsed: unknown = JSON.parse(text)
+                    if (!isRecord(parsed)) throw new Error('response is not a JSON object')
+                    json = parsed
                 } catch {
-                    if (!response.ok) json = { message: text.slice(0, 512) }
+                    if (!response.ok) {
+                        json = { message: text.slice(0, 512) }
+                    } else {
+                        // A 200 with a non-JSON body (HTML interstitial,
+                        // truncated payload) is a decode failure, never an
+                        // empty success object callers would trust.
+                        this.lastResponseFinishedAt = now()
+                        throw new ClientJSONDecodeError(
+                            'Private API returned a non-JSON success response',
+                            { message: text.slice(0, 512) },
+                            response.status,
+                            response
+                        )
+                    }
                 }
             }
             ctx.lastJson = json
@@ -519,16 +537,8 @@ export class PrivateApi {
                 throw errorFromResponse(response.status, json, response)
             }
 
-            if (json.status === 'fail') {
-                throw new InstagramError(
-                    String(json.message ?? 'Request failed'),
-                    json,
-                    response.status,
-                    response
-                )
-            }
-            if (json.error_title) {
-                throw new InstagramError(String(json.error_title), json, response.status, response)
+            if (json.status === 'fail' || json.error_title) {
+                throw errorFromResponse(response.status, json, response)
             }
             return json
         }
