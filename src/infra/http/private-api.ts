@@ -91,7 +91,16 @@ export interface RequestContext extends SessionContext {
     /** Injectable pacing clock/random/sleep. */
     loginPacing?: IGLoginPacingOptions
     requestTimeout: number
+    /** Private idempotent retry budget. */
     retries: number
+    /** Public web retry budget; falls back to `retries` when unset. */
+    publicRetries?: number
+    /** Session-level retry policy honored by the private transport. */
+    sessionRetry?: {
+        readonly total?: number
+        readonly backoffFactor?: number
+        readonly statuses?: readonly number[]
+    }
     /**
      * Post-response threshold for login pacing; defaults to 1000ms
      * (see {@link DEFAULT_LOGIN_REQUEST_INTERVAL_MS}). `0` disables it.
@@ -513,15 +522,20 @@ export class PrivateApi {
                 // backoff honoring `Retry-After`. POSTs with side effects are
                 // never replayed here (login keeps its own throttle rule
                 // above); 401/403 are never retried.
+                const retryStatuses = ctx.sessionRetry?.statuses ?? [429, 500, 502, 503, 504]
+                const retryBudget = Math.min(retries, ctx.sessionRetry?.total ?? retries)
                 if (
                     isIdempotentMethod(method) &&
-                    [429, 500, 502, 503, 504].includes(response.status) &&
-                    attempt < retries
+                    retryStatuses.includes(response.status) &&
+                    attempt < retryBudget
                 ) {
                     attempt += 1
                     const delayMs = throttleDelayMs(
                         attempt,
-                        { baseDelayMs: 500, maxDelayMs: 10_000 },
+                        {
+                            baseDelayMs: 500 * (ctx.sessionRetry?.backoffFactor ?? 1),
+                            maxDelayMs: 10_000
+                        },
                         response.headers.get('retry-after')
                     )
                     ctx.logger.debug('private api retrying idempotent request', {

@@ -92,8 +92,10 @@ export interface SetAppOptions {
 export interface SetRetryConfigOptions {
     /** Per-request abort deadline in milliseconds; `0` disables it. */
     readonly requestTimeout?: number
-    /** Retry budget for public web requests (also the private idempotent budget). */
+    /** Retry budget for public web requests only. */
     readonly publicRequestRetriesCount?: number
+    /** Retry budget for private idempotent requests only. */
+    readonly privateRequestRetriesCount?: number
     /** Recorded for settings round-trips; pacing stays caller-controlled. */
     readonly publicRequestRetriesTimeout?: number
     readonly sessionRetryTotal?: number
@@ -957,10 +959,20 @@ export class AuthCoordinator {
             chosen = matched
         } else if (app && typeof app === 'object') {
             const current = this.deps.session.deviceSettings
+            const appVersion = app.appVersion ?? current.appVersion
+            const known = (IG_APP_SETTINGS as Record<string, typeof chosen>)[appVersion]
+            const versionChanged = appVersion !== current.appVersion
             chosen = {
-                appVersion: app.appVersion ?? current.appVersion,
-                versionCode: app.versionCode ?? current.versionCode,
-                bloksVersioningId: app.bloksVersioningId ?? current.bloksVersioningId
+                appVersion,
+                // A changed version brings its coherent pair when known;
+                // an unknown version clears the pair rather than keeping
+                // values minted for a different app version.
+                versionCode:
+                    app.versionCode ??
+                    (versionChanged ? (known?.versionCode ?? '') : current.versionCode),
+                bloksVersioningId:
+                    app.bloksVersioningId ??
+                    (versionChanged ? (known?.bloksVersioningId ?? '') : current.bloksVersioningId)
             }
         } else if (options.seed) {
             const digest = createHash('sha256').update(options.seed).digest('hex')
@@ -1052,20 +1064,76 @@ export class AuthCoordinator {
             ) {
                 throw new TypeError('publicRequestRetriesCount must be an integer between 0 and 10')
             }
-            context.retries = options.publicRequestRetriesCount
-            record.retries = options.publicRequestRetriesCount
+            context.publicRetries = options.publicRequestRetriesCount
+            record.publicRetries = options.publicRequestRetriesCount
+        }
+        if (options.privateRequestRetriesCount !== undefined) {
+            if (
+                !Number.isInteger(options.privateRequestRetriesCount) ||
+                options.privateRequestRetriesCount < 0 ||
+                options.privateRequestRetriesCount > 10
+            ) {
+                throw new TypeError(
+                    'privateRequestRetriesCount must be an integer between 0 and 10'
+                )
+            }
+            context.retries = options.privateRequestRetriesCount
+            record.retries = options.privateRequestRetriesCount
         }
         if (options.publicRequestRetriesTimeout !== undefined) {
             record.publicRequestRetriesTimeout = options.publicRequestRetriesTimeout
         }
-        if (options.sessionRetryTotal !== undefined) {
-            record.sessionRetryTotal = options.sessionRetryTotal
-        }
-        if (options.sessionRetryBackoffFactor !== undefined) {
-            record.sessionRetryBackoffFactor = options.sessionRetryBackoffFactor
-        }
-        if (options.sessionRetryStatuses !== undefined) {
-            record.sessionRetryStatuses = [...options.sessionRetryStatuses]
+        if (
+            options.sessionRetryTotal !== undefined ||
+            options.sessionRetryBackoffFactor !== undefined ||
+            options.sessionRetryStatuses !== undefined
+        ) {
+            if (
+                options.sessionRetryTotal !== undefined &&
+                (!Number.isInteger(options.sessionRetryTotal) || options.sessionRetryTotal < 0)
+            ) {
+                throw new TypeError('sessionRetryTotal must be a non-negative integer')
+            }
+            if (
+                options.sessionRetryBackoffFactor !== undefined &&
+                (!Number.isFinite(options.sessionRetryBackoffFactor) ||
+                    options.sessionRetryBackoffFactor < 0)
+            ) {
+                throw new TypeError('sessionRetryBackoffFactor must be a non-negative number')
+            }
+            if (
+                options.sessionRetryStatuses !== undefined &&
+                options.sessionRetryStatuses.some(
+                    (status) => !Number.isInteger(status) || status < 100 || status > 599
+                )
+            ) {
+                throw new TypeError('sessionRetryStatuses must contain HTTP status codes')
+            }
+            // Honored by the private transport, not just recorded: total
+            // caps the private budget, statuses replace the retryable set
+            // and the backoff factor scales the base delay. The public
+            // budget is a separate knob and is never conflated with these.
+            context.sessionRetry = {
+                ...context.sessionRetry,
+                ...(options.sessionRetryTotal !== undefined
+                    ? { total: options.sessionRetryTotal }
+                    : {}),
+                ...(options.sessionRetryBackoffFactor !== undefined
+                    ? { backoffFactor: options.sessionRetryBackoffFactor }
+                    : {}),
+                ...(options.sessionRetryStatuses !== undefined
+                    ? { statuses: [...options.sessionRetryStatuses] }
+                    : {})
+            }
+            if (options.sessionRetryTotal !== undefined) {
+                record.sessionRetryTotal = options.sessionRetryTotal
+            }
+            if (options.sessionRetryBackoffFactor !== undefined) {
+                record.sessionRetryBackoffFactor = options.sessionRetryBackoffFactor
+            }
+            if (options.sessionRetryStatuses !== undefined) {
+                record.sessionRetryStatuses = [...options.sessionRetryStatuses]
+            }
         }
         this.persistSoon()
         return true

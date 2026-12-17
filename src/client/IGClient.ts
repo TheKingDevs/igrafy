@@ -751,7 +751,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
                 })
             }
         }
-        const data = sanitizeRecord(asRecord(parsed))
+        const data = normalizeSettingsKeys(sanitizeRecord(asRecord(parsed)))
         if (data.version !== undefined && data.version !== 1) {
             throw new InstagramError('Unsupported settings version')
         }
@@ -887,6 +887,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.env.locale = context.locale
         this.env.country = context.country
         this.env.countryCode = context.countryCode
+        const overrideAppVersion =
+            typeof data.overrideAppVersion === 'string' ? data.overrideAppVersion : undefined
+        if (overrideAppVersion) {
+            // An explicit override wins over the imported device profile;
+            // known versions bring their coherent versionCode/Bloks pair,
+            // unknown ones clear the pair instead of keeping a stale one.
+            this.auth.setApp({ appVersion: overrideAppVersion })
+            this.env.device = session.deviceSettings
+        }
         this.syncUserAgent()
         if (typeof data.userAgent === 'string' && data.userAgent) {
             this.env.userAgent = data.userAgent
@@ -2282,4 +2291,79 @@ const unquoteRur = (value: string): string => {
 const sessionUserIdFromCookie = (sessionId: string): string | undefined => {
     const match = /^(\d+)(?:%3A|:)/i.exec(sessionId.trim())
     return match?.[1]
+}
+
+/** Snake-case settings keys accepted on import, mapped to camelCase. */
+const SETTINGS_KEY_ALIASES: Readonly<Record<string, string>> = {
+    user_id: 'userId',
+    device_settings: 'deviceSettings',
+    cookie_scopes: 'cookieScopes',
+    user_agent: 'userAgent',
+    authorization_data: 'authorizationData',
+    ig_u_rur: 'igURur',
+    ig_www_claim: 'igWwwClaim',
+    country_code: 'countryCode',
+    timezone_offset: 'timezoneOffset',
+    timezone_name: 'timezoneName',
+    push_disabled: 'pushDisabled',
+    public_user_agent: 'publicUserAgent',
+    public_graphql_user_agent: 'publicGraphqlUserAgent',
+    request_timeout: 'requestTimeout',
+    fbns_auth: 'fbnsAuth',
+    override_app_version: 'overrideAppVersion',
+    usdid_kid: 'usdidKid',
+    usdid_private_key: 'usdidPrivateKey',
+    usdid_header: 'usdidHeader',
+    usdid_registered: 'usdidRegistered',
+    usdid_header_expires_at: 'usdidHeaderExpiresAt'
+}
+
+const DEVICE_KEY_ALIASES: Readonly<Record<string, string>> = {
+    android_version: 'androidVersion',
+    android_release: 'androidRelease',
+    app_version: 'appVersion',
+    version_code: 'versionCode',
+    bloks_versioning_id: 'bloksVersioningId'
+}
+
+const UUID_KEY_ALIASES: Readonly<Record<string, string>> = {
+    phone_id: 'phoneId',
+    client_session_id: 'clientSessionId',
+    advertising_id: 'advertisingId',
+    android_device_id: 'androidDeviceId',
+    request_id: 'requestId',
+    tray_session_id: 'traySessionId'
+}
+
+const remapKeys = (
+    record: Record<string, unknown>,
+    aliases: Readonly<Record<string, string>>
+): Record<string, unknown> => {
+    const result: Record<string, unknown> = { ...record }
+    for (const [snake, camel] of Object.entries(aliases)) {
+        if (result[camel] === undefined && result[snake] !== undefined) {
+            result[camel] = result[snake]
+        }
+        delete result[snake]
+    }
+    return result
+}
+
+/**
+ * Accept snake-case settings (the shape other tooling exports) without
+ * silently dropping identity fields: user id, device profile and uuids
+ * are recognized in either spelling, camelCase winning on conflict.
+ */
+const normalizeSettingsKeys = (data: Record<string, unknown>): Record<string, unknown> => {
+    const result = remapKeys(data, SETTINGS_KEY_ALIASES)
+    if (result.deviceSettings !== undefined) {
+        result.deviceSettings = remapKeys(asRecord(result.deviceSettings), DEVICE_KEY_ALIASES)
+    }
+    if (result.uuids !== undefined) {
+        result.uuids = remapKeys(asRecord(result.uuids), UUID_KEY_ALIASES)
+    }
+    if (typeof result.userId === 'number' && Number.isSafeInteger(result.userId)) {
+        result.userId = String(result.userId)
+    }
+    return result
 }

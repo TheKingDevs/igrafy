@@ -190,7 +190,10 @@ export const fetchJsonRecord = async (
         }
         init = { ...init, body: Buffer.concat(chunks) }
     }
-    const attempts = Math.max(1, Math.floor(options.retries ?? context.retries ?? 0) + 1)
+    const attempts = Math.max(
+        1,
+        Math.floor(options.retries ?? context.publicRetries ?? context.retries ?? 0) + 1
+    )
     const replayable = isReplayableRequest(init)
     const waitRetry = async (attempt: number, retryAfter?: string | null): Promise<void> => {
         const delayMs = throttleDelayMs(
