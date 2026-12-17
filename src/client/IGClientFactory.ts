@@ -130,12 +130,14 @@ export function createIGClientDependencies(
                 ? createHttp2FetchImpl({
                       timeoutMs: retry.requestTimeout,
                       allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver
+                      resolver: options.dnsResolver,
+                      proxyUrl: retry.proxy
                   })
                 : (options.fetchImpl ??
                   createPinnedFetch({
                       allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver
+                      resolver: options.dnsResolver,
+                      proxyUrl: retry.proxy
                   })),
         proxyUrl: retry.proxy,
         delayRange: normalizeDelayRange(retry.delayRange) ?? DEFAULT_LOGIN_PACING_DELAY_RANGE,

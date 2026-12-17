@@ -7,7 +7,9 @@ import {
 } from 'node:http'
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import type { LookupAddress, LookupOptions } from 'node:dns'
+import type { Socket } from 'node:net'
 import { Readable } from 'node:stream'
+import { connect as tlsConnect } from 'node:tls'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { DnsResolver, ResolvedAddress } from '@shared/dns.js'
 import {
@@ -17,6 +19,7 @@ import {
     normalizeHost,
     UrlGuardError
 } from '@shared/url-guard.js'
+import { openProxyTunnel, resolveProxyForUrl } from './proxy-tunnel.js'
 
 export type { DnsResolver, ResolvedAddress } from '@shared/dns.js'
 
@@ -44,6 +47,17 @@ export interface PinnedFetchOptions {
     readonly keepAlive?: boolean
     /** Cancellation for the DNS phase of a single resolution. */
     readonly signal?: AbortSignal
+    /**
+     * Explicit `http://`/`https://` proxy. It wins over the environment
+     * and `NO_PROXY`; an empty string disables proxying. When omitted,
+     * `NODE_USE_ENV_PROXY=1` enables `HTTPS_PROXY`/`HTTP_PROXY` parity.
+     * A proxy resolves the destination itself, so proxied traffic is
+     * outside the DNS-pinning guarantee.
+     */
+    readonly proxyUrl?: string
+    /** TLS verification override, mainly for local test origins/proxies. */
+    readonly rejectUnauthorized?: boolean
+    readonly ca?: string | Buffer | Array<string | Buffer>
 }
 
 /** Reject promptly when the caller aborts, even if DNS is still pending. */
@@ -345,15 +359,20 @@ interface HopResult {
  * Redirects in `follow` mode are revalidated hop by hop: credentials in
  * the URL, private/reserved destinations and https→http downgrades are
  * rejected, and credential headers are stripped when the host changes.
- * An undici `dispatcher` (proxy) in the request init is handed to the
- * global fetch instead: a caller-configured proxy resolves DNS itself and
- * is outside this transport's guarantee, like any injected custom fetch.
+ * An undici `dispatcher` in the request init is handed to the global
+ * fetch only when no explicit proxy is configured; an explicit proxy
+ * (including an explicit disable) is handled here and wins. Either way a
+ * proxy resolves DNS itself and is outside this transport's pinning
+ * guarantee, like any injected custom fetch.
  */
-export const createPinnedFetch = (options: PinnedFetchOptions = {}): typeof fetch => {
+export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch => {
     const maxRedirects = options.maxRedirects ?? 20
     const keepAlive = options.keepAlive ?? true
     const httpAgent = keepAlive ? new HttpAgent({ keepAlive: true, maxSockets: 32 }) : false
     const httpsAgent = keepAlive ? new HttpsAgent({ keepAlive: true, maxSockets: 32 }) : false
+    // `undefined` means "environment parity may apply"; an empty string is
+    // an explicit disable set through `setProxy()`.
+    let explicitProxy: string | undefined = options.proxyUrl
 
     const performHop = async (
         prepared: PreparedRequest,
@@ -368,11 +387,66 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): typeof fetc
         if (url.username || url.password) {
             throw new UrlGuardError('Credentials in URLs are not allowed')
         }
-        const addresses = await resolveValidatedAddresses(url.hostname, {
-            ...options,
-            signal: prepared.signal
-        })
         const isHttps = url.protocol === 'https:'
+        const proxyUrl = resolveProxyForUrl(url, explicitProxy)
+        let tunnelSocket: Socket | undefined
+        let addresses: ReadonlyArray<ResolvedAddress> | undefined
+        if (proxyUrl) {
+            // The proxy resolves the destination: the origin resolver is
+            // never called, but an obviously private literal/name is
+            // still refused unless explicitly allowed.
+            const host = normalizeHost(url.hostname)
+            if (
+                !options.allowPrivateHosts &&
+                (isPrivateHost(host) || (isIpLiteral(host) && isPrivateIpAddress(host)))
+            ) {
+                throw new UrlGuardError(`Private or reserved host is not allowed: ${url.hostname}`)
+            }
+            tunnelSocket = await openProxyTunnel(
+                proxyUrl,
+                { host, port: url.port ? Number(url.port) : isHttps ? 443 : 80 },
+                {
+                    signal: prepared.signal,
+                    rejectUnauthorized: options.rejectUnauthorized,
+                    ca: options.ca
+                }
+            )
+            if (isHttps) {
+                const rawSocket = tunnelSocket
+                tunnelSocket = await new Promise<Socket>((resolve, reject) => {
+                    const tlsSocket = tlsConnect({
+                        socket: rawSocket,
+                        servername: isIpLiteral(host) ? undefined : host,
+                        ALPNProtocols: ['http/1.1'],
+                        rejectUnauthorized: options.rejectUnauthorized ?? true,
+                        ca: options.ca
+                    })
+                    const onAbort = (): void => {
+                        tlsSocket.destroy(
+                            prepared.signal?.reason instanceof Error
+                                ? prepared.signal.reason
+                                : new Error('The operation was aborted')
+                        )
+                    }
+                    if (prepared.signal?.aborted) onAbort()
+                    else prepared.signal?.addEventListener('abort', onAbort, { once: true })
+                    tlsSocket.once('secureConnect', () => {
+                        prepared.signal?.removeEventListener('abort', onAbort)
+                        resolve(tlsSocket)
+                    })
+                    tlsSocket.once('error', (error) => {
+                        prepared.signal?.removeEventListener('abort', onAbort)
+                        reject(error)
+                    })
+                    tlsSocket.once('close', () => rawSocket.destroy())
+                })
+            }
+        } else {
+            addresses = await resolveValidatedAddresses(url.hostname, {
+                ...options,
+                signal: prepared.signal
+            })
+        }
         const requestHeaders = { ...headers }
         if (!Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'accept-encoding')) {
             requestHeaders['accept-encoding'] = 'gzip, deflate, br'
@@ -387,11 +461,17 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): typeof fetc
             path: `${url.pathname}${url.search}`,
             method,
             headers: requestHeaders,
-            agent: isHttps ? httpsAgent : httpAgent,
-            lookup: pinnedLookup(addresses) as RequestOptions['lookup'],
+            agent: tunnelSocket ? false : isHttps ? httpsAgent : httpAgent,
+            ...(tunnelSocket
+                ? { createConnection: () => tunnelSocket as Socket }
+                : { lookup: pinnedLookup(addresses ?? []) as RequestOptions['lookup'] }),
             ...(isHttps && !isIpLiteral(url.hostname)
                 ? { servername: normalizeHost(url.hostname) }
-                : {})
+                : {}),
+            ...(options.rejectUnauthorized !== undefined
+                ? { rejectUnauthorized: options.rejectUnauthorized }
+                : {}),
+            ...(options.ca !== undefined ? { ca: options.ca } : {})
         }
         const doRequest = isHttps ? httpsRequest : httpRequest
         return new Promise<HopResult>((resolve, reject) => {
@@ -432,7 +512,10 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): typeof fetc
         input: string | URL | Request,
         init?: RequestInit
     ): Promise<Response> => {
-        if ((init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher) {
+        if (
+            explicitProxy === undefined &&
+            (init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher
+        ) {
             return fetch(input, init)
         }
         const prepared = await prepareRequest(input, init)
@@ -503,11 +586,24 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): typeof fetc
         if (httpAgent) httpAgent.destroy()
         if (httpsAgent) httpsAgent.destroy()
     }
+    marked.setProxy = (proxyUrl?: string): void => {
+        explicitProxy = proxyUrl ?? ''
+        marked[PINNED_OPTIONS] = { ...options, proxyUrl: explicitProxy }
+    }
+    Object.defineProperty(marked, 'proxyUrl', {
+        get: () => explicitProxy || undefined,
+        configurable: true
+    })
     return marked
 }
 
-/** A pinned fetch with a `close()` that destroys its connection pools. */
-export type PinnedFetch = typeof fetch & { close(): void }
+/** A pinned fetch with pool cleanup and a mutable explicit proxy. */
+export type PinnedFetch = typeof fetch & {
+    close(): void
+    /** Set the explicit proxy; `undefined` disables proxying entirely. */
+    setProxy(proxyUrl?: string): void
+    readonly proxyUrl?: string
+}
 
 const PINNED_OPTIONS = Symbol.for('igrafy.pinnedFetchOptions')
 

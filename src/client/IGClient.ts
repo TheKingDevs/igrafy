@@ -149,7 +149,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         (event: keyof IGClientEventMap | string, payload: unknown) => void
     >()
     private currentState: IGClientState = 'logged_out'
-    private proxyDsn?: string
+    /** `undefined`: not overridden; `null`: explicitly cleared. */
+    private proxyDsn?: string | null
     /** Runtime captcha handler from `setCaptchaHandler`; `null` clears it. */
     private captchaHandlerOverride?: IGCaptchaHandler | null
 
@@ -641,6 +642,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 
     public get proxy(): string | undefined {
+        if (this.proxyDsn === null) return undefined
         return (
             this.proxyDsn ??
             resolveRetryConfig(this.env.options).proxy ??
@@ -964,8 +966,19 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.usdidHeaderExpiresAt = undefined
     }
 
+    /**
+     * Set the proxy for the built-in transports, invalidating pooled
+     * HTTP/2 sessions. `undefined` clears it and disables proxying
+     * (including environment parity) until a new proxy is set. An
+     * injected custom fetch owns its own proxying and is not rewired.
+     */
     public setProxy(proxy?: string): void {
-        this.proxyDsn = proxy
+        this.proxyDsn = proxy ?? null
+        this.env.context.proxyUrl = proxy
+        const fetchImpl = this.env.context.fetchImpl as typeof fetch & {
+            setProxy?: (proxyUrl?: string) => void
+        }
+        fetchImpl.setProxy?.(proxy)
     }
 
     /**
