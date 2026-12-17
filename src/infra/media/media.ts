@@ -1,6 +1,7 @@
+import { createWriteStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import type { Readable } from 'node:stream'
+import type { Readable, Writable } from 'node:stream'
 import type { DnsResolver } from '@shared/dns.js'
 import { toStreamBuffer } from '@shared/utils.js'
 import { assertSafeHttpUrl, UrlGuardError } from '@shared/url-guard.js'
@@ -225,6 +226,122 @@ const readResponseBytes = async (
     return Buffer.concat(chunks, total)
 }
 
+interface OpenMediaUrl {
+    readonly response: Response
+    readonly current: URL
+    readonly mimeTypeFromHeader?: string
+    readonly armIdleTimer: () => void
+    readonly signal: AbortSignal
+    readonly dispose: () => void
+}
+
+/** Open a media URL with guard, redirect and idle-timeout policy applied. */
+const openMediaUrl = async (
+    source: string,
+    fetchImpl: typeof fetch,
+    options: ResolveMediaOptions
+): Promise<OpenMediaUrl> => {
+    const allowPrivateHosts = options.allowPrivateHosts ?? false
+    let current = assertSafeHttpUrl(source, {
+        requireHttps: false,
+        allowPrivateHosts
+    })
+    // The built-in transport resolves and validates DNS, then connects
+    // only to the validated addresses. An injected custom fetch is a
+    // trusted override outside that guarantee; redirect destinations
+    // are still validated below either way.
+    const transport =
+        fetchImpl === fetch || isPinnedFetch(fetchImpl)
+            ? createPinnedFetch({
+                  allowPrivateHosts,
+                  resolver: options.resolver ?? pinnedFetchOptions(fetchImpl)?.resolver,
+                  allowHttpDowngrade: options.allowHttpDowngrade,
+                  keepAlive: false
+              })
+            : fetchImpl
+    const timeoutMs = options.timeoutMs ?? 30_000
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const armIdleTimer = (): void => {
+        if (timer) clearTimeout(timer)
+        if (timeoutMs > 0) {
+            timer = setTimeout(() => {
+                controller.abort(
+                    new Error(`Media download timed out after ${timeoutMs}ms without data`)
+                )
+            }, timeoutMs)
+        }
+    }
+    const onCallerAbort = (): void => controller.abort(options.signal?.reason)
+    if (options.signal?.aborted) onCallerAbort()
+    else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
+    let redirects = 0
+    let response: Response
+    for (;;) {
+        armIdleTimer()
+        response = await transport(current.toString(), {
+            redirect: 'manual',
+            signal: controller.signal
+        })
+        armIdleTimer()
+        if (response.status >= 300 && response.status < 400 && response.headers.has('location')) {
+            if (redirects >= (options.maxRedirects ?? 3)) {
+                await response.body?.cancel().catch(() => undefined)
+                throw new Error(`Media download exceeded ${options.maxRedirects ?? 3} redirects`)
+            }
+            let next: URL
+            try {
+                next = assertSafeHttpUrl(
+                    new URL(response.headers.get('location') ?? '', current).toString(),
+                    { requireHttps: false, allowPrivateHosts }
+                )
+            } catch (error) {
+                await response.body?.cancel().catch(() => undefined)
+                throw error
+            }
+            if (
+                current.protocol === 'https:' &&
+                next.protocol === 'http:' &&
+                !options.allowHttpDowngrade &&
+                !allowPrivateHosts
+            ) {
+                await response.body?.cancel().catch(() => undefined)
+                throw new UrlGuardError(`HTTPS downgrade redirect is not allowed: ${next.hostname}`)
+            }
+            await response.body?.cancel().catch(() => undefined)
+            current = next
+            redirects += 1
+            continue
+        }
+        break
+    }
+    if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        throw new Error(`Failed to download media: ${response.status} ${current.host}`)
+    }
+    const mimeTypeFromHeader = response.headers.get('content-type')?.split(';')[0]?.toLowerCase()
+    if (
+        mimeTypeFromHeader &&
+        !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+        !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
+        mimeTypeFromHeader !== 'application/octet-stream'
+    ) {
+        await response.body?.cancel().catch(() => undefined)
+        throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
+    }
+    return {
+        response,
+        current,
+        mimeTypeFromHeader,
+        armIdleTimer,
+        signal: controller.signal,
+        dispose: () => {
+            if (timer) clearTimeout(timer)
+            options.signal?.removeEventListener('abort', onCallerAbort)
+        }
+    }
+}
+
 /** Read media from a local path, an http(s) URL, or memory. */
 export async function resolveMedia(
     source: MediaSource,
@@ -255,127 +372,28 @@ export async function resolveMedia(
     }
 
     if (/^https?:\/\//i.test(source)) {
-        const allowPrivateHosts = options.allowPrivateHosts ?? false
-        let current = assertSafeHttpUrl(source, {
-            requireHttps: false,
-            allowPrivateHosts
-        })
-        // The built-in transport resolves and validates DNS, then connects
-        // only to the validated addresses. An injected custom fetch is a
-        // trusted override outside that guarantee; redirect destinations
-        // are still validated below either way.
-        const transport =
-            fetchImpl === fetch || isPinnedFetch(fetchImpl)
-                ? createPinnedFetch({
-                      allowPrivateHosts,
-                      resolver: options.resolver ?? pinnedFetchOptions(fetchImpl)?.resolver,
-                      allowHttpDowngrade: options.allowHttpDowngrade,
-                      keepAlive: false
-                  })
-                : fetchImpl
-        const timeoutMs = options.timeoutMs ?? 30_000
-        const controller = new AbortController()
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const armIdleTimer = (): void => {
-            if (timer) clearTimeout(timer)
-            if (timeoutMs > 0) {
-                timer = setTimeout(() => {
-                    controller.abort(
-                        new Error(`Media download timed out after ${timeoutMs}ms without data`)
-                    )
-                }, timeoutMs)
-            }
-        }
-        const onCallerAbort = (): void => controller.abort(options.signal?.reason)
-        if (options.signal?.aborted) onCallerAbort()
-        else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
+        const opened = await openMediaUrl(source, fetchImpl, options)
         try {
-            let redirects = 0
-            let response: Response
-            for (;;) {
-                armIdleTimer()
-                response = await transport(current.toString(), {
-                    redirect: 'manual',
-                    signal: controller.signal
-                })
-                armIdleTimer()
-                if (
-                    response.status >= 300 &&
-                    response.status < 400 &&
-                    response.headers.has('location')
-                ) {
-                    if (redirects >= (options.maxRedirects ?? 3)) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw new Error(
-                            `Media download exceeded ${options.maxRedirects ?? 3} redirects`
-                        )
-                    }
-                    let next: URL
-                    try {
-                        next = assertSafeHttpUrl(
-                            new URL(response.headers.get('location') ?? '', current).toString(),
-                            { requireHttps: false, allowPrivateHosts }
-                        )
-                    } catch (error) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw error
-                    }
-                    if (
-                        current.protocol === 'https:' &&
-                        next.protocol === 'http:' &&
-                        !options.allowHttpDowngrade &&
-                        !allowPrivateHosts
-                    ) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw new UrlGuardError(
-                            `HTTPS downgrade redirect is not allowed: ${next.hostname}`
-                        )
-                    }
-                    await response.body?.cancel().catch(() => undefined)
-                    current = next
-                    redirects += 1
-                    continue
-                }
-                break
-            }
-            if (!response.ok) {
-                await response.body?.cancel().catch(() => undefined)
-                throw new Error(`Failed to download media: ${response.status} ${current.host}`)
-            }
-            const mimeTypeFromHeader = response.headers
-                .get('content-type')
-                ?.split(';')[0]
-                ?.toLowerCase()
-            if (
-                mimeTypeFromHeader &&
-                !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
-                !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
-                mimeTypeFromHeader !== 'application/octet-stream'
-            ) {
-                await response.body?.cancel().catch(() => undefined)
-                throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
-            }
             const data = await readResponseBytes(
-                response,
+                opened.response,
                 maxBytes,
-                armIdleTimer,
-                controller.signal
+                opened.armIdleTimer,
+                opened.signal
             )
             const urlFilename = safeFilename(
-                decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
+                decodeURIComponent(opened.current.pathname.split('/').pop() || 'media.bin')
             )
             return {
                 data,
                 mimeType:
-                    mimeTypeFromHeader ??
+                    opened.mimeTypeFromHeader ??
                     sniffMimeType(data) ??
                     mimeTypeFor(urlFilename) ??
                     'application/octet-stream',
                 filename: urlFilename
             }
         } finally {
-            if (timer) clearTimeout(timer)
-            options.signal?.removeEventListener('abort', onCallerAbort)
+            opened.dispose()
         }
     }
 
@@ -389,6 +407,116 @@ export async function resolveMedia(
         filename: safeFilename(basename(source))
     }
 }
+
+/** Result of a streaming media download. */
+export interface DownloadedMedia {
+    readonly bytes: number
+    readonly mimeType: string
+    readonly filename: string
+}
+
+/**
+ * Stream a media URL into a writable sink with backpressure, without
+ * buffering the body in memory. Unlike {@link resolveMedia} (which
+ * materializes a Buffer and therefore caps at 64 MiB by default), the
+ * streaming path has no size cap unless `options.maxBytes` is set.
+ * The sink is ended on success and destroyed on failure.
+ */
+export async function downloadMediaToSink(
+    source: string,
+    sink: Writable,
+    fetchImpl: typeof fetch = fetch,
+    options: ResolveMediaOptions = {}
+): Promise<DownloadedMedia> {
+    if (!/^https?:\/\//i.test(source)) {
+        throw new TypeError('downloadMediaToSink requires an http(s) URL')
+    }
+    const opened = await openMediaUrl(source, fetchImpl, options)
+    const maxBytes = options.maxBytes
+    let total = 0
+    try {
+        const declared = Number(opened.response.headers.get('content-length') ?? 0)
+        if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes) {
+            await opened.response.body?.cancel().catch(() => undefined)
+            throw new Error(`Media response exceeded ${maxBytes} bytes`)
+        }
+        if (!opened.response.body) {
+            const data = Buffer.from(await opened.response.arrayBuffer())
+            total = data.length
+            if (maxBytes !== undefined && total > maxBytes) {
+                throw new Error(`Media response exceeded ${maxBytes} bytes`)
+            }
+            await writeToSink(sink, data)
+        } else {
+            const reader = opened.response.body.getReader()
+            try {
+                for (;;) {
+                    const { done, value } = await reader.read()
+                    if (done) break
+                    opened.armIdleTimer()
+                    total += value.byteLength
+                    if (maxBytes !== undefined && total > maxBytes) {
+                        await reader.cancel().catch(() => undefined)
+                        throw new Error(`Media response exceeded ${maxBytes} bytes`)
+                    }
+                    await writeToSink(sink, Buffer.from(value))
+                }
+            } finally {
+                reader.releaseLock()
+            }
+        }
+        await endSink(sink)
+        const filename = safeFilename(
+            decodeURIComponent(opened.current.pathname.split('/').pop() || 'media.bin')
+        )
+        return {
+            bytes: total,
+            mimeType:
+                opened.mimeTypeFromHeader ?? mimeTypeFor(filename) ?? 'application/octet-stream',
+            filename
+        }
+    } catch (error) {
+        // Destroy without an error: the caller already receives it as
+        // the rejection, and an unlistened sink 'error' would crash.
+        sink.destroy()
+        throw error
+    } finally {
+        opened.dispose()
+    }
+}
+
+/** Stream a media URL to a file; see {@link downloadMediaToSink}. */
+export async function downloadMediaToFile(
+    source: string,
+    path: string,
+    fetchImpl: typeof fetch = fetch,
+    options: ResolveMediaOptions = {}
+): Promise<DownloadedMedia> {
+    return downloadMediaToSink(source, createWriteStream(path), fetchImpl, options)
+}
+
+const writeToSink = (sink: Writable, chunk: Buffer): Promise<void> =>
+    new Promise((resolve, reject) => {
+        const onError = (error: Error): void => reject(error)
+        sink.once('error', onError)
+        const flushed = sink.write(chunk, (error) => {
+            sink.removeListener('error', onError)
+            if (error) reject(error)
+            else if (flushed) resolve()
+        })
+        if (!flushed) {
+            sink.once('drain', () => {
+                sink.removeListener('error', onError)
+                resolve()
+            })
+        }
+    })
+
+const endSink = (sink: Writable): Promise<void> =>
+    new Promise((resolve, reject) => {
+        sink.once('error', reject)
+        sink.end(() => resolve())
+    })
 
 export interface MediaMetadata {
     width?: number

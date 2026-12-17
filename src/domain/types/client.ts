@@ -40,6 +40,17 @@ export interface IGRealtimeOptions {
     readonly reconnectJitter?: number
     /** Upper bound for a single reconnect delay. Defaults to 30000. */
     readonly reconnectMaxDelayMs?: number
+    /**
+     * Run a background read loop dispatching incoming packets (with QoS 1
+     * acks) after connect. Opt-in: defaults to false, so connecting alone
+     * never starts consuming packets the caller did not ask for.
+     */
+    readonly readLoop?: boolean
+    /**
+     * Send MQTT PINGREQ on this interval while the read loop runs.
+     * Only applies with `readLoop`; `0`/omitted disables pinging.
+     */
+    readonly pingIntervalMs?: number
 }
 
 export interface IGClientOptions {
