@@ -45,7 +45,13 @@ import {
     StoriesCoordinator,
     ThreadCoordinator,
     TotpCoordinator,
-    UsersCoordinator
+    UsersCoordinator,
+    type CaptchaResolveDetails,
+    type IGAppProfile,
+    type SetAppOptions,
+    type SetRetryConfigOptions,
+    type TimelineFeedOptions,
+    type UsdidRegistrationOutcome
 } from '@application/coordinators/index.js'
 import {
     MarkOnlineUseCase,
@@ -73,7 +79,7 @@ import type {
     IGMessagePublishResult,
     IGStickerUploadResult
 } from '@domain/types/message.js'
-import type { IGAuthResult, IGPasswordLoginOptions } from '@domain/types/auth.js'
+import type { IGAuthResult, IGCaptchaHandler, IGPasswordLoginOptions } from '@domain/types/auth.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
@@ -134,6 +140,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     >()
     private currentState: IGClientState = 'logged_out'
     private proxyDsn?: string
+    /** Runtime captcha handler from `setCaptchaHandler`; `null` clears it. */
+    private captchaHandlerOverride?: IGCaptchaHandler | null
 
     // Backing fields dos getters lazy abaixo. Nenhum coordenador é criado no
     // construtor: cada getter instancia o seu na primeira leitura e guarda o
@@ -200,7 +208,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 
     public get auth(): AuthCoordinator {
-        return (this._auth ??= new AuthCoordinator({
+        if (this._auth) return this._auth
+        const auth = new AuthCoordinator({
             api: this.api,
             context: this.env.context,
             session: this.env.session,
@@ -210,7 +219,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             importSettings: (settings) => this.importSettings(settings),
             resolveChallenge: (challengeUrl, fields) =>
                 this.signup.challengeResolve(challengeUrl, fields)
-        }))
+        })
+        const captchaHandler =
+            this.captchaHandlerOverride !== undefined
+                ? this.captchaHandlerOverride
+                : this.env.options.captchaHandler
+        if (captchaHandler) auth.setCaptchaHandler(captchaHandler)
+        this._auth = auth
+        return auth
     }
 
     /**
@@ -287,21 +303,24 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public get users(): UsersCoordinator {
         return (this._users ??= new UsersCoordinator({
             api: this.api,
-            session: this.env.session
+            session: this.env.session,
+            publicApi: this.publicApiImpl
         }))
     }
 
     public get posts(): PostsCoordinator {
         return (this._posts ??= new PostsCoordinator({
             api: this.api,
-            session: this.env.session
+            session: this.env.session,
+            publicApi: this.publicApiImpl
         }))
     }
 
     public get comments(): CommentsCoordinator {
         return (this._comments ??= new CommentsCoordinator({
             api: this.api,
-            session: this.env.session
+            session: this.env.session,
+            publicApi: this.publicApiImpl
         }))
     }
 
@@ -636,9 +655,72 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
     }
 
-    /** Serialize the current session to the same shape used by JSON persistence. */
+    /**
+     * Current `Authorization` header value. Sensitive: never log it.
+     * Delegates to `client.auth.authorization()`.
+     */
+    public authorization(): string {
+        return this.auth.authorization()
+    }
+
+    /** Copy of the current cookie jar. Sensitive: never log the result. */
+    public cookieDict(): Record<string, string> {
+        return this.auth.cookieDict()
+    }
+
+    /** CSRF token currently attached to private requests. */
+    public token(): string {
+        return this.auth.token()
+    }
+
+    /** Rank token (`{userId}_{uuid}`) used by search/feed ranking params. */
+    public rankToken(): string {
+        return this.auth.rankToken()
+    }
+
+    /** Device identity subset (manufacturer/model/Android version). */
+    public device(): ReturnType<AuthCoordinator['device']> {
+        return this.auth.device()
+    }
+
+    /** Sanitized device-registration outcome of the last CAA preflight. */
+    public lastUsdidRegistrationOutcome(): UsdidRegistrationOutcome | undefined {
+        return this.auth.lastUsdidRegistrationOutcome()
+    }
+
+    /**
+     * Serialize the current session plus request-context settings
+     * (`country`, `countryCode`, `locale`, `timezoneOffset`,
+     * `timezoneName`, `pushDisabled`, `publicUserAgent`,
+     * `publicGraphqlUserAgent`, `requestTimeout`, `retries`) to the same
+     * shape `importSettings()`/`setSettings()` accept. Contains session
+     * credentials: store it like a password.
+     */
     public exportSettings(): Record<string, unknown> {
-        return asRecord(JSON.parse(JSON.stringify(this.env.session)) as unknown)
+        return this.auth.getSettings()
+    }
+
+    /** Alias of {@link exportSettings}; see `client.auth.getSettings()`. */
+    public getSettings(): Record<string, unknown> {
+        return this.auth.getSettings()
+    }
+
+    /** Replace the current settings from an object or JSON string. */
+    public setSettings(settings: string | Record<string, unknown>): Promise<boolean> {
+        return this.auth.setSettings(settings)
+    }
+
+    /** Load settings from a JSON file previously written by `dumpSettings()`. */
+    public loadSettings(path: string): Promise<Record<string, unknown>> {
+        return this.auth.loadSettings(path)
+    }
+
+    /**
+     * Write `getSettings()` to a JSON file with owner-only permissions
+     * (0600), since the snapshot contains session credentials.
+     */
+    public dumpSettings(path: string): Promise<boolean> {
+        return this.auth.dumpSettings(path)
     }
 
     /** Restore a session from an object or JSON string without a network call. */
@@ -695,6 +777,30 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             this.env.timezoneOffset = data.timezoneOffset
             context.timezoneOffset = data.timezoneOffset
         }
+        if (typeof data.timezoneName === 'string') {
+            context.timezoneName = data.timezoneName
+            session.timezoneName = data.timezoneName
+        }
+        if (typeof data.pushDisabled === 'boolean') {
+            context.pushDisabled = data.pushDisabled
+            session.pushDisabled = data.pushDisabled
+        }
+        if (typeof data.publicUserAgent === 'string') {
+            context.publicUserAgent = data.publicUserAgent
+            session.publicUserAgent = data.publicUserAgent
+        }
+        if (typeof data.publicGraphqlUserAgent === 'string') {
+            context.publicGraphqlUserAgent = data.publicGraphqlUserAgent
+            session.publicGraphqlUserAgent = data.publicGraphqlUserAgent
+        }
+        if (typeof data.requestTimeout === 'number') context.requestTimeout = data.requestTimeout
+        if (typeof data.retries === 'number') context.retries = data.retries
+        if (typeof data.locale === 'string') session.locale = data.locale
+        if (typeof data.country === 'string') session.country = data.country
+        if (typeof data.countryCode === 'number') session.countryCode = data.countryCode
+        if (typeof data.timezoneOffset === 'number') {
+            session.timezoneOffset = data.timezoneOffset
+        }
         if (data.fbnsAuth !== undefined) session.fbnsAuth = asRecord(data.fbnsAuth)
         if (data.realtime !== undefined) session.realtime = asRecord(data.realtime)
 
@@ -715,6 +821,10 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.igWwwClaim = session.igWwwClaim
         this.env.locale = context.locale
         this.syncUserAgent()
+        if (typeof data.userAgent === 'string' && data.userAgent) {
+            this.env.userAgent = data.userAgent
+            context.userAgent = data.userAgent
+        }
         this.readyPromise = Promise.resolve()
         await this.persistSession()
     }
@@ -760,6 +870,95 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public setProxy(proxy?: string): void {
         this.proxyDsn = proxy
+    }
+
+    /**
+     * Apply an app profile (version, version code, Bloks versioning id) and
+     * rebuild the user agent. Delegates to `client.auth.setApp()`; the new
+     * device settings are persisted with the session.
+     */
+    public setApp(app?: IGAppProfile, options: SetAppOptions = {}): boolean {
+        const result = this.auth.setApp(app, options)
+        this.env.device = this.env.session.deviceSettings
+        this.env.userAgent = this.env.context.userAgent
+        return result
+    }
+
+    /**
+     * Set the private-API user agent. An empty value rebuilds it from the
+     * device settings and locale; `reset` also regenerates every device
+     * identifier. Persisted with the session.
+     */
+    public setUserAgent(userAgent = '', reset = false): boolean {
+        const result = this.auth.setUserAgent(userAgent, reset)
+        this.env.userAgent = this.env.context.userAgent
+        return result
+    }
+
+    /**
+     * Apply retry/transport tuning. Request timeout and the retry budget
+     * take effect immediately; unsupported transport names and TLS
+     * impersonation are rejected instead of being silently ignored.
+     */
+    public setRetryConfig(options: SetRetryConfigOptions = {}): boolean {
+        return this.auth.setRetryConfig(options)
+    }
+
+    /**
+     * TLS verification is always on for the built-in pinned transport:
+     * `true` confirms the default, anything else is rejected. Inject a
+     * custom `fetchImpl` to own TLS configuration explicitly.
+     */
+    public setTlsVerify(verify: boolean | string): boolean {
+        return this.auth.setTlsVerify(verify)
+    }
+
+    /** Set the numeric country code; persisted with the session. */
+    public setCountryCode(countryCode = 1): boolean {
+        const result = this.auth.setCountryCode(countryCode)
+        this.env.countryCode = this.env.context.countryCode
+        return result
+    }
+
+    /** Set the IANA timezone name reported to the API; persisted. */
+    public setTimezoneName(timezoneName = ''): boolean {
+        return this.auth.setTimezoneName(timezoneName)
+    }
+
+    /** Report push notifications as disabled (or re-enable); persisted. */
+    public setPushDisabled(disabled = true): boolean {
+        return this.auth.setPushDisabled(disabled)
+    }
+
+    /** Set the `IG-U-RUR` region hint; persisted with the session. */
+    public setIgURur(value: string): boolean {
+        return this.auth.setIgURur(value)
+    }
+
+    /** Set the `X-IG-WWW-Claim` value; persisted with the session. */
+    public setIgWwwClaim(value: string): boolean {
+        return this.auth.setIgWwwClaim(value)
+    }
+
+    /**
+     * Install (or clear, with `null`) the default captcha handler used by
+     * password login when no per-call handler is supplied. Takes
+     * precedence over the constructor `captchaHandler` option.
+     */
+    public setCaptchaHandler(handler: IGCaptchaHandler | null): void {
+        this.captchaHandlerOverride = handler
+        this.auth.setCaptchaHandler(handler)
+    }
+
+    /**
+     * Resolve a captcha challenge through the configured handler.
+     *
+     * @returns The solution token.
+     * @throws CaptchaChallengeRequired when no handler is configured, the
+     * handler returns no token, or the handler itself fails.
+     */
+    public captchaResolve(details: CaptchaResolveDetails = {}): Promise<string> {
+        return this.auth.captchaResolve(details)
     }
 
     /**
@@ -844,7 +1043,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             ...options,
             challengeCodeHandler:
                 options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
-            captchaHandler: options.captchaHandler ?? this.env.options.captchaHandler
+            captchaHandler: options.captchaHandler ?? this.resolveCaptchaHandler()
         })
         await this.runPostLoginFlow()
         this.currentState = 'logged_in'
@@ -874,7 +1073,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             ...options,
             challengeCodeHandler:
                 options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
-            captchaHandler: options.captchaHandler ?? this.env.options.captchaHandler
+            captchaHandler: options.captchaHandler ?? this.resolveCaptchaHandler()
         })
         await this.runPostLoginFlow()
         this.currentState = 'logged_in'
@@ -912,6 +1111,40 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
         return result
+    }
+
+    /**
+     * Re-authenticate with the stored identity. A still-valid stored
+     * session is returned as-is; otherwise the password must be supplied
+     * again — passwords are never persisted.
+     */
+    public async relogin(
+        password?: string,
+        options: IGPasswordLoginOptions = {}
+    ): Promise<IGAuthResult> {
+        await this.init()
+        const result = await this.auth.relogin(password, {
+            ...options,
+            challengeCodeHandler:
+                options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
+            captchaHandler: options.captchaHandler ?? this.resolveCaptchaHandler()
+        })
+        this.currentState = 'logged_in'
+        this.safeEmit('auth', { ...result })
+        return result
+    }
+
+    /**
+     * Post-login warm-up the Android app performs: reels tray, then the
+     * timeline feed. Returns `true` only when both calls succeed.
+     */
+    public loginFlow(): Promise<boolean> {
+        return this.auth.loginFlow()
+    }
+
+    /** Fetch the home timeline feed (`feed/timeline/`). */
+    public getTimelineFeed(options: TimelineFeedOptions = {}): Promise<Record<string, unknown>> {
+        return this.auth.getTimelineFeed(options)
     }
 
     public createLoginLink(options: Parameters<AuthCoordinator['createLoginLink']>[0] = {}) {
@@ -1626,6 +1859,13 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         return this.message.upload(source, options)
     }
 
+    /** Runtime `setCaptchaHandler` wins over the constructor option. */
+    private resolveCaptchaHandler(): IGCaptchaHandler | undefined {
+        return this.captchaHandlerOverride !== undefined
+            ? (this.captchaHandlerOverride ?? undefined)
+            : this.env.options.captchaHandler
+    }
+
     private syncUserAgent(): void {
         const userAgent = buildUserAgent(this.env.session.deviceSettings, this.env.locale)
         this.env.userAgent = userAgent
@@ -1718,6 +1958,16 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         session.igWwwClaim = stored.igWwwClaim
         session.fbnsAuth = stored.fbnsAuth
         session.realtime = stored.realtime
+        session.locale = stored.locale
+        session.country = stored.country
+        session.countryCode = stored.countryCode
+        session.timezoneOffset = stored.timezoneOffset
+        session.timezoneName = stored.timezoneName
+        session.pushDisabled = stored.pushDisabled
+        session.publicUserAgent = stored.publicUserAgent
+        session.publicGraphqlUserAgent = stored.publicGraphqlUserAgent
+        session.requestTimeout = stored.requestTimeout
+        session.retries = stored.retries
         for (const key of [
             'usdidPrivateKey',
             'usdid',
@@ -1768,6 +2018,38 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.igWwwClaim = session.igWwwClaim
         context.usdidHeader =
             typeof session.usdidHeader === 'string' ? session.usdidHeader : undefined
+        if (typeof stored.locale === 'string') {
+            this.env.locale = stored.locale
+            context.locale = stored.locale
+        }
+        if (typeof stored.country === 'string') {
+            this.env.country = stored.country
+            context.country = stored.country
+        }
+        if (typeof stored.countryCode === 'number') {
+            this.env.countryCode = stored.countryCode
+            context.countryCode = stored.countryCode
+        }
+        if (typeof stored.timezoneOffset === 'number') {
+            this.env.timezoneOffset = stored.timezoneOffset
+            context.timezoneOffset = stored.timezoneOffset
+        }
+        if (typeof stored.timezoneName === 'string') context.timezoneName = stored.timezoneName
+        if (typeof stored.pushDisabled === 'boolean') context.pushDisabled = stored.pushDisabled
+        if (typeof stored.publicUserAgent === 'string') {
+            context.publicUserAgent = stored.publicUserAgent
+        }
+        if (typeof stored.publicGraphqlUserAgent === 'string') {
+            context.publicGraphqlUserAgent = stored.publicGraphqlUserAgent
+        }
+        if (typeof stored.requestTimeout === 'number') {
+            context.requestTimeout = stored.requestTimeout
+        }
+        if (typeof stored.retries === 'number') context.retries = stored.retries
+        if (typeof stored.userAgent === 'string' && stored.userAgent) {
+            this.env.userAgent = stored.userAgent
+            context.userAgent = stored.userAgent
+        }
         this.env.logger.info('session restored', { userId: session.userId ?? null })
     }
 
@@ -1780,6 +2062,21 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             session.mid = context.mid
             session.igURur = context.igURur
             session.igWwwClaim = context.igWwwClaim
+            session.locale = context.locale
+            session.country = context.country
+            session.countryCode = context.countryCode
+            session.timezoneOffset = context.timezoneOffset
+            if (context.timezoneName !== undefined) session.timezoneName = context.timezoneName
+            if (context.pushDisabled !== undefined) session.pushDisabled = context.pushDisabled
+            if (context.publicUserAgent !== undefined) {
+                session.publicUserAgent = context.publicUserAgent
+            }
+            if (context.publicGraphqlUserAgent !== undefined) {
+                session.publicGraphqlUserAgent = context.publicGraphqlUserAgent
+            }
+            session.requestTimeout = context.requestTimeout
+            session.retries = context.retries
+            session.userAgent = context.userAgent
             await store.save({ ...session, cookies: { ...context.cookies } })
         } catch (error) {
             this.env.logger.warn('session persistence failed', { error: toError(error).message })
