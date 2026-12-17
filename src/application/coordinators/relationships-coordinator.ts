@@ -7,6 +7,7 @@ import {
     INSTAGRAM_WEB_HOST
 } from '@shared/instagram-links.js'
 import { get, paginate, post, postWithDefaults, type JsonRecord } from './content-shared.js'
+import { collectChunks, sliceAmount, type ChunkPage } from './content-chunk.js'
 
 export interface RelationshipsCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -272,6 +273,43 @@ export class RelationshipsCoordinator {
         )
     }
 
+    /**
+     * First page of follower search results from the private route
+     * (`friendships/{id}/followers/` with `query`), without draining.
+     */
+    public async searchFollowersV1(userId: string | number, query: string): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, `friendships/${String(userId)}/followers/`, {
+            search_surface: 'follow_list_page',
+            query,
+            enable_groups: 'true'
+        })
+        return asArray(response.users).map((user) => asRecord(user))
+    }
+
+    /** First page of following search results from the private route. */
+    public async searchFollowingV1(userId: string | number, query: string): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, `friendships/${String(userId)}/following/`, {
+            includes_hashtags: 'false',
+            search_surface: 'follow_list_page',
+            query,
+            enable_groups: 'true'
+        })
+        return asArray(response.users).map((user) => asRecord(user))
+    }
+
+    /**
+     * One item of the per-user feed stream (`feed/user_stream/{itemId}/`),
+     * optionally flagged as a pull-to-refresh request.
+     */
+    public feedUserStreamItem(
+        itemId: string | number,
+        isPullToRefresh = false
+    ): Promise<JsonRecord> {
+        const data: JsonRecord = { _uuid: this.deps.session.uuids.uuid }
+        if (isPullToRefresh) data.is_pull_to_refresh = 'true'
+        return post(this.deps.api, `feed/user_stream/${String(itemId)}/`, data)
+    }
+
     /** Raw private GraphQL followers page, including its root field and cursor. */
     public followersList(userId: string | number, amount?: number): Promise<JsonRecord> {
         return this.graphqlFollowers(userId).then((response) => limitUsers(response, amount))
@@ -290,6 +328,65 @@ export class RelationshipsCoordinator {
     /** Following extracted from the private GraphQL list with cursor pagination. */
     public privateFollowing(userId: string | number, amount?: number): Promise<JsonRecord[]> {
         return paginate(async (maxId) => this.graphqlFollowing(userId, maxId), amount, ['users'])
+    }
+
+    private async privateListChunk(
+        userId: string | number,
+        kind: 'followers' | 'following',
+        maxAmount: number,
+        maxId?: string
+    ): Promise<ChunkPage> {
+        const root =
+            kind === 'followers'
+                ? await this.graphqlFollowers(userId, maxId)
+                : await this.graphqlFollowing(userId, maxId)
+        if (Object.keys(root).length === 0) {
+            throw new Error(`Missing private GraphQL ${kind} payload`)
+        }
+        const users = asArray(root.users).map((user) => asRecord(user))
+        const next = root.next_max_id
+        return {
+            items: sliceAmount(users, maxAmount || undefined),
+            nextMaxId:
+                typeof next === 'string' || typeof next === 'number' ? String(next) : undefined
+        }
+    }
+
+    /**
+     * One chunk of followers from the private GraphQL list, with its
+     * `next_max_id` cursor exposed.
+     */
+    public followersPrivateGqlChunk(
+        userId: string | number,
+        maxAmount = 0,
+        maxId?: string
+    ): Promise<ChunkPage> {
+        return this.privateListChunk(userId, 'followers', maxAmount, maxId)
+    }
+
+    /** Followers from the private GraphQL list, drained by chunk. */
+    public followersPrivateGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followersPrivateGqlChunk(userId, amount > 0 ? amount : 0, cursor),
+            amount || undefined
+        )
+    }
+
+    /** One chunk of following from the private GraphQL list, with cursor. */
+    public followingPrivateGqlChunk(
+        userId: string | number,
+        maxAmount = 0,
+        maxId?: string
+    ): Promise<ChunkPage> {
+        return this.privateListChunk(userId, 'following', maxAmount, maxId)
+    }
+
+    /** Following from the private GraphQL list, drained by chunk. */
+    public followingPrivateGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followingPrivateGqlChunk(userId, amount, cursor),
+            amount || undefined
+        )
     }
 
     /** Profile info stream; `amount` limits the streamed rows when provided. */
@@ -364,7 +461,7 @@ export class RelationshipsCoordinator {
 
     /** Walk Instagram's report prompt flow and return its confirmation state. */
     public async report(userId: string | number, reason: ReportReason = 'spam'): Promise<boolean> {
-        const tags = REPORT_TAGS[reason]
+        const tags = Object.hasOwn(REPORT_TAGS, reason) ? REPORT_TAGS[reason] : undefined
         if (!tags) throw new Error(`Unsupported user report reason: ${String(reason)}`)
         const first = await post(
             this.deps.api,
@@ -457,8 +554,13 @@ export class RelationshipsCoordinator {
 
     /** Featured accounts for the authenticated profile. */
     public featuredAccounts(): Promise<JsonRecord> {
+        return this.featuredAccountsV1(this.deps.session.userId ?? '')
+    }
+
+    /** Featured accounts for an explicit target user (private v1 route). */
+    public featuredAccountsV1(targetUserId: string | number): Promise<JsonRecord> {
         return get(this.deps.api, 'multiple_accounts/get_featured_accounts/', {
-            target_user_id: this.deps.session.userId ?? ''
+            target_user_id: String(targetUserId)
         })
     }
 

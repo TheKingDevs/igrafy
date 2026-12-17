@@ -76,7 +76,16 @@ export class MessagePreparer {
         }
         const clientContext = options.clientContext ?? options.id ?? generateUuidLike()
         const navChain = options.navChain ?? IG_API_CONSTANTS.defaultDirectNavChain
+        assertValidNavChain(navChain)
         const sendAttribute = options.sendAttribute ?? defaultSendAttribute(resolved.type)
+        if (
+            (resolved.type === 'text' || resolved.type === 'reply' || resolved.type === 'link') &&
+            !TEXT_SEND_ATTRIBUTES.includes(sendAttribute)
+        ) {
+            throw new TypeError(
+                `Unsupported sendAttribute="${sendAttribute}" for text messages; expected one of ${TEXT_SEND_ATTRIBUTES.join(', ')}`
+            )
+        }
 
         if (resolved.type === 'revoke') {
             const recipient = await this.resolveRecipient(to, true)
@@ -169,8 +178,9 @@ export class MessagePreparer {
             const links = explicitLinks.length
                 ? explicitLinks
                 : (text.match(/https?:\/\/[^\s]+/g) ?? [])
+            const isLink = links.length > 0 || text.includes('http')
             const data: Record<string, unknown> = { ...base }
-            if (links.length) {
+            if (isLink) {
                 data.link_text = text
                 data.link_urls = JSON.stringify(links)
             } else {
@@ -183,7 +193,7 @@ export class MessagePreparer {
                 data.replied_to_client_context = quote?.clientContext ?? ''
             }
             return {
-                endpoint: `direct_v2/threads/broadcast/${links.length ? 'link' : 'text'}/`,
+                endpoint: `direct_v2/threads/broadcast/${isLink ? 'link' : 'text'}/`,
                 data,
                 signed: false,
                 clientContext,
@@ -665,6 +675,24 @@ const ephemeralMediaViewModeFor = (
 ): '0' | '1' | '2' | undefined => {
     if (!viewMode || viewMode === 'permanent') return undefined
     return viewMode === 'once' ? '0' : '1'
+}
+
+const TEXT_SEND_ATTRIBUTES: readonly string[] = ['message_button', 'inbox_search', 'inbox']
+
+const assertValidNavChain = (navChain: string): void => {
+    if (
+        typeof navChain !== 'string' ||
+        navChain.length === 0 ||
+        navChain !== navChain.trim() ||
+        [...navChain].some((char) => {
+            const code = char.codePointAt(0) ?? 0
+            return code < 32 || code > 126
+        })
+    ) {
+        throw new TypeError(
+            'navChain must be non-empty printable ASCII without leading or trailing whitespace'
+        )
+    }
 }
 
 const defaultSendAttribute = (type: string): string => {
