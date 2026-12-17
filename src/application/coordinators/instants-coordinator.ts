@@ -5,7 +5,7 @@ import type { PrivateApiPort } from '@application/ports/private-api.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { asArray, asRecord } from '@shared/utils.js'
 import { compactJson } from '@utils/json.js'
-import { resolveMedia, type MediaSource } from '@infra/media/media.js'
+import { parseImageDimensions, resolveMedia, type MediaSource } from '@infra/media/media.js'
 import {
     INSTAGRAM_WEB_HOST,
     instagramRuploadUrl,
@@ -119,6 +119,12 @@ export class InstantsCoordinator {
         if (!media.mimeType.startsWith('image/')) {
             throw new TypeError('Instants/QuickSnaps currently support image sources only')
         }
+        const dimensions = parseImageDimensions(media.data)
+        if (!dimensions) {
+            throw new TypeError(
+                'Instants/QuickSnaps require a JPEG, PNG, WebP or GIF image with readable dimensions'
+            )
+        }
         const uploadId = options.uploadId ?? String(Date.now())
         const uploadName = `${uploadId}_0_${Math.floor(1000000000 + Math.random() * 8999999999)}`
         const url = instagramRuploadUrl('photo', uploadName, this.deps.context.domain)
@@ -157,8 +163,8 @@ export class InstantsCoordinator {
             this.deps.api,
             'media/configure_to_quick_snap/',
             {
-                original_height: '0',
-                original_width: '0',
+                original_height: String(dimensions.height),
+                original_width: String(dimensions.width),
                 include_e2ee_mentioned_user_list: '1',
                 hide_from_profile_grid: 'false',
                 timezone_offset: String(this.deps.context.timezoneOffset),
@@ -182,7 +188,6 @@ export class InstantsCoordinator {
                 quick_snap_data: {}
             },
             {
-                signed: false,
                 headers: {
                     'X-IG-Client-Endpoint': QUICKSNAP_CLIENT_ENDPOINT,
                     'X-IG-Nav-Chain': navChain
@@ -194,12 +199,10 @@ export class InstantsCoordinator {
 
     public async delete(mediaId: string | number): Promise<boolean> {
         const id = String(mediaId)
-        const result = await post(
-            this.deps.api,
-            `media/${id}/soft_delete/`,
-            { media_id: id, _uuid: this.deps.session.uuids.uuid },
-            { signed: false }
-        )
+        const result = await post(this.deps.api, `media/${id}/soft_delete/`, {
+            media_id: id,
+            _uuid: this.deps.session.uuids.uuid
+        })
         return result.did_delete === true
     }
 }

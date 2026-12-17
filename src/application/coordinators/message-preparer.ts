@@ -21,11 +21,13 @@ import {
     computeWaveform,
     defaultWaveform,
     extensionForMime,
+    parseImageDimensions,
     parseMp4Metadata,
     resolveMedia,
     type ResolvedMedia
 } from '@infra/media/media.js'
 import { applyRecordingEffect } from '@infra/media/recording-effect.js'
+import { devicePayload } from './content-shared.js'
 import type { RuploadClient } from '@infra/media/rupload-client.js'
 
 export interface MessagePreparerDependencies {
@@ -283,7 +285,12 @@ export class MessagePreparer {
             signal: options.signal,
             ephemeralMediaViewMode: ephemeralMediaViewModeFor(options.viewMode)
         })
-        const metadata = kind === 'video' ? parseMp4Metadata(data) : {}
+        const metadata: { width?: number; height?: number; durationMs?: number } =
+            kind === 'video'
+                ? parseMp4Metadata(data)
+                : kind === 'image'
+                  ? (parseImageDimensions(data) ?? {})
+                  : {}
         const waveform =
             kind === 'audio'
                 ? options.waveform
@@ -432,9 +439,14 @@ export class MessagePreparer {
         }
 
         if (kind === 'video') {
-            const width = options.width ?? upload.width ?? 720
-            const height = options.height ?? upload.height ?? 1280
-            const durationMs = options.durationMs ?? upload.durationMs ?? 1000
+            const width = options.width ?? upload.width
+            const height = options.height ?? upload.height
+            const durationMs = options.durationMs ?? upload.durationMs
+            if (!width || !height || !durationMs) {
+                throw new TypeError(
+                    'Direct video requires real width, height and duration (from the MP4 header or explicit options)'
+                )
+            }
             const duration = Math.max(0.1, durationMs / 1000)
             const data = {
                 ...this.baseData(recipientData, 'direct_composer', navChain, clientContext),
@@ -448,7 +460,7 @@ export class MessagePreparer {
                 attachment_fbid: attachmentFbid,
                 include_e2ee_mentioned_user_list: '1',
                 hide_from_profile_grid: 'false',
-                timezone_offset: '0',
+                timezone_offset: String(this.deps.context.timezoneOffset),
                 client_shared_at: String(Math.floor(Date.now() / 1000)),
                 configure_mode: '2',
                 source_type: '3',
@@ -477,12 +489,7 @@ export class MessagePreparer {
                 audio_muted: false,
                 edits: { filter_type: 0, filter_strength: 1.0 },
                 extra: { source_width: width, source_height: height },
-                device: {
-                    manufacturer: 'Google',
-                    model: 'sdk_gphone_arm64',
-                    android_version: 30,
-                    android_release: '11'
-                }
+                device: devicePayload(this.deps.session.deviceSettings)
             }
             return {
                 endpoint: 'direct_v2/threads/broadcast/raven_attachment/?video=1',
@@ -494,11 +501,14 @@ export class MessagePreparer {
         }
 
         if (kind === 'document') {
+            // Experimental: the file_attachment wire shape is not yet
+            // confirmed against a live account; ids here are the real
+            // upload ids so a live check only has to confirm the shape.
             const data = {
                 ...this.baseData(recipientData, 'inbox', navChain, clientContext),
                 attachment_fbid: attachmentFbid,
                 allow_full_aspect_ratio: 'true',
-                upload_id: clientContext
+                upload_id: uploadId
             }
             return {
                 endpoint: 'direct_v2/threads/broadcast/file_attachment/',

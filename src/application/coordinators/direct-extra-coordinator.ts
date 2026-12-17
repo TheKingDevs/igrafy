@@ -205,15 +205,36 @@ export class DirectThreadActionsCoordinator {
         return asArray(response.user_search_results).map((item) => asRecord(item))
     }
 
+    /**
+     * Media shared in a thread, paging 20 items at a time until `amount`
+     * are collected (amounts above one page follow the cursor).
+     */
     public async threadMedia(threadId: string | number, amount = 20): Promise<JsonRecord[]> {
-        const response = await get(this.deps.api, `direct_v2/threads/${String(threadId)}/media/`, {
-            limit: 20,
-            media_type: 'media_shares'
-        })
-        const items = asArray(response.items)
-            .map((item) => asRecord(asRecord(item).media))
-            .filter((item) => Object.keys(item).length > 0)
-        return items.slice(0, Math.max(0, amount))
+        const wanted = Math.max(0, amount)
+        const collected: JsonRecord[] = []
+        let cursor: string | undefined
+        const seenCursors = new Set<string>()
+        for (let page = 0; page < 200 && collected.length < wanted; page += 1) {
+            const response = await get(
+                this.deps.api,
+                `direct_v2/threads/${String(threadId)}/media/`,
+                {
+                    limit: Math.min(20, wanted - collected.length),
+                    media_type: 'media_shares',
+                    ...(cursor ? { cursor } : {})
+                }
+            )
+            const items = asArray(response.items)
+                .map((item) => asRecord(asRecord(item).media))
+                .filter((item) => Object.keys(item).length > 0)
+            if (items.length === 0) break
+            collected.push(...items)
+            const next = response.next_cursor ?? response.cursor ?? response.next_max_id
+            cursor = typeof next === 'string' && next ? next : undefined
+            if (!cursor || seenCursors.has(cursor)) break
+            seenCursors.add(cursor)
+        }
+        return collected.slice(0, wanted)
     }
 
     public async shareProfile(
@@ -223,7 +244,7 @@ export class DirectThreadActionsCoordinator {
         const list = this.resolveRecipients(recipients)
         const response = await post(
             this.deps.api,
-            'direct_v2/threads/broadcast/profile_share/',
+            'direct_v2/threads/broadcast/profile/',
             {
                 action: 'send_item',
                 _uuid: this.deps.session.uuids.uuid,
