@@ -21,7 +21,16 @@ export type InsightsTimeFrame =
     'ONE_WEEK' | 'ONE_MONTH' | 'THREE_MONTHS' | 'SIX_MONTHS' | 'ONE_YEAR' | 'TWO_YEARS'
 /** Ordering accepted by {@link InsightsCoordinator.mediaFeedAll}. */
 export type InsightsDataOrdering =
-    'REACH_COUNT' | 'LIKE_COUNT' | 'FOLLOW' | 'SHARE_COUNT' | 'BIO_LINK_CLICK' | 'COMMENT_COUNT'
+    | 'REACH_COUNT'
+    | 'LIKE_COUNT'
+    | 'FOLLOW'
+    | 'SHARE_COUNT'
+    | 'BIO_LINK_CLICK'
+    | 'COMMENT_COUNT'
+    | 'IMPRESSION_COUNT'
+    | 'PROFILE_VIEW'
+    | 'VIDEO_VIEW_COUNT'
+    | 'SAVE_COUNT'
 
 const INSIGHTS_POST_TYPES: readonly InsightsPostType[] = [
     'ALL',
@@ -44,7 +53,11 @@ const INSIGHTS_DATA_ORDERS: readonly InsightsDataOrdering[] = [
     'FOLLOW',
     'SHARE_COUNT',
     'BIO_LINK_CLICK',
-    'COMMENT_COUNT'
+    'COMMENT_COUNT',
+    'IMPRESSION_COUNT',
+    'PROFILE_VIEW',
+    'VIDEO_VIEW_COUNT',
+    'SAVE_COUNT'
 ]
 
 /** Options for {@link InsightsCoordinator.mediaFeedAll}. */
@@ -54,22 +67,55 @@ export interface InsightsMediaFeedAllOptions {
     readonly dataOrdering?: InsightsDataOrdering
     /** Stop after this many edges; 0 drains every page. */
     readonly count?: number
-    /** Delay between pages in milliseconds; defaults to no delay. */
+    /** Delay between pages in milliseconds; defaults to 2000 (2s). */
     readonly sleepMs?: number
 }
 
 export class InsightsCoordinator {
     public constructor(private readonly deps: InsightsCoordinatorDependencies) {}
 
-    public account(): Promise<JsonRecord> {
-        return this.graphql({ surface: 'account', queryParams: {} })
+    /**
+     * Account insights node (`business_manager`), unwrapped from the
+     * GraphQL envelope. Requires a business/creator account.
+     */
+    public async account(): Promise<JsonRecord> {
+        const userId = this.deps.session.userId
+        if (!userId) throw new Error('insights account requires login')
+        const result = await this.graphql({
+            surface: 'account',
+            docId: 2449243051851783,
+            queryParams: {
+                IgInsightsGridMediaImage_SIZE: 360,
+                activityTab: true,
+                audienceTab: true,
+                contentTab: true,
+                query_params: { access_token: '', id: userId }
+            }
+        })
+        const business = nestedRecord(result, 'data', 'shadow_instagram_user', 'business_manager')
+        if (Object.keys(business).length === 0) {
+            throw new Error('Account is not a business account')
+        }
+        return business
     }
 
-    public media(mediaPk: string | number): Promise<JsonRecord> {
-        return this.graphql({
+    /**
+     * Single-media insights node (`instagram_post_by_igid`), unwrapped
+     * from the GraphQL envelope.
+     */
+    public async media(mediaPk: string | number): Promise<JsonRecord> {
+        if (!this.deps.session.userId) throw new Error('insights media requires login')
+        const pk = String(mediaPk).split('_')[0]
+        const result = await this.graphql({
             surface: 'post',
-            queryParams: { media_pk: String(mediaPk) }
+            docId: 3221905377882880,
+            queryParams: { query_params: { access_token: '', id: pk } }
         })
+        const node = nestedRecord(result, 'data', 'instagram_post_by_igid')
+        if (Object.keys(node).length === 0) {
+            throw new Error(`Media insights not found for media ${pk}`)
+        }
+        return node
     }
 
     public feed(options: InsightsFeedOptions = {}): Promise<JsonRecord> {
@@ -135,8 +181,9 @@ export class InsightsCoordinator {
             if (pageInfo.has_next_page !== true || !cursor || seenCursors.has(cursor)) break
             seenCursors.add(cursor)
             if (count > 0 && medias.length >= count) break
-            if (options.sleepMs) {
-                await new Promise((resolve) => setTimeout(resolve, options.sleepMs))
+            const sleepMs = options.sleepMs ?? 2000
+            if (sleepMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, sleepMs))
             }
         }
         return count > 0 ? medias.slice(0, count) : medias
@@ -153,7 +200,7 @@ export class InsightsCoordinator {
             ...rest
         }
         if (docId !== undefined) data.doc_id = String(docId)
-        const response = await post(this.deps.api, 'ads/graphql/', data, { signed: false })
+        const response = await post(this.deps.api, 'ads/graphql/', data)
         return asRecord(response)
     }
 }

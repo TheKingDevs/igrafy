@@ -18,16 +18,16 @@ describe('ExploreCoordinator', () => {
         assert.equal((calls[0]?.options.params as Record<string, unknown>).is_prefetch, false)
     })
 
-    it('reports explore media with the media and account pks', async () => {
+    it('reports explore media with a GET carrying only m_pk', async () => {
         const { api, calls } = makeApi({ status: 'ok' })
         const coordinator = new ExploreCoordinator({ api, session: makeSession() })
 
-        await coordinator.reportExploreMedia('987')
+        assert.equal(await coordinator.reportExploreMedia('987_42'), true)
 
         assert.equal(calls[0]?.endpoint, 'discover/explore_report/')
-        const data = calls[0]?.options.data as Record<string, unknown>
-        assert.equal(data.m_pk, '987')
-        assert.equal(data.a_pk, '42')
+        assert.equal(calls[0]?.options.method, 'GET')
+        assert.deepEqual(calls[0]?.options.params, { m_pk: '987' })
+        assert.equal(calls[0]?.options.data, undefined)
     })
 
     it('returns media metadata for an explore item', async () => {

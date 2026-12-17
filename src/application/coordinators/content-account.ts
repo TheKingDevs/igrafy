@@ -6,6 +6,7 @@ import {
     AccountConversionService,
     type ProfessionalConversionOptions
 } from './account-conversion-service.js'
+import { asRecord } from '@shared/utils.js'
 import {
     get,
     getSessionIds,
@@ -50,7 +51,13 @@ export class AccountCoordinator {
         }
         const userData =
             !('email' in payload) || !('phone_number' in payload) ? await this.info() : null
-        const merged = { ...(userData ?? {}), ...payload }
+        // `accounts/current_user/` wraps the profile in a `{ user }`
+        // envelope; merge over the inner record so email/phone survive.
+        const current = asRecord(asRecord(userData).user)
+        const merged = {
+            ...(Object.keys(current).length > 0 ? current : (userData ?? {})),
+            ...payload
+        }
         const allowed = [
             'external_url',
             'username',
@@ -63,12 +70,9 @@ export class AccountCoordinator {
         for (const key of allowed) {
             if (merged[key] !== undefined && merged[key] !== null) body[key] = merged[key]
         }
-        const response = await postWithDefaults(this.deps, 'accounts/edit_profile/', body)
-        const biography = typeof payload.biography === 'string' ? payload.biography : undefined
-        if (biography !== undefined) {
-            await this.setBiography(biography)
-        }
-        return response
+        // Biography rides in this single edit_profile write; writing it
+        // again through set_biography would double-apply the same text.
+        return postWithDefaults(this.deps, 'accounts/edit_profile/', body)
     }
 
     /**
@@ -102,18 +106,18 @@ export class AccountCoordinator {
         const encNewPassword = await encryptPassword(api, newPassword)
         const { uuid, userId } = getSessionIds(this.deps.session)
         try {
-            const result = await post(
-                this.deps.api,
-                'accounts/change_password/',
-                {
-                    _uid: userId,
-                    _uuid: uuid,
-                    enc_old_password: encOldPassword,
-                    enc_new_password1: encNewPassword,
-                    enc_new_password2: encNewPassword
-                },
-                { signed: false }
-            )
+            const csrftoken =
+                (this.deps.session.cookies?.csrftoken as string | undefined) ??
+                this.deps.session.token ??
+                ''
+            const result = await postWithDefaults(this.deps, 'accounts/change_password/', {
+                _uid: userId,
+                _uuid: uuid,
+                _csrftoken: csrftoken,
+                enc_old_password: encOldPassword,
+                enc_new_password1: encNewPassword,
+                enc_new_password2: encNewPassword
+            })
             return ok(result)
         } catch {
             return false

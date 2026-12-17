@@ -8,6 +8,7 @@ import {
     get,
     paginate,
     post,
+    postWithAction,
     postWithDefaults,
     type ContentCoordinatorDependencies,
     type JsonRecord
@@ -667,19 +668,18 @@ export class UsersCoordinator {
 
     public async follow(userId: string | number): Promise<boolean> {
         return boolFromStatus(
-            await postWithDefaults(this.deps, `friendships/create/${String(userId)}/`, {
+            await postWithAction(this.deps, `friendships/create/${String(userId)}/`, {
                 user_id: String(userId),
-                radio_type: 'wifi-none',
-                device_id: this.deps.session.uuids.androidDeviceId
+                container_module: 'profile'
             })
         )
     }
 
     public async unfollow(userId: string | number): Promise<boolean> {
         return boolFromStatus(
-            await postWithDefaults(this.deps, `friendships/destroy/${String(userId)}/`, {
+            await postWithAction(this.deps, `friendships/destroy/${String(userId)}/`, {
                 user_id: String(userId),
-                radio_type: 'wifi-none'
+                container_module: 'profile'
             })
         )
     }

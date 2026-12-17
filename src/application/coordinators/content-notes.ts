@@ -6,7 +6,6 @@ import { INSTAGRAM_PRIVATE_GRAPHQL_URL } from '@shared/instagram-links.js'
 import { generateUuid } from '@utils/random.js'
 import {
     boolFromStatus,
-    get,
     post,
     postWithDefaults,
     type ContentCoordinatorDependencies,
@@ -296,8 +295,14 @@ export class NotesCoordinator {
         )
     }
 
+    /** Music browser for notes: unsigned POST, as the app sends it. */
     public musicBrowser(): Promise<JsonRecord> {
-        return get(this.deps.api, 'music/notes_audio_browser/', { product: 'music_notes' })
+        return post(
+            this.deps.api,
+            'music/notes_audio_browser/',
+            { product: 'music_notes', _uuid: this.deps.session.uuids.uuid },
+            { signed: false }
+        )
     }
 
     /** Flatten the music browser playlists into selectable tracks. */
@@ -307,9 +312,12 @@ export class NotesCoordinator {
 
     /** Raw audio browser used by Direct music stickers. */
     public directMusicBrowser(): Promise<JsonRecord> {
-        return get(this.deps.api, 'music/direct_music_sticker_audio_browser/', {
-            product: 'direct_music_sticker'
-        })
+        return post(
+            this.deps.api,
+            'music/direct_music_sticker_audio_browser/',
+            { product: 'direct_music_sticker', _uuid: this.deps.session.uuids.uuid },
+            { signed: false }
+        )
     }
 
     /** Tracks ready for `client.sendMusicCard(...)`. */

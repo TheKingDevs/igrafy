@@ -137,25 +137,16 @@ export class CommentsCoordinator {
         )
     }
 
+    /**
+     * Add a comment. Converges with {@link mediaComment}: same complete
+     * payload, and returns the created comment record (not the envelope).
+     */
     public add(
         mediaId: string | number,
         text: string,
         repliedToCommentId?: string | number
     ): Promise<JsonRecord> {
-        const id = mediaIdToPk(mediaId)
-        const data: Record<string, unknown> = {
-            comment_text: text,
-            container_module: 'feed_timeline',
-            feed_position: '0',
-            idempotence_token: this.deps.session.uuids.uuid,
-            inventory_source: 'media_or_ad',
-            delivery_class: 'organic',
-            radio_type: 'wifi-none'
-        }
-        if (repliedToCommentId !== undefined) {
-            data.replied_to_comment_id = String(repliedToCommentId)
-        }
-        return postWithDefaults(this.deps, `media/${id}/comment/`, data)
+        return this.mediaComment(mediaId, text, repliedToCommentId)
     }
 
     /**
