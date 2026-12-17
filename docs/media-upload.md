@@ -90,3 +90,25 @@ await client.mediaExtras.albumDownloadOrigin('123456789', './downloads')
 - Utilitários SVG/PNG (`buildStorySvg`, `buildAnimatedStorySvg`, `escapeXml`, `imageDataUri`, `writeSvgFile`) podem ser usados para composições locais sem binários externos.
 
 Nunca registre bytes de mídia, respostas de upload ou tokens em logs. Para solução de problemas, veja [FAQ](./faq.md).
+
+## Capa, metadados reais e opções de publicação
+
+Vídeo, clipe, IGTV e story de vídeo exigem uma capa válida: informe
+`cover` (ou o alias `thumbnail`) com JPEG, PNG, WebP ou GIF, ou use um MP4
+com arte `covr` embutida válida. Em álbuns, `covers` fornece a capa por item.
+A capa é validada pelo cabeçalho e enviada com o mesmo `upload_id` antes de
+cada tentativa de configure. Não há resize/crop automático; envie a imagem
+já no enquadramento desejado.
+
+Largura, altura e duração vêm dos cabeçalhos reais da imagem/MP4. Valores
+explícitos servem apenas como fallback quando o cabeçalho não é legível;
+configure direto exige dimensões reais e, para vídeo, duração maior que zero.
+Álbuns preservam metadados por filho, incluindo duração de vídeos, e aceitam
+`children` alinhado aos itens. `location` deve trazer nome, coordenadas e/ou
+`external_id`; localização só com `pk`/`id` é rejeitada.
+
+Opções de publicação são opt-in e não mudam o payload padrão:
+`scheduleAt`, `coauthorUserIds`, `shareToFacebook` e `shareToThreads`.
+Crossposting exige destino explícito, por exemplo
+`shareToFacebook: { destinationId: '...' }`; `true` sem destino lança erro
+antes da rede.

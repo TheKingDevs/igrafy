@@ -23,10 +23,20 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 - Lugares com identidade comprovada: `discovery.locationResolveIdentity()` e recuperação de `external_id` com fonte explícita (`facebook_places` ou `meta_places`, tipo `LocationExternalIdSource`), aceita apenas com pk, nome e coordenadas compatíveis; sem prova, nenhum id é inventado. `hashtagMediasPaginated*()`, `locationGuidesV1()`, `searchUsersV1()` e `misc.locationBuild()` preservando a fonte do `external_id`.
 - Modelos e extractors: 83 interfaces `IG*Model` (usuário, mídia, story, Direct) e 35 extractors puros `extract*` que normalizam payloads privados, web e GraphQL tolerando campos ausentes, exportados da raiz e pelos subpaths `igrafy/models` e `igrafy/extractors`. Entidades existentes ganharam campos opcionais (por exemplo `IGMedia.title`/`viewCount`, `IGThread.isPinned`, `IGNote.noteStyle`).
 - Direct, coleções e denúncia: `client.message.sendFile(to, path, 'photo' | 'video')` (tipo `DirectFileContentType`), `collections.mediasChunk()` com cursor (`CollectionMediasChunk`), `collections.mediasByName()` e `relationships.report(userId, 'spam')` percorrendo a cadeia de tags confirmada do fluxo de denúncia.
+- Uploads de foto, vídeo, clipe, IGTV, story e álbum aceitam capa explícita (`cover`/`thumbnail`, ou `covers` por item do álbum), metadados por filho (`children`) e opções opt-in de publicação: `scheduleAt`, `coauthorUserIds`, `shareToFacebook` e `shareToThreads`. Crossposting exige `destinationId` explícito e não altera o payload padrão quando omitido.
+- Novos métodos de conteúdo: `posts.clipsConnected()`, `posts.clipsDiscover()`, `posts.clipsDiscoverSocial()`, `posts.validateReelUrl()` e `mediaExtras.bookmarkMusic()`/`unbookmarkMusic()`.
+- `directExtra.threadMedia()` pagina automaticamente quando `amount` passa de 20.
 - Smoke ao vivo somente leitura em `examples/autenticacao/exemplos/smoke-ao-vivo.ts`: uma única tentativa de login (senha ou `IG_SESSION_ID`, sem retry de throttle), leitura de perfil/feed/inbox e relatório sanitizado com etapa, desfecho e contagens — sem usuário, ids, tokens ou corpos.
 
 ### Corrigido
 
+- Upload de vídeo/clipe/IGTV/story valida a capa pelo cabeçalho da imagem (JPEG, PNG, WebP ou GIF) ou usa a arte `covr` embutida no MP4, enviando a capa com o mesmo `upload_id` antes de cada tentativa de configure. O configure é repetido com pacing até 50 vezes para vídeo e 10 para foto enquanto o servidor ainda processa a mídia.
+- Dimensões de imagem e metadados MP4 (`mvhd` v0/v1 e `tkhd` v1) são lidos dos cabeçalhos reais, preservando duração fracionária; álbuns enviam metadados próprios por filho, localização como JSON e dispositivo em snake_case.
+- Insights de conta/mídia usam `doc_id` e `query_params` aninhado em requisição assinada; `mediaFeedAll()` aceita as dez ordenações tipadas e aguarda 2s entre páginas por padrão (`sleepMs` ajusta ou desliga).
+- Instants enviam e excluem com requisição assinada e dimensões reais da imagem; exclusão continua exigindo confirmação estrita do servidor.
+- `account.edit()` preserva e-mail/telefone do envelope atual e escreve a biografia uma única vez; `changePassword()` é assinado e inclui o token CSRF da sessão.
+- Ações de curtir, salvar, seguir e deixar de seguir enviam o payload completo de ação; busca usa o `timezone_offset` da sessão e o seletor de música de notas usa POST não assinado.
+- Upload Direct valida offset, repete os cabeçalhos de vídeo no POST com o mesmo identificador de waterfall e rejeita id de anexo ausente ou zero; vídeo/documento usam ids e metadados reais. O documento continua experimental até confirmação completa do fluxo ao vivo.
 - Ignora posições de marcação de usuário inválidas em itens da busca Top, preservando `x`/`y` válidos e evitando descartar o carrossel inteiro.
 
 ### Segurança
@@ -40,6 +50,13 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ### Alterado
 
+- **Breaking:** vídeo, clipe, IGTV e story de vídeo exigem capa válida explícita ou arte `covr` embutida; sem capa, a chamada falha antes do upload. Não há resize/crop automático da capa ou da foto.
+- **Breaking:** dimensões reais são obrigatórias em uploads/configures e duração real é obrigatória para vídeo; valores inventados de largura, altura ou duração não são mais usados. Localização só com `pk`/`id` é rejeitada — informe nome, coordenadas e/ou `external_id`.
+- **Breaking:** `discovery.reportExploreMedia()` usa GET com `m_pk` e retorna `boolean`, não o envelope da resposta.
+- **Breaking:** `insights.account()` e `insights.media()` retornam o nó de insights desenvelopado, não a resposta GraphQL completa.
+- **Breaking:** `comments.add()` retorna o comentário criado, convergindo com `mediaComment()`, em vez do envelope completo.
+- **Breaking:** `posts.friendsReels()` agora consulta `clips/connected/`.
+- `directExtra.shareProfile()` usa a rota de broadcast de perfil do Direct.
 - MCP HTTP/SSE agora exige HTTPS por padrão; `http` puro e destinos privados só com `allowPrivateHosts: true`.
 - O transporte padrão do cliente não é mais o `fetch` global, e sim o transporte pinned embutido; injetar `fetchImpl` mantém o comportamento anterior como override confiável. Novo opt-out `allowPrivateHosts` e resolvedor injetável `dnsResolver` nas opções do cliente.
 - Notas usam a mutação da bandeja do Direct em `graphql/query`: `notes.create()`/`createMusic()` não chamam mais `notes/create_note/` nem `api/graphql`, e `notes.list()` lê a bandeja (`InboxTrayRequest`) normalizando `id`/`note_id` e autor. O retorno de criação é a nota normalizada (`id`, `text`, `note_style`); audiência fora de `0`/`1` lança `TypeError` antes de qualquer requisição e emoji em `text` é preservado. Novos `noteByUser()`/`noteTextByUser()` retornam uma nota ou `undefined`.

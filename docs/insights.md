@@ -36,11 +36,11 @@ const resultado = await client.insights.feed({
 })
 ```
 
-| Método                  | Retorno        | Descrição                     |
-| ----------------------- | -------------- | ----------------------------- |
-| `account()`             | `JsonRecord`   | Insights da conta autenticada |
-| `media(mediaPk)`        | `JsonRecord`   | Insights de um post/Reel      |
-| `feed(options?)`        | `JsonRecord`   | Consulta GraphQL customizada  |
+| Método                   | Retorno        | Descrição                                      |
+| ------------------------ | -------------- | ---------------------------------------------- |
+| `account()`              | `JsonRecord`   | Insights da conta autenticada                  |
+| `media(mediaPk)`         | `JsonRecord`   | Insights de um post/Reel                       |
+| `feed(options?)`         | `JsonRecord`   | Consulta GraphQL customizada                   |
 | `mediaFeedAll(options?)` | `JsonRecord[]` | Todas as mídias do feed de insights, paginadas |
 
 `mediaFeedAll()` pagina a superfície de grade de posts até o cursor acabar
@@ -57,3 +57,10 @@ sem ele, o endpoint usa o documento padrão da superfície.
 ## Exemplo completo
 
 Veja [`examples/insights/exemplos/insights.ts`](../examples/insights/exemplos/insights.ts).
+
+`account()` e `media()` retornam diretamente o nó de insights, sem o
+envelope GraphQL externo. `mediaFeedAll()` aceita dez ordenações:
+`REACH_COUNT`, `LIKE_COUNT`, `FOLLOW`, `SHARE_COUNT`, `BIO_LINK_CLICK`,
+`COMMENT_COUNT`, `IMPRESSION_COUNT`, `PROFILE_VIEW`, `VIDEO_VIEW_COUNT` e
+`SAVE_COUNT`. Entre páginas há espera padrão de 2 segundos; ajuste com
+`sleepMs` (`0` desliga).

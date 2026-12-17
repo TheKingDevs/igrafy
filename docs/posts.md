@@ -96,3 +96,8 @@ Listagens do perfil têm variantes drenadas e paginadas:
 ## Exemplo completo
 
 Veja [`examples/posts/exemplos/feed-e-interacoes.ts`](../examples/posts/exemplos/feed-e-interacoes.ts).
+
+As abas de clipes também estão disponíveis explicitamente:
+`clipsConnected(amount?)`, `clipsDiscover(amount?)` e
+`clipsDiscoverSocial(amount?)`. `friendsReels(amount?)` usa a aba conectada.
+`validateReelUrl(url)` valida uma URL de Reel antes do compartilhamento.

@@ -69,3 +69,6 @@ ao mesmo método.
 ## Exemplo completo
 
 Veja [`examples/posts/exemplos/comentarios.ts`](../examples/posts/exemplos/comentarios.ts).
+
+`comments.add()` retorna o comentário criado (o mesmo objeto retornado por
+`mediaComment()`), não o envelope completo da resposta.

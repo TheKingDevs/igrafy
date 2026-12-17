@@ -37,11 +37,11 @@ const mediaId = instantMediaId(result)
 
 Opções:
 
-| Campo       | Tipo          | Padrão              | Uso                                                   |
-| ----------- | ------------- | ------------------- | ----------------------------------------------------- |
-| `audience`  | `string`      | `mutual_followers`  | Público do Instant conforme valores do cliente oficial |
-| `uploadId`  | `string`      | gerado              | Reaproveita um upload já iniciado                     |
-| `signal`    | `AbortSignal` | —                   | Cancela upload/configuração                           |
+| Campo      | Tipo          | Padrão             | Uso                                                    |
+| ---------- | ------------- | ------------------ | ------------------------------------------------------ |
+| `audience` | `string`      | `mutual_followers` | Público do Instant conforme valores do cliente oficial |
+| `uploadId` | `string`      | gerado             | Reaproveita um upload já iniciado                      |
+| `signal`   | `AbortSignal` | —                  | Cancela upload/configuração                            |
 
 O upload usa `rupload_igphoto` e a publicação usa `media/configure_to_quick_snap/` com `product_type: quick_snap`. O retorno é o JSON bruto da configuração; use `instantMediaId()` para localizar o id publicado.
 
@@ -66,3 +66,7 @@ Exemplo executável: `examples/instants/exemplos/historico-e-envio.ts`.
 ## Estado da validação
 
 O fluxo `history → send → delete → history` foi exercitado com sessão autorizada: a publicação retornou `status: ok`, o histórico passou a conter o item e a exclusão removeu-o. Como o recurso é experimental, mantenha o tratamento de erro no chamador e não confie em disponibilidade permanente.
+
+Envio e exclusão usam requisições assinadas. O envio exige imagem JPEG, PNG,
+WebP ou GIF com dimensões legíveis no cabeçalho e publica largura/altura
+reais.
