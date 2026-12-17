@@ -566,6 +566,24 @@ export class AuthFlowCoordinator {
         return this.lastStage
     }
 
+    /**
+     * Presence-only CAA diagnostics: whether the access context, the
+     * attestation nonce and the Bloks versioning id exist, never their
+     * values. Distinguishes a step that failed for missing preflight
+     * material from one the server rejected outright.
+     */
+    public caaDiagnosticFlags(): {
+        readonly aac_present: boolean
+        readonly attestation_nonce_present: boolean
+        readonly bloks_versioning_id_present: boolean
+    } {
+        return {
+            aac_present: Boolean(this.aac()),
+            attestation_nonce_present: Boolean(this.attestationNonce()),
+            bloks_versioning_id_present: Boolean(this.bloksVersion())
+        }
+    }
+
     /** Open the two-step verification entrypoint for the current context. */
     public twoFactorEntryPoint(deviceId?: string): Promise<JsonRecord> {
         const { session, context } = this.deps
@@ -949,6 +967,7 @@ export class AuthFlowCoordinator {
                 reason: 'CAA preflight did not return account access and attestation data',
                 ...(this.lastPreflightStage ? { preflight_stage: this.lastPreflightStage } : {}),
                 ...(this.lastStage ? { caa_stage: this.lastStage } : {}),
+                ...this.caaDiagnosticFlags(),
                 ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
             }
         }
@@ -991,6 +1010,7 @@ export class AuthFlowCoordinator {
             two_step: twoStep,
             reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session'),
             ...(this.lastStage ? { caa_stage: this.lastStage } : {}),
+            ...this.caaDiagnosticFlags(),
             ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
         }
     }

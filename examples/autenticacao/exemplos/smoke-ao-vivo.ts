@@ -64,6 +64,27 @@ export interface LiveSmokeReport {
     readonly ok: boolean
     readonly authMode: 'password' | 'session'
     readonly steps: readonly LiveSmokeStepResult[]
+    /** Sequência sanitizada de requests: rótulo fechado e status, nada mais. */
+    readonly requests: readonly string[]
+}
+
+/**
+ * Reduz um endpoint a um rótulo fechado para o relatório: nomes de passo
+ * conhecidos viram o próprio nome; qualquer outro endpoint vira `other`,
+ * para nenhum id ou caminho livre vazar na saída.
+ */
+export const liveSmokeRequestLabel = (endpoint: string): string => {
+    if (endpoint.includes('graphql_www')) return 'usdid/registration'
+    if (endpoint.includes('process_client_data_and_redirect')) return 'caa/process_client_data'
+    if (endpoint.includes('attestation/create_android_keystore')) return 'caa/attestation'
+    if (endpoint.includes('caa.login.oauth.token.fetch')) return 'caa/oauth_token_fetch'
+    if (endpoint.includes('send_login_request')) return 'caa/send_login_request'
+    if (endpoint.includes('launcher/sync')) return 'launcher/sync'
+    if (endpoint.includes('accounts/login')) return 'legacy/accounts_login'
+    if (endpoint.includes('accounts/current_user')) return 'account/current_user'
+    if (endpoint.includes('feed/timeline')) return 'feed/timeline'
+    if (endpoint.includes('direct_v2/inbox')) return 'direct/inbox'
+    return 'other'
 }
 
 /** Classifica um erro de etapa sem inspecionar corpos ou segredos. */
@@ -117,6 +138,13 @@ export const sanitizeCaaOutcome = (
         value.caa_stage === 'send'
     ) {
         out.caa_stage = value.caa_stage
+    }
+    for (const key of [
+        'aac_present',
+        'attestation_nonce_present',
+        'bloks_versioning_id_present'
+    ] as const) {
+        if (typeof value[key] === 'boolean') out[key] = value[key]
     }
     if (typeof value.error_type === 'string' && /^[a-z0-9_.-]{1,64}$/.test(value.error_type)) {
         out.error_type = value.error_type
@@ -185,6 +213,13 @@ async function main(): Promise<void> {
     const authMode: LiveSmokeReport['authMode'] = sessionId ? 'session' : 'password'
     const client = new IGClient(liveSmokeClientOptions())
     const steps: LiveSmokeStepResult[] = []
+    const requests: string[] = []
+    // Sequência sanitizada de requests (rótulo fechado + status): nomeia
+    // o passo exato de um status inesperado sem reter endpoint livre,
+    // corpo, usuário ou token. Corpos nunca são capturados aqui.
+    client.on('raw_response', (event) => {
+        requests.push(`${liveSmokeRequestLabel(event.endpoint)}:${event.status}`)
+    })
     const run = async (
         stage: LiveSmokeStage,
         action: () => Promise<number | undefined>
@@ -230,7 +265,8 @@ async function main(): Promise<void> {
     const report: LiveSmokeReport = {
         ok: steps.length === 4 && steps.every((step) => step.kind === 'ok'),
         authMode,
-        steps
+        steps,
+        requests
     }
     console.log(JSON.stringify(report, null, 2))
     if (!report.ok) process.exitCode = 1

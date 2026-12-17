@@ -164,6 +164,8 @@ describe('USDID registration diagnostic', () => {
         assert.equal(error.status, 404)
         assert.equal(error.caaInitialOutcome?.status, 404)
         assert.equal(error.caaInitialOutcome?.caa_stage, 'process')
+        assert.equal(error.caaInitialOutcome?.aac_present, false)
+        assert.equal(error.caaInitialOutcome?.bloks_versioning_id_present, true)
         assert.deepEqual(error.caaInitialOutcome?.usdid, {
             attempted: false,
             registered: true,

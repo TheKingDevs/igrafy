@@ -8,7 +8,8 @@ import {
 } from '@domain/errors.js'
 import {
     classifyLiveSmokeError,
-    countFeedItems
+    countFeedItems,
+    liveSmokeRequestLabel
 } from '@examples/autenticacao/exemplos/smoke-ao-vivo.js'
 
 describe('live smoke harness helpers', () => {
@@ -101,14 +102,38 @@ describe('live smoke client options', () => {
             methods: ['sms'],
             preflight_stage: 'aac',
             caa_stage: 'process',
+            aac_present: false,
+            attestation_nonce_present: true,
+            bloks_versioning_id_present: true,
             usdid: { attempted: true, registered: false, note: 'segredo' }
         })
         assert.deepEqual(clean, {
             logged_in: false,
             preflight_stage: 'aac',
             caa_stage: 'process',
+            aac_present: false,
+            attestation_nonce_present: true,
+            bloks_versioning_id_present: true,
             usdid: { attempted: true, registered: false }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))
+    })
+
+    it('labels requests with closed names and drops free-form paths', () => {
+        assert.equal(liveSmokeRequestLabel('/graphql_www'), 'usdid/registration')
+        assert.equal(
+            liveSmokeRequestLabel(
+                'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/'
+            ),
+            'caa/process_client_data'
+        )
+        assert.equal(
+            liveSmokeRequestLabel(
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'
+            ),
+            'caa/send_login_request'
+        )
+        assert.equal(liveSmokeRequestLabel('users/123456789/info/'), 'other')
+        assert.ok(!liveSmokeRequestLabel('users/123456789/info/').includes('123456789'))
     })
 })

@@ -307,6 +307,7 @@ export class AuthCoordinator {
                     ...(caaOutcome ?? {}),
                     ...(stage ? { preflight_stage: stage } : {}),
                     ...(caaStage ? { caa_stage: caaStage } : {}),
+                    ...flow.caaDiagnosticFlags(),
                     ...(usdid ? { usdid } : {})
                 }
             }
@@ -1602,6 +1603,13 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         value.caa_stage === 'send'
     ) {
         summary.caa_stage = value.caa_stage
+    }
+    for (const key of [
+        'aac_present',
+        'attestation_nonce_present',
+        'bloks_versioning_id_present'
+    ] as const) {
+        if (typeof value[key] === 'boolean') summary[key] = value[key]
     }
     const usdid = sanitizeUsdidOutcome(value.usdid)
     if (usdid) summary.usdid = usdid

@@ -462,6 +462,9 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                     logged_in: false,
                     reason: 'CAA login did not return a session',
                     caa_stage: 'send',
+                    aac_present: true,
+                    attestation_nonce_present: true,
+                    bloks_versioning_id_present: true,
                     usdid: { attempted: true, registered: true }
                 })
                 assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('caa-session'))
