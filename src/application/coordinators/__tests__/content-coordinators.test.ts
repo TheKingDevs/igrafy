@@ -223,17 +223,46 @@ describe('content coordinators', () => {
     })
 
     it('NotesCoordinator.create posts note', async () => {
-        const { api, calls } = makeApi({ note: { id: 'n1' }, status: 'ok' })
+        const { api, calls } = makeApi({
+            data: {
+                xdt_create_inbox_tray_item: {
+                    success: true,
+                    inbox_tray_item: {
+                        inbox_tray_item_id: 'n1',
+                        note_dict: { note_id: 'n1', text: 'hi', note_style: 0 }
+                    }
+                }
+            }
+        })
         const coordinator = new NotesCoordinator({ api: api as never, session: makeSession() })
 
         const result = await coordinator.create('hi', 0)
 
-        assert.equal(result.status, 'ok')
-        assert.equal(calls[0]?.endpoint, 'notes/create_note/')
+        assert.equal(result.id, 'n1')
+        assert.equal(result.text, 'hi')
+        assert.equal(result.note_style, 0)
+        assert.equal(calls.length, 1)
+        assert.equal(calls[0]?.endpoint, 'graphql/query')
+        assert.equal(calls[0]?.options.url, 'https://i.instagram.com/graphql/query')
+        assert.equal(calls[0]?.options.signed, false)
+        const headers = calls[0]?.options.headers as Record<string, string>
+        assert.equal(headers['X-FB-Friendly-Name'], 'CreateInboxTrayItemRequest')
+        assert.equal(headers['X-Root-Field-Name'], 'xdt_create_inbox_tray_item')
+        assert.equal(headers['X-GraphQL-Client-Library'], 'pando')
         const data = calls[0]?.options.data as Record<string, unknown>
-        assert.equal(data.text, 'hi')
-        assert.equal(data.audience, 0)
-        assert.equal(data._uuid, 'uuid-1')
+        assert.equal(data.client_doc_id, '3510400299951610199199089856')
+        assert.equal(data.fb_api_req_friendly_name, 'CreateInboxTrayItemRequest')
+        const variables = JSON.parse(String(data.variables)) as Record<string, unknown>
+        assert.deepEqual(variables, {
+            should_fetch_content_note_stack_video_info: false,
+            request: {
+                inbox_tray_item_type: 'note',
+                audience: 0,
+                additional_params: {
+                    note_create_params: { text: 'hi', note_style: 0 }
+                }
+            }
+        })
     })
 
     it('NotesCoordinator.createMusic creates a style 1 note through GraphQL', async () => {
@@ -270,11 +299,12 @@ describe('content coordinators', () => {
         )
 
         assert.equal(result.id, 'note-2')
-        const graphql = calls.find((call) => call.endpoint === 'graphql')
+        const graphql = calls.find((call) => call.endpoint === 'graphql/query')
         assert.ok(graphql)
-        assert.equal(graphql.options.url, 'https://i.instagram.com/api/graphql')
+        assert.equal(graphql.options.url, 'https://i.instagram.com/graphql/query')
         assert.equal(graphql.options.signed, false)
         const headers = graphql.options.headers as Record<string, string>
+        assert.equal(headers['X-FB-Friendly-Name'], 'CreateInboxTrayItemRequest')
         assert.equal(headers['X-Root-Field-Name'], 'xdt_create_inbox_tray_item')
         assert.equal(headers['X-GraphQL-Client-Library'], 'pando')
         const data = graphql.options.data as Record<string, unknown>

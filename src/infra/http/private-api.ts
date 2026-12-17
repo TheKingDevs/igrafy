@@ -56,6 +56,14 @@ export interface RequestContext extends SessionContext {
     retries: number
     /** Minimum spacing between login requests; defaults to ~1s (see {@link DEFAULT_LOGIN_REQUEST_INTERVAL_MS}). */
     loginRequestIntervalMs?: number
+    /** IANA timezone name sent as `device_timezone_name` where the API asks for it. */
+    timezoneName?: string
+    /** Whether push notifications are reported as disabled to the API. */
+    pushDisabled?: boolean
+    /** User agent for public web requests; falls back to `userAgent`. */
+    publicUserAgent?: string
+    /** User agent for public GraphQL requests; falls back to `publicUserAgent`. */
+    publicGraphqlUserAgent?: string
     /** Opt-in throttle retry policy for credential-sending login requests. */
     loginThrottleRetry?: ThrottleRetryOptions
     /** When true, raw_request/raw_response include bodies. */

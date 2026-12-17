@@ -14,6 +14,15 @@ export class FundraiserCoordinator {
 
     /** Standalone fundraiser info for a fundraiser id. */
     public standaloneFundraiserInfo(fundraiserId: string | number): Promise<JsonRecord> {
+        return this.standaloneFundraiserInfoV1(fundraiserId)
+    }
+
+    /**
+     * Standalone fundraiser info from
+     * `fundraiser/{id}/standalone_fundraiser_info/` (the v1 route; same
+     * endpoint {@link standaloneFundraiserInfo} has always used).
+     */
+    public standaloneFundraiserInfoV1(fundraiserId: string | number): Promise<JsonRecord> {
         return get(this.deps.api, `fundraiser/${String(fundraiserId)}/standalone_fundraiser_info/`)
     }
 }

@@ -105,6 +105,8 @@ export class IGMessage {
     public readonly genericXmas: readonly IGGenericXma[]
     public readonly auxiliaryText: string | null
     public readonly visualMedia: IGVisualMedia | null
+    public readonly isSentByViewer?: boolean | null
+    public readonly isShhMode?: boolean | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(
@@ -147,6 +149,9 @@ export class IGMessage {
         this.genericXmas = parseGenericXmas(data.generic_xma)
         this.auxiliaryText = asString(data.auxiliary_text)
         this.visualMedia = parseVisualMedia(data.visual_media ?? data.raven_media)
+        this.isSentByViewer =
+            typeof data.is_sent_by_viewer === 'boolean' ? data.is_sent_by_viewer : null
+        this.isShhMode = typeof data.is_shh_mode === 'boolean' ? data.is_shh_mode : null
     }
 
     public get isReaction(): boolean {

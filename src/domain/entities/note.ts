@@ -12,6 +12,10 @@ export class IGNote {
     public readonly expiresAt: Date | null
     public readonly expiresAtTimestamp: number | null
     public readonly isMusicNote: boolean
+    public readonly userId?: string | null
+    public readonly isEmojiOnly?: boolean | null
+    public readonly hasTranslation?: boolean | null
+    public readonly noteStyle?: number | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -26,6 +30,11 @@ export class IGNote {
         this.expiresAtTimestamp = asNumber(data.expires_at)
         this.expiresAt = fromSeconds(data.expires_at)
         this.isMusicNote = asNumber(data.note_style) === 1
+        this.userId = asString(data.user_id ?? asRecord(data.user).pk)
+        this.isEmojiOnly = typeof data.is_emoji_only === 'boolean' ? data.is_emoji_only : null
+        this.hasTranslation =
+            typeof data.has_translation === 'boolean' ? data.has_translation : null
+        this.noteStyle = asNumber(data.note_style)
     }
 
     /** Build from a raw note payload, or from a tray item holding one. */

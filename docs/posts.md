@@ -79,6 +79,20 @@ console.log(info.type, info.pk)
 `shareCodeFromUrl`, `shareInfo` e `shareInfoByUrl` decodificam o formato base64
 usado pelo botão de compartilhamento, sem chamar a API.
 
+## Variantes por superfície e paginação por cursor
+
+Leitura explícita por rota: `infoV1()`/`infoGql()`, `mediaPk()` para
+normalizar o pk e `likersGql()`/`likersGqlChunk()` para quem curtiu.
+Listagens do perfil têm variantes drenadas e paginadas:
+`userMediasV1()`/`userMediasGql()`/`userMediasPaginated*()`,
+`userVideosV1()`/`userVideosPaginatedV1()`, `userClipsV1()`/
+`userClipsPaginatedV1()`, `usertagMediasV1()`/`usertagMediasGql()`/
+`usertagMediasPaginated*()`, `archiveMediasV1()`/
+`archiveMediasPaginatedV1()` e os chunks `userMediasChunk()`/
+`userMediasChunkV1()`/`userMediasChunkGql()`/`userVideosChunkV1()`/
+`userClipsChunkV1()`/`usertagMediasV1Chunk()`. Chunks retornam `ChunkPage`
+(`items`/`nextMaxId`); o cursor é opaco e específico da variante.
+
 ## Exemplo completo
 
 Veja [`examples/posts/exemplos/feed-e-interacoes.ts`](../examples/posts/exemplos/feed-e-interacoes.ts).

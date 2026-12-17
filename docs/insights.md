@@ -36,11 +36,19 @@ const resultado = await client.insights.feed({
 })
 ```
 
-| Método           | Retorno      | Descrição                     |
-| ---------------- | ------------ | ----------------------------- |
-| `account()`      | `JsonRecord` | Insights da conta autenticada |
-| `media(mediaPk)` | `JsonRecord` | Insights de um post/Reel      |
-| `feed(options?)` | `JsonRecord` | Consulta GraphQL customizada  |
+| Método                  | Retorno        | Descrição                     |
+| ----------------------- | -------------- | ----------------------------- |
+| `account()`             | `JsonRecord`   | Insights da conta autenticada |
+| `media(mediaPk)`        | `JsonRecord`   | Insights de um post/Reel      |
+| `feed(options?)`        | `JsonRecord`   | Consulta GraphQL customizada  |
+| `mediaFeedAll(options?)` | `JsonRecord[]` | Todas as mídias do feed de insights, paginadas |
+
+`mediaFeedAll()` pagina a superfície de grade de posts até o cursor acabar
+ou `count` itens serem coletados (`count: 0` drena tudo), com filtros
+tipados: `postType` (`InsightsPostType`), `timeFrame`
+(`InsightsTimeFrame`), `dataOrdering` (`InsightsDataOrdering`) e `sleepMs`
+entre páginas. Valores fora dos conjuntos aceitos lançam erro antes da
+rede, e a chamada exige login em conta business/creator.
 
 `feed` envia `query_params` como JSON, `locale`, `vc_policy: 'insights_policy'`,
 `strip_nulls` e `strip_defaults`. Use `docId` quando souber o documento exato;

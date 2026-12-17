@@ -16,7 +16,7 @@ await client.misc.shareToStory(mediaPk)
 | Método                      | Retorno      | Descrição                               |
 | --------------------------- | ------------ | --------------------------------------- |
 | `userShortGql(userId)`      | `JsonRecord` | Perfil compacto via GraphQL web         |
-| `locationBuild(locationPk)` | `JsonRecord` | Normaliza um local para stickers/config |
+| `locationBuild(locationPkOuRegistro)` | `JsonRecord` | Normaliza um local para stickers/config, preservando `external_id_source` (`facebook_places`/`meta_places`) |
 | `shareToStory(mediaId)`     | `JsonRecord` | Compartilha mídia existente no story    |
 
 ## Feed, busca e novidades
@@ -53,7 +53,7 @@ const explorar = await client.misc.explorePageMediaInfo(mediaPk)
 | `commentInfo(mediaId, commentPk)`   | `JsonRecord`   | Comentário individual        |
 | `commentInfos(mediaId, commentIds)` | `JsonRecord`   | Vários comentários           |
 | `explorePageMediaInfo(mediaPk)`     | `JsonRecord`   | Metadados na página Explorar |
-| `standaloneFundraiserInfo(id)`      | `JsonRecord`   | Campanha de arrecadação      |
+| `standaloneFundraiserInfo(id)`      | `JsonRecord`   | Campanha de arrecadação (`client.fundraiser.standaloneFundraiserInfoV1` é a variante V1) |
 
 ## Conta
 

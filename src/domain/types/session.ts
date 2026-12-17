@@ -27,6 +27,20 @@ export interface SessionData {
     igWwwClaim?: string
     fbnsAuth?: Record<string, unknown>
     realtime?: Record<string, unknown>
+    locale?: string
+    country?: string
+    countryCode?: number
+    timezoneOffset?: number
+    /** IANA timezone name reported to the API (`setTimezoneName`). */
+    timezoneName?: string
+    /** Whether push notifications are reported as disabled (`setPushDisabled`). */
+    pushDisabled?: boolean
+    /** User agent for public web requests; falls back to `userAgent`. */
+    publicUserAgent?: string
+    /** User agent for public GraphQL requests; falls back to `publicUserAgent`. */
+    publicGraphqlUserAgent?: string
+    requestTimeout?: number
+    retries?: number
     [key: string]: unknown
 }
 

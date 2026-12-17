@@ -46,6 +46,9 @@ await client.mediaExtras.highlightChangeTitle(highlightPk, 'Novo título')
 await client.mediaExtras.highlightAddStories(highlightPk, [storyPk])
 ```
 
+Variantes V1 explícitas: `userHighlightsV1()` e `infoV1()`, nas mesmas
+rotas privadas da tray e do reel.
+
 ## Exemplo completo
 
 Veja [`examples/stories/exemplos/stories-e-destaques.ts`](../examples/stories/exemplos/stories-e-destaques.ts).

@@ -29,6 +29,9 @@ export class IGStory {
     public readonly viewerCount: number | null
     public readonly likeCount: number | null
     public readonly isPaidPartnership: boolean
+    public readonly code?: string | null
+    public readonly productType?: string | null
+    public readonly videoDuration?: number | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -63,6 +66,9 @@ export class IGStory {
         this.viewerCount = asNumber(data.viewer_count)
         this.likeCount = asNumber(data.like_count)
         this.isPaidPartnership = data.is_paid_partnership === true
+        this.code = asString(data.code)
+        this.productType = asString(data.product_type)
+        this.videoDuration = asNumber(data.video_duration)
     }
 
     /** Build from a raw story item payload. */

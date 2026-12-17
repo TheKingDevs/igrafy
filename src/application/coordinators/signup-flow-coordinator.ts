@@ -83,6 +83,34 @@ const pickString = (source: JsonRecord, keys: readonly string[]): string => {
 const finiteNumber = (value: unknown, fallback: number): number =>
     typeof value === 'number' && Number.isFinite(value) ? value : fallback
 
+/** Reject non-integer, out-of-range or impossible birth dates locally. */
+const assertValidBirthDate = (day: number, month: number, year: number): void => {
+    const valid =
+        Number.isInteger(day) &&
+        Number.isInteger(month) &&
+        Number.isInteger(year) &&
+        year >= 1900 &&
+        month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        day <= 31
+    if (!valid) {
+        throw new TypeError(
+            `Invalid date of birth: day=${day}, month=${month}, year=${year} (expected integers forming a real date)`
+        )
+    }
+    const date = new Date(Date.UTC(year, month - 1, day))
+    const roundTrips =
+        date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 &&
+        date.getUTCDate() === day
+    if (!roundTrips || date.getTime() > Date.now()) {
+        throw new TypeError(
+            `Invalid date of birth: day=${day}, month=${month}, year=${year} (expected a real date not in the future)`
+        )
+    }
+}
+
 /** Fifteen-digit input ids in the range used by current Bloks screens. */
 const largeInputId = (): number =>
     Number(BigInt(`0x${generateUuid().replace(/-/g, '').slice(0, 12)}`) % 900000000000000n) +
@@ -179,8 +207,20 @@ export class SignupFlowCoordinator {
         )
     }
 
-    /** Ask Instagram whether the given date of birth is eligible to register. */
+    /**
+     * Ask Instagram whether the given date of birth is eligible to register.
+     *
+     * The date is validated locally first (integers forming a real calendar
+     * date, not in the future); invalid input throws `TypeError` before any
+     * network call.
+     *
+     * @returns The already-decoded JSON body (a plain object, not a string
+     * or `Response`). Read eligibility from its fields directly, for example
+     * `eligible`/`eligible_to_register` when present, plus `status`. An
+     * HTTP/`status: fail` error still throws the mapped Instagram error.
+     */
     public checkAgeEligibility(day: number, month: number, year: number): Promise<JsonRecord> {
+        assertValidBirthDate(day, month, year)
         const { api } = this.deps
         return post(
             api,

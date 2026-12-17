@@ -11,12 +11,7 @@ import {
     instagramRuploadUrl,
     instagramWebGraphqlUrl
 } from '@shared/instagram-links.js'
-import {
-    boolFromStatus,
-    post,
-    type ContentCoordinatorDependencies,
-    type JsonRecord
-} from './content-shared.js'
+import { post, type ContentCoordinatorDependencies, type JsonRecord } from './content-shared.js'
 
 export interface InstantsCoordinatorDependencies extends ContentCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -205,6 +200,6 @@ export class InstantsCoordinator {
             { media_id: id, _uuid: this.deps.session.uuids.uuid },
             { signed: false }
         )
-        return result.did_delete === true || boolFromStatus(result)
+        return result.did_delete === true
     }
 }

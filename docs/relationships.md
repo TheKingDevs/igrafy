@@ -20,6 +20,12 @@ const varios = await client.relationships.friendships([userId1, userId2])
 | `followingList(userId, amount?)`      | `JsonRecord`   | Página GraphQL bruta de seguindo    |
 | `privateFollowers(userId, amount?)`   | `JsonRecord[]` | Seguidores com paginação por cursor |
 | `privateFollowing(userId, amount?)`   | `JsonRecord[]` | Seguindo com paginação por cursor   |
+| `followersPrivateGqlChunk(userId, cursor?)` | `ChunkPage` | Uma página GraphQL privada de seguidores |
+| `followingPrivateGqlChunk(userId, cursor?)` | `ChunkPage` | Uma página GraphQL privada de seguindo |
+| `searchFollowersV1(userId, query)`    | `JsonRecord[]` | Busca V1 dentro dos seguidores      |
+| `searchFollowingV1(userId, query)`    | `JsonRecord[]` | Busca V1 dentro de quem segue       |
+| `feedUserStreamItem(userId)`          | `JsonRecord`   | Item de stream do feed do perfil    |
+| `featuredAccountsV1()`                | `JsonRecord[]` | Contas em destaque (V1)             |
 
 ## Feeds do perfil
 

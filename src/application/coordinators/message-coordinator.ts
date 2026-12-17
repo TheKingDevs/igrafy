@@ -25,6 +25,9 @@ import { MessagePreparer } from './message-preparer.js'
 import { MessageDownloader } from './message-downloader.js'
 import { MessageSender } from './message-sender.js'
 
+/** Media kinds accepted by {@link MessageCoordinator.sendFile}. */
+export type DirectFileContentType = 'photo' | 'video'
+
 export interface MessageCoordinatorDependencies {
     readonly api: PrivateApiPort
     readonly context: RequestContext
@@ -185,6 +188,25 @@ export class MessageCoordinator {
         options: IGSendMessageOptions = {}
     ): Promise<IGMessagePublishResult> {
         return this.sender.sendVideoFromFile(to, filePath, options)
+    }
+
+    /**
+     * Sends a local photo or video file, dispatching on `contentType`.
+     * @param to - Recipient thread, user, or user list.
+     * @param filePath - Local photo or video file path to be sent.
+     * @param contentType - `'photo'` (default) or `'video'`.
+     * @param options - Optional send options.
+     * @returns Publish result with status and identifiers.
+     */
+    public sendFile(
+        to: IGRecipient,
+        filePath: string,
+        contentType: DirectFileContentType = 'photo',
+        options: IGSendMessageOptions = {}
+    ): Promise<IGMessagePublishResult> {
+        if (contentType === 'photo') return this.sender.sendImageFromFile(to, filePath, options)
+        if (contentType === 'video') return this.sender.sendVideoFromFile(to, filePath, options)
+        throw new TypeError('contentType must be "photo" or "video"')
     }
 
     public sendVideoFromURL(

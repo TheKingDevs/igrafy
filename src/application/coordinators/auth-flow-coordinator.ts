@@ -78,6 +78,67 @@ export interface CaaTwoFactorApprovalOptions {
     readonly intervalMs?: number
 }
 
+/**
+ * Sanitized outcome of the pre-password device-identity registration.
+ *
+ * Only allow-listed scalars are retained: whether registration was attempted
+ * in this process, whether it succeeded, and — when the server rejected it —
+ * the numeric GraphQL error code (for example `4789001`), a short validated
+ * error type, or the HTTP status. The raw error message, the device identity
+ * and its key material are never copied into this object, so it is safe to
+ * surface in login diagnostics. It lives in memory only and is not persisted
+ * with the session.
+ */
+export interface UsdidRegistrationOutcome {
+    readonly attempted: boolean
+    readonly registered: boolean
+    readonly alreadyRegistered?: boolean
+    readonly graphqlErrorCode?: number
+    readonly errorType?: string
+    readonly httpStatus?: number
+}
+
+/** Preflight stage that stopped a CAA login before credentials were sent. */
+export type CaaPreflightStage = 'usdid' | 'aac' | 'attestation'
+
+/** Persisted device-identity settings; contains private key material. */
+export interface UsdidSettings {
+    readonly usdid?: string
+    readonly kid?: string
+    readonly private_key?: string
+    readonly registered?: boolean
+}
+
+const ERROR_TYPE_PATTERN = /^[a-z0-9_.-]{1,64}$/
+
+/**
+ * Extract the allow-listed diagnostic fields from a GraphQL `errors` array.
+ * The first entry carrying a numeric code wins; messages are never retained.
+ */
+const usdidErrorFields = (
+    response: JsonRecord
+): Pick<UsdidRegistrationOutcome, 'graphqlErrorCode' | 'errorType'> => {
+    const errors = Array.isArray(response.errors) ? response.errors : []
+    for (const entry of errors) {
+        if (!isRecord(entry)) continue
+        const rawCode = entry.code
+        const code =
+            typeof rawCode === 'number'
+                ? rawCode
+                : typeof rawCode === 'string' && /^\d+$/.test(rawCode)
+                  ? Number(rawCode)
+                  : undefined
+        const rawType = entry.error_type ?? entry.errorType
+        const errorType =
+            typeof rawType === 'string' && ERROR_TYPE_PATTERN.test(rawType) ? rawType : undefined
+        if (code !== undefined && Number.isFinite(code)) {
+            return { graphqlErrorCode: code, ...(errorType ? { errorType } : {}) }
+        }
+        if (errorType) return { errorType }
+    }
+    return {}
+}
+
 const CAA_TWO_FACTOR_METHODS: readonly CaaTwoFactorMethod[] = ['EMAIL', 'SMS', 'AFAD']
 
 const CAA_APP_ID = '567067343352427'
@@ -466,6 +527,8 @@ const entrypointParams = (
 /** High-value authentication and account-security flows sharing one session. */
 export class AuthFlowCoordinator {
     private lastCaaResult: JsonRecord = {}
+    private lastUsdidOutcome?: UsdidRegistrationOutcome
+    private lastPreflightStage?: CaaPreflightStage
     private twoFactorState: {
         entryContext: string
         pickerParams?: JsonRecord
@@ -477,6 +540,20 @@ export class AuthFlowCoordinator {
     } = { entryContext: '', methods: [], selectedMethod: '', submitContext: '', numberMatch: '' }
 
     public constructor(private readonly deps: AuthFlowCoordinatorDependencies) {}
+
+    /**
+     * Sanitized outcome of the most recent device-identity registration in
+     * this process, or `undefined` when none ran yet. Returns a frozen copy;
+     * see {@link UsdidRegistrationOutcome} for what is (and is not) retained.
+     */
+    public lastUsdidRegistrationOutcome(): UsdidRegistrationOutcome | undefined {
+        return this.lastUsdidOutcome ? Object.freeze({ ...this.lastUsdidOutcome }) : undefined
+    }
+
+    /** Stage that stopped the most recent CAA preflight, when it failed. */
+    public lastCaaPreflightStage(): CaaPreflightStage | undefined {
+        return this.lastPreflightStage
+    }
 
     /** Open the two-step verification entrypoint for the current context. */
     public twoFactorEntryPoint(deviceId?: string): Promise<JsonRecord> {
@@ -662,16 +739,41 @@ export class AuthFlowCoordinator {
 
     /** Run device registration, client data, attestation and OAuth preflight. */
     public async caaLoginPrepare(email: string): Promise<boolean> {
-        if (!this.registered() && !(await this.usdidRegister())) {
-            this.deps.logger?.warn('CAA preflight: device registration failed')
+        this.lastPreflightStage = undefined
+        if (this.registered()) {
+            this.lastUsdidOutcome = {
+                attempted: false,
+                registered: true,
+                alreadyRegistered: true
+            }
+        } else if (
+            !(await this.usdidRegister().catch((error: unknown) => {
+                this.lastPreflightStage = 'usdid'
+                throw error
+            }))
+        ) {
+            this.lastPreflightStage = 'usdid'
+            const outcome = this.lastUsdidOutcome
+            this.deps.logger?.warn('CAA preflight: device registration failed', {
+                ...(outcome?.graphqlErrorCode !== undefined
+                    ? { graphqlErrorCode: outcome.graphqlErrorCode }
+                    : {}),
+                ...(outcome?.httpStatus !== undefined ? { httpStatus: outcome.httpStatus } : {})
+            })
             return false
         }
         await this.caaProcessClientData()
         this.setSessionValue('attestationChallengeNonce', '')
         this.setSessionValue('attestationKeyNonce', '')
-        if (!this.aac()) return false
+        if (!this.aac()) {
+            this.lastPreflightStage = 'aac'
+            return false
+        }
         await this.requestAttestation()
-        if (!this.attestationNonce()) return false
+        if (!this.attestationNonce()) {
+            this.lastPreflightStage = 'attestation'
+            return false
+        }
         await this.caaOAuthTokenFetch(this.aac(), email)
         return true
     }
@@ -820,7 +922,9 @@ export class AuthFlowCoordinator {
                 two_step_verification_context: '',
                 result: {},
                 two_step: {},
-                reason: 'CAA preflight did not return account access and attestation data'
+                reason: 'CAA preflight did not return account access and attestation data',
+                ...(this.lastPreflightStage ? { preflight_stage: this.lastPreflightStage } : {}),
+                ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
             }
         }
         const result = await this.caaLoginSendRequest(username, { password, clientData })
@@ -860,7 +964,8 @@ export class AuthFlowCoordinator {
                 : this.twoFactorContext() || findStringKey(result, 'two_step_verification_context'),
             result,
             two_step: twoStep,
-            reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session')
+            reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session'),
+            ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
         }
     }
 
@@ -1290,20 +1395,40 @@ export class AuthFlowCoordinator {
         const body = new URLSearchParams(
             Object.entries(data).map(([key, value]) => [key, String(value)])
         ).toString()
-        const response = await this.deps.api.request('/graphql_www', {
-            body,
-            url: INSTAGRAM_WEB_GRAPHQL_URL,
-            method: 'POST',
-            signed: false,
-            login: true,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                'X-FB-Friendly-Name': 'IGUSDIDRegistrationMutation',
-                'X-Client-Doc-Id': clientDocId,
-                'X-Graphql-Client-Library': 'pando',
-                'X-Root-Field-Name': 'usdid_registration'
+        let response: JsonRecord
+        try {
+            response = await this.deps.api.request('/graphql_www', {
+                body,
+                url: INSTAGRAM_WEB_GRAPHQL_URL,
+                method: 'POST',
+                signed: false,
+                login: true,
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                    'X-FB-Friendly-Name': 'IGUSDIDRegistrationMutation',
+                    'X-Client-Doc-Id': clientDocId,
+                    'X-Graphql-Client-Library': 'pando',
+                    'X-Root-Field-Name': 'usdid_registration'
+                }
+            })
+        } catch (error) {
+            // Record only allow-listed scalars, then preserve the original
+            // contract: a transport/HTTP failure still propagates.
+            const status = (error as { status?: unknown }).status
+            const rawType = (error as { errorType?: unknown }).errorType
+            this.lastUsdidOutcome = {
+                attempted: true,
+                registered: false,
+                ...(typeof status === 'number' && Number.isFinite(status)
+                    ? { httpStatus: status }
+                    : {}),
+                ...(typeof rawType === 'string' && ERROR_TYPE_PATTERN.test(rawType)
+                    ? { errorType: rawType }
+                    : {})
             }
-        })
+            record.usdidRegistered = false
+            throw error
+        }
 
         let registered = false
         for (const [key, value] of Object.entries(asRecord(response.data))) {
@@ -1313,7 +1438,57 @@ export class AuthFlowCoordinator {
             }
         }
         record.usdidRegistered = registered
+        this.lastUsdidOutcome = registered
+            ? { attempted: true, registered: true }
+            : { attempted: true, registered: false, ...usdidErrorFields(response) }
         return registered
+    }
+
+    /**
+     * Read the persisted device-identity settings, or `{}` when no key is
+     * stored. The result contains private key material: treat it like a
+     * session dump and never log it.
+     */
+    public getUsdidSettings(): UsdidSettings {
+        const record = this.deps.session as JsonRecord
+        const privateKey = readString(record, 'usdidPrivateKey')
+        if (!privateKey) return {}
+        return {
+            usdid: readString(record, 'usdid'),
+            kid: readString(record, 'usdidKid'),
+            private_key: privateKey,
+            registered: record.usdidRegistered === true
+        }
+    }
+
+    /**
+     * Replace the persisted device-identity settings (empty clears them).
+     * Cached attestation nonces and the signed identity header are dropped so
+     * the next request re-derives them from the new identity.
+     *
+     * @returns Whether a private key is now stored.
+     */
+    public setUsdidSettings(settings: UsdidSettings = {}): boolean {
+        const record = this.deps.session as JsonRecord
+        record.usdid = settings.usdid ?? ''
+        record.usdidKid = settings.kid ?? ''
+        record.usdidPrivateKey = settings.private_key ?? ''
+        record.usdidRegistered = settings.registered === true
+        record.attestationChallengeNonce = ''
+        record.attestationKeyNonce = ''
+        record.usdidHeader = ''
+        record.usdidHeaderExpiresAt = 0
+        this.deps.context.usdidHeader = undefined
+        this.lastUsdidOutcome = undefined
+        return Boolean(record.usdidPrivateKey)
+    }
+
+    /**
+     * Request the Android keystore attestation nonce for a key hash and
+     * retain the issued nonces on the session for the login preflight.
+     */
+    public attestationCreateAndroidKeystore(keyHash = '', domain?: string): Promise<JsonRecord> {
+        return this.requestAttestation(keyHash, domain)
     }
 
     /** Synchronize Android device features with the account. */
@@ -1450,7 +1625,7 @@ export class AuthFlowCoordinator {
             })
     }
 
-    private async requestAttestation(keyHash = ''): Promise<JsonRecord> {
+    private async requestAttestation(keyHash = '', domain?: string): Promise<JsonRecord> {
         const { api, session } = this.deps
         const response = await api.request('attestation/create_android_keystore/', {
             body: new URLSearchParams({
@@ -1459,7 +1634,7 @@ export class AuthFlowCoordinator {
             }).toString(),
             signed: false,
             login: true,
-            domain: CAA_DOMAIN,
+            domain: domain ?? CAA_DOMAIN,
             headers: {
                 ...CAA_FETCH_HEADERS,
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',

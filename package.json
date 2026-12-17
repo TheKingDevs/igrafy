@@ -144,6 +144,16 @@
             "require": "./dist/types/index.js",
             "import": "./dist/esm/types/index.js"
         },
+        "./models": {
+            "types": "./dist/domain/types/models.d.ts",
+            "require": "./dist/domain/types/models.js",
+            "import": "./dist/esm/domain/types/models.js"
+        },
+        "./extractors": {
+            "types": "./dist/domain/extractors/index.d.ts",
+            "require": "./dist/domain/extractors/index.js",
+            "import": "./dist/esm/domain/extractors/index.js"
+        },
         "./utils": {
             "types": "./dist/utils/index.d.ts",
             "require": "./dist/utils/index.js",

@@ -36,9 +36,23 @@ Um store customizado pode ser qualquer objeto com esses três métodos. Isso per
 ```ts
 const settings = client.exportSettings()
 await client.importSettings(settings)
+
+// Equivalentes via client.auth, com arquivo:
+await client.dumpSettings('./settings.json') // permissão 0600
+const loaded = await client.loadSettings('./settings.json')
+await client.setSettings(loaded)
 ```
 
-`exportSettings()` devolve um objeto serializável; trate-o como segredo. `importSettings()` aceita objeto ou JSON em string.
+`exportSettings()`/`getSettings()` devolvem um objeto serializável com a
+sessão e os campos de contexto (`country`, `countryCode`, `locale`,
+`timezoneOffset`, `timezoneName`, `pushDisabled`, `publicUserAgent`,
+`publicGraphqlUserAgent`, `requestTimeout`, `retries`); trate-o como
+segredo. `importSettings()`/`setSettings()` aceitam objeto ou JSON em
+string e restauram todos esses campos, persistindo-os com a sessão. Os
+setters de runtime (`setApp`, `setUserAgent`, `setTimezoneName`,
+`setPushDisabled`, `setCountryCode`, `setIgURur`, `setIgWwwClaim`,
+`setRetryConfig`) também persistem, então uma sessão recarregada do store
+volta com os mesmos valores.
 
 ## Configuração do dispositivo
 

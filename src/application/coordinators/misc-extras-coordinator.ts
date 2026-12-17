@@ -70,7 +70,7 @@ export class MiscExtrasCoordinator {
         return this.conversion.setAiInfo(enabled)
     }
 
-    /** Boosts the profile-contextual-feed experiment, matching the reference implementation's `expose()`. */
+    /** Boosts the profile-contextual-feed experiment (`qe/expose/`). */
     public expose(): Promise<JsonRecord> {
         const { api, session } = this.deps
         return api.request(
@@ -177,26 +177,43 @@ export class MiscExtrasCoordinator {
         return this.explore.explorePageMediaInfo(mediaPk)
     }
 
-    /** Build the location sticker payload from a location info response. */
-    public async locationBuild(locationPk: string | number): Promise<JsonRecord> {
-        const response = await get(this.deps.api, `locations/${String(locationPk)}/location_info/`)
-        const built: JsonRecord = {}
-        for (const key of [
-            'name',
-            'address',
-            'lat',
-            'lng',
-            'external_source',
-            'facebook_places_id'
-        ]) {
-            if (response[key] !== undefined) built[key] = response[key]
+    /**
+     * Build the location sticker payload from a location pk or a location
+     * record. A supplied `external_id_source`/`external_source` (including
+     * `meta_places`) is preserved as `external_source`; the
+     * `facebook_places` source is only inferred from an explicit
+     * `facebook_places_id` when no source was supplied at all.
+     */
+    public async locationBuild(location: string | number | JsonRecord): Promise<JsonRecord> {
+        let record: JsonRecord
+        if (typeof location === 'object') {
+            record = { ...location }
+            const pk = record.pk ?? record.id
+            if (pk !== undefined && !record.external_id && !record.facebook_places_id) {
+                const response = await get(this.deps.api, `locations/${String(pk)}/location_info/`)
+                const nested = asJsonRecord(response.location)
+                record = { ...record, ...(Object.keys(nested).length ? nested : response) }
+            }
+        } else {
+            const response = await get(
+                this.deps.api,
+                `locations/${String(location)}/location_info/`
+            )
+            const nested = asJsonRecord(response.location)
+            record = Object.keys(nested).length > 0 ? nested : response
         }
-        if (built.external_source === undefined && response.facebook_places_id !== undefined) {
+        const built: JsonRecord = {}
+        for (const key of ['name', 'address', 'lat', 'lng']) {
+            if (record[key] !== undefined) built[key] = record[key]
+        }
+        const suppliedSource = record.external_id_source ?? record.external_source
+        if (suppliedSource !== undefined && suppliedSource !== null && suppliedSource !== '') {
+            built.external_source = suppliedSource
+        } else if (record.facebook_places_id !== undefined && !record.external_id) {
             built.external_source = 'facebook_places'
         }
-        if (built.facebook_places_id === undefined && response.external_id !== undefined) {
-            built.facebook_places_id = response.external_id
-        }
+        const facebookPlacesId = record.facebook_places_id ?? record.external_id
+        if (facebookPlacesId !== undefined) built.facebook_places_id = facebookPlacesId
         return built
     }
 

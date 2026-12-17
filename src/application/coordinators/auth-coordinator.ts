@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { chmod, readFile, writeFile } from 'node:fs/promises'
 import type { Logger } from '@application/ports/logger.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import type { RequestContext } from '@infra/http/private-api.js'
@@ -5,6 +7,7 @@ import type { SessionData } from '@domain/types/session.js'
 import type {
     IGAuthResult,
     IGCaptchaChallenge,
+    IGCaptchaHandler,
     IGChallengeRequest,
     IGLoginLink,
     IGLoginLinkCompletion,
@@ -22,12 +25,27 @@ import {
     RecaptchaChallengeForm,
     TwoFactorRequired
 } from '@domain/errors.js'
-import { buildAuthorizationHeader, generateJazoest, generateUuid } from '@shared/utils.js'
+import {
+    buildAuthorizationHeader,
+    generateAndroidDeviceId,
+    generateJazoest,
+    generateUuid
+} from '@shared/utils.js'
 import { isRecord } from '@utils/record.js'
 import { encryptPassword, type PasswordApi } from '@infra/auth/password.js'
+import {
+    buildUserAgent,
+    IG_APP_SETTINGS,
+    IG_DEFAULT_APP_VERSION,
+    IG_SUPPORTED_CAPABILITIES
+} from '@infra/config/constants.js'
 import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
-import type { CaaTwoFactorApprovalOptions, CaaTwoFactorSelection } from './auth-flow-coordinator.js'
+import type {
+    CaaTwoFactorApprovalOptions,
+    CaaTwoFactorSelection,
+    UsdidRegistrationOutcome
+} from './auth-flow-coordinator.js'
 import { LoginLinkService } from './login-link-service.js'
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
@@ -57,10 +75,68 @@ export interface AuthCoordinatorDependencies {
     ): Promise<Record<string, unknown>>
 }
 
+/** App profile accepted by `setApp`: a known version or explicit fields. */
+export type IGAppProfile =
+    | string
+    | {
+          readonly appVersion?: string
+          readonly versionCode?: string
+          readonly bloksVersioningId?: string
+      }
+
+/** Options for `setApp`. */
+export interface SetAppOptions {
+    /** Deterministic seed used to pick a known app profile. */
+    readonly seed?: string
+    /** Fill missing app fields from the default profile when incomplete. */
+    readonly hydrateIncompleteProfile?: boolean
+}
+
+/**
+ * Retry/transport tuning accepted by `setRetryConfig`. Only fields this
+ * client can actually honor are applied; unknown transport names are
+ * rejected instead of being silently ignored.
+ */
+export interface SetRetryConfigOptions {
+    /** Per-request abort deadline in milliseconds; `0` disables it. */
+    readonly requestTimeout?: number
+    /** Retry budget for public web requests (also the private idempotent budget). */
+    readonly publicRequestRetriesCount?: number
+    /** Recorded for settings round-trips; pacing stays caller-controlled. */
+    readonly publicRequestRetriesTimeout?: number
+    readonly sessionRetryTotal?: number
+    readonly sessionRetryBackoffFactor?: number
+    readonly sessionRetryStatuses?: readonly number[]
+    /** Only the built-in pinned transport exists; anything else is rejected. */
+    readonly publicTransport?: string
+    readonly publicTransportImpersonate?: string
+    readonly privateTransport?: string
+}
+
+/** Options for `getTimelineFeed`. */
+export interface TimelineFeedOptions {
+    readonly reason?: 'pull_to_refresh' | 'cold_start_fetch' | 'auto_refresh' | (string & {})
+    readonly maxId?: string
+    readonly seenPosts?: string | readonly string[]
+    readonly feedViewInfo?: string | readonly Record<string, unknown>[]
+}
+
+/** Details accepted by `captchaResolve`; extra fields are passed through. */
+export interface CaptchaResolveDetails extends IGCaptchaChallenge {
+    readonly siteKey?: string
+    readonly pageUrl?: string
+    readonly challengeType?: string
+    readonly rawChallengeJson?: Readonly<Record<string, unknown>>
+}
+
+export type { UsdidRegistrationOutcome }
+
 /** Application service for Instagram authentication and session lifecycle. */
 export class AuthCoordinator {
     private readonly loginLinkService: LoginLinkService
     private flow?: AuthFlowCoordinator
+    private captchaHandler?: IGCaptchaHandler
+    private timelineSeenPosts: string[] = []
 
     public constructor(private readonly deps: AuthCoordinatorDependencies) {
         this.loginLinkService = new LoginLinkService({
@@ -75,6 +151,15 @@ export class AuthCoordinator {
      */
     private get loginLinks(): LoginLinkService['records'] {
         return this.loginLinkService.records
+    }
+
+    /** Persist session-mutating setters without blocking their sync API. */
+    private persistSoon(): void {
+        try {
+            void this.deps.persist().catch(() => undefined)
+        } catch {
+            // Persistence is best-effort here; the in-memory session stands.
+        }
     }
 
     /** Shared CAA flow, kept alive so a pending second factor can be resumed. */
@@ -134,6 +219,7 @@ export class AuthCoordinator {
 
         // A captcha challenge interrupts either leg of the flow; with a
         // handler configured, retry the CAA attempt once with the token.
+        const captchaHandler = options.captchaHandler ?? this.captchaHandler
         let captchaRetried = false
         for (;;) {
             try {
@@ -145,12 +231,8 @@ export class AuthCoordinator {
                     clientData
                 )
             } catch (error) {
-                if (
-                    !captchaRetried &&
-                    isCaptchaError(error) &&
-                    options.captchaHandler !== undefined
-                ) {
-                    const token = await options.captchaHandler(captchaChallengeFrom(error))
+                if (!captchaRetried && isCaptchaError(error) && captchaHandler !== undefined) {
+                    const token = await captchaHandler(captchaChallengeFrom(error))
                     if (token) {
                         captchaRetried = true
                         clientData.captcha_token = token
@@ -202,8 +284,22 @@ export class AuthCoordinator {
             caaOutcome = caaOutcomeSummary(caaResult)
         } catch (error) {
             caaOutcome = caaOutcomeSummary(error)
+            // A preflight exception (for example device registration over
+            // HTTP) still carries its sanitized outcome into the summary.
+            const usdid = sanitizeUsdidOutcome(flow.lastUsdidRegistrationOutcome())
+            const stage = flow.lastCaaPreflightStage()
+            if (usdid || stage) {
+                caaOutcome = {
+                    ...(caaOutcome ?? {}),
+                    ...(stage ? { preflight_stage: stage } : {}),
+                    ...(usdid ? { usdid } : {})
+                }
+            }
             const data = (error as { data?: unknown }).data
-            if (!this.hasCaaFallback(data)) throw error
+            if (!this.hasCaaFallback(data)) {
+                attachCaaOutcome(error, caaOutcome)
+                throw error
+            }
             fallbackRequested = true
         }
 
@@ -452,6 +548,583 @@ export class AuthCoordinator {
     /** Only an explicit server redirect may use the legacy password endpoint. */
     private hasCaaFallback(value: unknown): boolean {
         return this.caaActions(value).some((marker) => marker.startsWith('CAA_LOGIN_FALLBACK:'))
+    }
+
+    /** Sanitized device-registration outcome of the last CAA preflight. */
+    public lastUsdidRegistrationOutcome(): UsdidRegistrationOutcome | undefined {
+        return this.flow?.lastUsdidRegistrationOutcome()
+    }
+
+    /**
+     * Current `Authorization` header value, rebuilt from the stored
+     * authorization data when needed. Empty when not authenticated.
+     * Sensitive: never log the return value.
+     */
+    public authorization(): string {
+        const { context, session } = this.deps
+        if (session.authorization) return session.authorization
+        if (context.authorization) return context.authorization
+        const data = session.authorizationData ?? context.authorizationData
+        return data ? buildAuthorizationHeader(data) : ''
+    }
+
+    /** Copy of the current cookie jar. Sensitive: never log the result. */
+    public cookieDict(): Record<string, string> {
+        return { ...this.deps.session.cookies, ...this.deps.context.cookies }
+    }
+
+    /** CSRF token currently attached to private requests. */
+    public token(): string {
+        return this.deps.context.token || this.deps.session.token || ''
+    }
+
+    /** Rank token (`{userId}_{uuid}`) used by search/feed ranking params. */
+    public rankToken(): string {
+        const userId = this.deps.session.userId ?? this.deps.context.userId ?? '0'
+        return `${userId}_${this.deps.session.uuids.uuid}`
+    }
+
+    /** Device identity subset (manufacturer/model/Android version). */
+    public device(): {
+        manufacturer: string
+        model: string
+        androidVersion: number
+        androidRelease: string
+    } {
+        const device = this.deps.session.deviceSettings
+        return {
+            manufacturer: device.manufacturer,
+            model: device.model,
+            androidVersion: device.androidVersion,
+            androidRelease: device.androidRelease
+        }
+    }
+
+    /**
+     * Serializable settings snapshot (session plus request-context fields),
+     * in the same shape `importSettings`/`setSettings` accept. Contains
+     * session credentials: store it like a password.
+     */
+    public getSettings(): Record<string, unknown> {
+        const { context, session } = this.deps
+        const snapshot = JSON.parse(JSON.stringify(session)) as Record<string, unknown>
+        snapshot.country = context.country
+        snapshot.countryCode = context.countryCode
+        snapshot.locale = context.locale
+        snapshot.timezoneOffset = context.timezoneOffset
+        if (context.timezoneName !== undefined) snapshot.timezoneName = context.timezoneName
+        if (context.pushDisabled !== undefined) snapshot.pushDisabled = context.pushDisabled
+        if (context.publicUserAgent !== undefined) {
+            snapshot.publicUserAgent = context.publicUserAgent
+        }
+        if (context.publicGraphqlUserAgent !== undefined) {
+            snapshot.publicGraphqlUserAgent = context.publicGraphqlUserAgent
+        }
+        snapshot.requestTimeout = context.requestTimeout
+        snapshot.retries = context.retries
+        return snapshot
+    }
+
+    /** Replace the current settings from an object or JSON string. */
+    public async setSettings(settings: string | Record<string, unknown>): Promise<boolean> {
+        await this.deps.importSettings(settings)
+        const data = typeof settings === 'string' ? undefined : settings
+        if (data) {
+            this.applyContextSettings(data)
+            await this.deps.persist()
+        }
+        return true
+    }
+
+    /** Load settings from a JSON file previously written by `dumpSettings`. */
+    public async loadSettings(path: string): Promise<Record<string, unknown>> {
+        const text = await readFile(path, 'utf8')
+        let parsed: unknown
+        try {
+            parsed = JSON.parse(text) as unknown
+        } catch (error) {
+            throw new InstagramError('Invalid settings JSON', {
+                message: (error as Error).message
+            })
+        }
+        if (!isRecord(parsed)) throw new InstagramError('Invalid settings JSON')
+        await this.setSettings(parsed)
+        return this.getSettings()
+    }
+
+    /**
+     * Write `getSettings()` to a JSON file with owner-only permissions
+     * (0600), since the snapshot contains session credentials.
+     */
+    public async dumpSettings(path: string): Promise<boolean> {
+        await writeFile(path, `${JSON.stringify(this.getSettings(), null, 4)}\n`, { mode: 0o600 })
+        await chmod(path, 0o600).catch(() => undefined)
+        return true
+    }
+
+    /** Mirror context-only settings fields that session import does not own. */
+    private applyContextSettings(data: Record<string, unknown>): void {
+        const { context, session } = this.deps
+        const record = session as Record<string, unknown>
+        if (typeof data.timezoneName === 'string') {
+            context.timezoneName = data.timezoneName
+            record.timezoneName = data.timezoneName
+        }
+        if (typeof data.pushDisabled === 'boolean') {
+            context.pushDisabled = data.pushDisabled
+            record.pushDisabled = data.pushDisabled
+        }
+        if (typeof data.publicUserAgent === 'string') {
+            context.publicUserAgent = data.publicUserAgent
+            record.publicUserAgent = data.publicUserAgent
+        }
+        if (typeof data.publicGraphqlUserAgent === 'string') {
+            context.publicGraphqlUserAgent = data.publicGraphqlUserAgent
+            record.publicGraphqlUserAgent = data.publicGraphqlUserAgent
+        }
+        if (typeof data.requestTimeout === 'number') context.requestTimeout = data.requestTimeout
+        if (typeof data.retries === 'number') context.retries = data.retries
+    }
+
+    /**
+     * Re-authenticate with the stored identity. A still-valid stored session
+     * is returned as-is; otherwise the password must be supplied again —
+     * passwords are never persisted, so there is nothing to replay silently.
+     */
+    public async relogin(
+        password?: string,
+        options: IGPasswordLoginOptions = {}
+    ): Promise<IGAuthResult> {
+        const { session } = this.deps
+        if (session.userId && session.cookies.sessionid) {
+            const existing = await this.validateStoredSession()
+            if (existing) return existing
+        }
+        const username = session.username ?? ''
+        if (!username || !password) {
+            throw new InstagramError(
+                'relogin requires the account password: the stored session is no longer valid and passwords are not persisted'
+            )
+        }
+        return this.login(username, password, '', options)
+    }
+
+    /** Sync the launcher configuration (`launcher/sync/`). */
+    public syncLauncher(login = false): Promise<Record<string, unknown>> {
+        const { api, context, session } = this.deps
+        const data: Record<string, unknown> = {
+            id: session.uuids.uuid,
+            server_config_retrieval: '1'
+        }
+        if (!login) {
+            data._uid = session.userId ?? context.userId ?? '0'
+            data._uuid = session.uuids.uuid
+            data._csrftoken = this.token()
+        }
+        return api.request('launcher/sync/', data, { login })
+    }
+
+    /** Ask for contact-point prefill candidates (`accounts/contact_point_prefill/`). */
+    public setContactPointPrefill(usage = 'prefill'): Promise<Record<string, unknown>> {
+        const { api, session } = this.deps
+        return api.request(
+            'accounts/contact_point_prefill/',
+            { phone_id: session.uuids.phoneId, usage },
+            { login: true }
+        )
+    }
+
+    /**
+     * Post-login warm-up the Android app performs: reels tray, then the
+     * timeline feed. Returns `true` only when both calls succeed.
+     */
+    public async loginFlow(): Promise<boolean> {
+        const { api, context, session } = this.deps
+        const tray = await api.request('feed/reels_tray/', {
+            supported_capabilities_new: IG_SUPPORTED_CAPABILITIES,
+            reason: 'cold_start',
+            timezone_offset: String(context.timezoneOffset),
+            tray_session_id: session.uuids.traySessionId,
+            request_id: session.uuids.requestId,
+            page_size: 50,
+            reel_tray_impressions: {},
+            _uuid: session.uuids.uuid
+        })
+        const timeline = await this.getTimelineFeed({ reason: 'cold_start_fetch' })
+        return tray.status === 'ok' && timeline.status === 'ok'
+    }
+
+    /**
+     * Fetch the home timeline feed (`feed/timeline/`). The payload is sent
+     * as a raw JSON body, matching the Android client. When paginating with
+     * `maxId` and no explicit `seenPosts`, ids remembered from earlier
+     * responses in this process are reused.
+     */
+    public async getTimelineFeed(
+        options: TimelineFeedOptions = {}
+    ): Promise<Record<string, unknown>> {
+        const { api, context, session } = this.deps
+        const reason = options.reason ?? 'pull_to_refresh'
+        const nowMs = String(Date.now())
+        const seenPosts =
+            options.seenPosts ?? (options.maxId ? [...this.timelineSeenPosts] : undefined)
+        const seenValue =
+            typeof seenPosts === 'string' ? seenPosts : (seenPosts ?? []).filter(Boolean).join(',')
+        const feedViewInfo =
+            options.feedViewInfo === undefined
+                ? seenValue
+                    ? JSON.stringify(
+                          seenValue.split(',').map((mediaId) => ({
+                              media_id: mediaId,
+                              version: 24,
+                              media_pct: 1.0,
+                              time_info: { '10': 1, '25': 1, '50': 1, '75': 1 },
+                              latest_timestamp: Date.now()
+                          }))
+                      )
+                    : '[]'
+                : typeof options.feedViewInfo === 'string'
+                  ? options.feedViewInfo
+                  : JSON.stringify(options.feedViewInfo)
+        const data: Record<string, unknown> = {
+            app_start_time: nowMs,
+            has_camera_permission: '1',
+            feed_view_info: feedViewInfo,
+            client_recorded_request_time_ms: nowMs,
+            client_seen_store_media_list: '',
+            client_view_state_media_list: '[]',
+            device_timezone_name: context.timezoneName ?? '',
+            feed_reshare_info: '',
+            phone_id: session.uuids.phoneId,
+            reason,
+            battery_level: 100,
+            timezone_offset: String(context.timezoneOffset),
+            device_id: session.uuids.uuid,
+            include_attribution_ui_data: 'true',
+            push_disabled: context.pushDisabled ? 'true' : 'false',
+            request_id: session.uuids.requestId,
+            request_build_time: nowMs,
+            _uuid: session.uuids.uuid,
+            is_charging: 0,
+            is_dark_mode: 1,
+            will_sound_on: 0,
+            session_id: session.uuids.clientSessionId,
+            session_level_signals: JSON.stringify({
+                time_since_current_surface_session_start: 0,
+                time_since_fg_session_start: 0,
+                time_since_last_background: 0,
+                num_ad_seen_current_surface_current_session: 0,
+                app_entry: 'normal',
+                last_surfaces_visited_current_session: [],
+                video_play_count: 0,
+                video_pause_count: 0,
+                video_dwell_time_sum: 0,
+                video_dwell_time_max: 0,
+                video_view_count: 0,
+                video_intentional_audio_on: 0,
+                video_intentional_audio_off: 0,
+                video_audio_on_count: 0,
+                feed_to_reels_iv_entry: 0,
+                time_since_last_ad_click: -1,
+                time_since_last_ad_like: -1,
+                time_since_last_organic_like: -1,
+                time_since_last_like: -1,
+                time_since_last_organic_business_profile_visit: -1,
+                time_since_last_ad_imp: -1,
+                time_since_last_search: -1,
+                time_since_last_organic_engagement_event: -1,
+                time_since_last_ad_profile_visit: -1,
+                time_since_last_ad_cta: -1,
+                time_since_last_ad_caption_more_click: -1,
+                time_since_last_ad_comment_button: -1
+            }),
+            bloks_versioning_id: session.deviceSettings.bloksVersioningId,
+            is_pull_to_refresh:
+                reason === 'pull_to_refresh' || reason === 'auto_refresh' ? '1' : '0'
+        }
+        if (options.maxId) {
+            data.max_id = options.maxId
+            data.reason = 'pagination'
+            data.organic_realtime_information = '[]'
+            data.pagination_source = 'feed_recs'
+            data.triggered_by_visible_spinner = 'false'
+        }
+        if (seenValue) data.seen_posts = seenValue
+        const result = await api.request('feed/timeline/', {
+            body: JSON.stringify(data),
+            method: 'POST',
+            signed: false,
+            headers: {
+                'X-Ads-Opt-Out': '0',
+                'X-DEVICE-ID': session.uuids.uuid,
+                'X-CM-Bandwidth-KBPS': '-1.000',
+                'X-CM-Latency': '1',
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+            }
+        })
+        this.rememberTimelineSeenPosts(result)
+        return result
+    }
+
+    /** Remember media ids from a timeline response for the next page. */
+    private rememberTimelineSeenPosts(response: Record<string, unknown>): void {
+        const items = Array.isArray(response.feed_items)
+            ? response.feed_items
+            : Array.isArray(response.items)
+              ? response.items
+              : []
+        const known = new Set(this.timelineSeenPosts)
+        for (const item of items) {
+            if (!isRecord(item)) continue
+            const media = isRecord(item.media) ? item.media : item
+            const id = media.id ?? media.pk
+            if (typeof id === 'string' && id && !known.has(id)) {
+                known.add(id)
+                this.timelineSeenPosts.push(id)
+            }
+        }
+        this.timelineSeenPosts = this.timelineSeenPosts.slice(-200)
+    }
+
+    /**
+     * Apply an app profile (version, version code, Bloks versioning id) to
+     * the device settings and rebuild the user agent. With no argument the
+     * current version is re-applied when known, otherwise the default
+     * profile is used; `seed` picks a known profile deterministically.
+     */
+    public setApp(app?: IGAppProfile, options: SetAppOptions = {}): boolean {
+        const profiles = Object.values(IG_APP_SETTINGS)
+        let chosen: { appVersion: string; versionCode: string; bloksVersioningId: string }
+        if (typeof app === 'string') {
+            const matched = (IG_APP_SETTINGS as Record<string, typeof chosen>)[app]
+            if (!matched) throw new InstagramError(`Unknown app_version: ${app}`)
+            chosen = matched
+        } else if (app && typeof app === 'object') {
+            const current = this.deps.session.deviceSettings
+            chosen = {
+                appVersion: app.appVersion ?? current.appVersion,
+                versionCode: app.versionCode ?? current.versionCode,
+                bloksVersioningId: app.bloksVersioningId ?? current.bloksVersioningId
+            }
+        } else if (options.seed) {
+            const digest = createHash('sha256').update(options.seed).digest('hex')
+            chosen = profiles[Number(BigInt(`0x${digest}`) % BigInt(profiles.length))]
+        } else {
+            const currentVersion = this.deps.session.deviceSettings.appVersion
+            const matched = (IG_APP_SETTINGS as Record<string, typeof chosen>)[currentVersion]
+            const incomplete = !(
+                this.deps.session.deviceSettings.appVersion &&
+                this.deps.session.deviceSettings.versionCode &&
+                this.deps.session.deviceSettings.bloksVersioningId
+            )
+            chosen =
+                matched && !(options.hydrateIncompleteProfile && incomplete)
+                    ? matched
+                    : IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+        }
+        const { context, session } = this.deps
+        session.deviceSettings = { ...session.deviceSettings, ...chosen }
+        context.device = session.deviceSettings
+        const userAgent = buildUserAgent(session.deviceSettings, context.locale)
+        context.userAgent = userAgent
+        session.userAgent = userAgent
+        this.persistSoon()
+        return true
+    }
+
+    /**
+     * Set the private-API user agent. An empty value rebuilds it from the
+     * device settings and locale. `reset` also regenerates every device
+     * identifier, like a fresh install.
+     */
+    public setUserAgent(userAgent = '', reset = false): boolean {
+        const { context, session } = this.deps
+        const value = userAgent || buildUserAgent(session.deviceSettings, context.locale)
+        context.userAgent = value
+        session.userAgent = value
+        if (reset) {
+            session.uuids = {
+                phoneId: generateUuid(),
+                uuid: generateUuid(),
+                clientSessionId: `UFS-${generateUuid()}-1`,
+                advertisingId: generateUuid(),
+                androidDeviceId: generateAndroidDeviceId(),
+                requestId: generateUuid(),
+                traySessionId: `UFS-${generateUuid()}-1`
+            }
+            context.uuids = session.uuids
+        }
+        this.persistSoon()
+        return true
+    }
+
+    /**
+     * Apply retry/transport tuning. Request timeout and the retry budget
+     * take effect immediately; the remaining counters are recorded on the
+     * session for settings round-trips. Transport names other than the
+     * built-in pinned transport are rejected rather than ignored.
+     */
+    public setRetryConfig(options: SetRetryConfigOptions = {}): boolean {
+        for (const transport of [options.publicTransport, options.privateTransport]) {
+            if (transport !== undefined && transport !== 'pinned') {
+                throw new InstagramError(
+                    `Unsupported transport '${transport}': this client only ships the pinned transport; inject a custom fetchImpl for other transports`
+                )
+            }
+        }
+        if (options.publicTransportImpersonate !== undefined) {
+            throw new InstagramError(
+                'TLS impersonation is not supported by the pinned transport; inject a custom fetchImpl instead'
+            )
+        }
+        const { context, session } = this.deps
+        const record = session as Record<string, unknown>
+        if (options.requestTimeout !== undefined) {
+            if (!Number.isFinite(options.requestTimeout) || options.requestTimeout < 0) {
+                throw new TypeError('requestTimeout must be a non-negative number of milliseconds')
+            }
+            context.requestTimeout = options.requestTimeout
+            record.requestTimeout = options.requestTimeout
+        }
+        if (options.publicRequestRetriesCount !== undefined) {
+            if (
+                !Number.isInteger(options.publicRequestRetriesCount) ||
+                options.publicRequestRetriesCount < 0 ||
+                options.publicRequestRetriesCount > 10
+            ) {
+                throw new TypeError('publicRequestRetriesCount must be an integer between 0 and 10')
+            }
+            context.retries = options.publicRequestRetriesCount
+            record.retries = options.publicRequestRetriesCount
+        }
+        if (options.publicRequestRetriesTimeout !== undefined) {
+            record.publicRequestRetriesTimeout = options.publicRequestRetriesTimeout
+        }
+        if (options.sessionRetryTotal !== undefined) {
+            record.sessionRetryTotal = options.sessionRetryTotal
+        }
+        if (options.sessionRetryBackoffFactor !== undefined) {
+            record.sessionRetryBackoffFactor = options.sessionRetryBackoffFactor
+        }
+        if (options.sessionRetryStatuses !== undefined) {
+            record.sessionRetryStatuses = [...options.sessionRetryStatuses]
+        }
+        this.persistSoon()
+        return true
+    }
+
+    /**
+     * TLS verification is always on for the built-in pinned transport and
+     * cannot be weakened through this setter: `true` confirms the default,
+     * anything else is rejected with a clear error. A custom `fetchImpl`
+     * owns its own TLS configuration (agent/dispatcher) — configure
+     * verification there, explicitly, at injection time.
+     */
+    public setTlsVerify(verify: boolean | string): boolean {
+        if (verify === true) return true
+        throw new InstagramError(
+            'TLS verification cannot be disabled or redirected on the pinned transport; inject a custom fetchImpl with its own TLS configuration if you really need different verification'
+        )
+    }
+
+    /** Set the numeric country code mirrored into settings and context. */
+    public setCountryCode(countryCode = 1): boolean {
+        if (!Number.isInteger(countryCode) || countryCode <= 0) {
+            throw new TypeError('countryCode must be a positive integer')
+        }
+        this.deps.context.countryCode = countryCode
+        ;(this.deps.session as Record<string, unknown>).countryCode = countryCode
+        this.persistSoon()
+        return true
+    }
+
+    /** Set the IANA timezone name reported to the API. */
+    public setTimezoneName(timezoneName = ''): boolean {
+        this.deps.context.timezoneName = timezoneName
+        ;(this.deps.session as Record<string, unknown>).timezoneName = timezoneName
+        this.persistSoon()
+        return true
+    }
+
+    /** Report push notifications as disabled (or re-enable reporting). */
+    public setPushDisabled(disabled = true): boolean {
+        this.deps.context.pushDisabled = disabled
+        ;(this.deps.session as Record<string, unknown>).pushDisabled = disabled
+        this.persistSoon()
+        return true
+    }
+
+    /** Set the `IG-U-RUR` region hint mirrored into session and context. */
+    public setIgURur(value: string): boolean {
+        let clean = value
+        while (clean.startsWith('"')) clean = clean.slice(1)
+        while (clean.endsWith('"')) clean = clean.slice(0, -1)
+        this.deps.context.igURur = clean
+        this.deps.session.igURur = clean
+        this.persistSoon()
+        return true
+    }
+
+    /** Set the `X-IG-WWW-Claim` value mirrored into session and context. */
+    public setIgWwwClaim(value: string): boolean {
+        this.deps.context.igWwwClaim = value
+        this.deps.session.igWwwClaim = value
+        this.persistSoon()
+        return true
+    }
+
+    /**
+     * Install (or clear, with `null`) the default captcha handler used by
+     * password login when no per-call handler is supplied.
+     */
+    public setCaptchaHandler(handler: IGCaptchaHandler | null): void {
+        this.captchaHandler = handler ?? undefined
+    }
+
+    /**
+     * Resolve a captcha challenge through the configured handler.
+     *
+     * @returns The solution token.
+     * @throws CaptchaChallengeRequired when no handler is configured, the
+     * handler returns no token, or the handler itself fails.
+     */
+    public async captchaResolve(details: CaptchaResolveDetails = {}): Promise<string> {
+        if (!this.captchaHandler) {
+            throw new CaptchaChallengeRequired(
+                'No captcha handler is configured. Use setCaptchaHandler() to set one.',
+                { ...details }
+            )
+        }
+        let token: string | null | undefined
+        try {
+            token = await this.captchaHandler({
+                ...((details.type ?? details.challengeType)
+                    ? { type: details.type ?? details.challengeType }
+                    : {}),
+                ...(details.challengeUrl ? { challengeUrl: details.challengeUrl } : {}),
+                challenge: {
+                    ...(details.challenge ?? {}),
+                    ...(details.siteKey ? { sitekey: details.siteKey } : {}),
+                    ...(details.pageUrl ? { page_url: details.pageUrl } : {}),
+                    ...(details.rawChallengeJson
+                        ? { raw_challenge_json: details.rawChallengeJson }
+                        : {})
+                }
+            })
+        } catch (error) {
+            if (error instanceof CaptchaChallengeRequired) throw error
+            throw new CaptchaChallengeRequired(
+                `Captcha handler raised an unexpected exception: ${(error as Error).message}`,
+                { ...details }
+            )
+        }
+        if (typeof token !== 'string' || !token) {
+            throw new CaptchaChallengeRequired(
+                'Captcha handler ran but did not return a valid token string.',
+                { ...details }
+            )
+        }
+        return token
     }
 
     public async loginBySessionId(sessionId: string): Promise<IGAuthResult> {
@@ -740,7 +1413,39 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
             (method): method is string => typeof method === 'string'
         )
     }
+    // Device-registration diagnostic: rebuilt field by field from the
+    // allow-list so injected extras never ride along into the error.
+    if (
+        value.preflight_stage === 'usdid' ||
+        value.preflight_stage === 'aac' ||
+        value.preflight_stage === 'attestation'
+    ) {
+        summary.preflight_stage = value.preflight_stage
+    }
+    const usdid = sanitizeUsdidOutcome(value.usdid)
+    if (usdid) summary.usdid = usdid
     return Object.keys(summary).length > 0 ? summary : undefined
+}
+
+/** Rebuild a device-registration outcome from allow-listed scalars only. */
+const sanitizeUsdidOutcome = (value: unknown): Record<string, unknown> | undefined => {
+    if (!isRecord(value)) return undefined
+    const outcome: Record<string, unknown> = {}
+    if (typeof value.attempted === 'boolean') outcome.attempted = value.attempted
+    if (typeof value.registered === 'boolean') outcome.registered = value.registered
+    if (typeof value.alreadyRegistered === 'boolean') {
+        outcome.alreadyRegistered = value.alreadyRegistered
+    }
+    if (typeof value.graphqlErrorCode === 'number' && Number.isFinite(value.graphqlErrorCode)) {
+        outcome.graphqlErrorCode = value.graphqlErrorCode
+    }
+    if (typeof value.errorType === 'string' && /^[a-z0-9_.-]{1,64}$/.test(value.errorType)) {
+        outcome.errorType = value.errorType
+    }
+    if (typeof value.httpStatus === 'number' && Number.isFinite(value.httpStatus)) {
+        outcome.httpStatus = value.httpStatus
+    }
+    return Object.keys(outcome).length > 0 ? outcome : undefined
 }
 
 /** Retain the initial CAA outcome on a fallback error, when there is one. */

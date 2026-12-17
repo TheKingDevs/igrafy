@@ -56,6 +56,14 @@ await client.musicUpload.clipUploadAsReelWithMusic('./video.mp4', { trackId: '12
 
 `MusicTrack` aceita `id`, `audio_asset_id`, `audio_cluster_id`, `music_canonical_id`, `title`/`track_name` e `artist_name`/`display_artist`. Opções de mixagem como `startTimeMs`, `originalVolume`, `musicVolume` e `overlapDurationMs` vão no `MusicUploadExtra`.
 
+## Downloads por pk e link de Reel
+
+`client.mediaExtras` baixa pela melhor variante disponível:
+`photoDownload(pk)`, `videoDownload(pk)`, `clipDownload(pk)`,
+`igtvDownload(pk)` e `albumDownload(pk)` gravam em disco com nome derivado
+do username quando disponível. `mediaLinkReel(pk)` resolve o link do Reel
+pela rota de link.
+
 ## Extras de mídia
 
 ```ts

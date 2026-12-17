@@ -1,10 +1,12 @@
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { asArray, asRecord } from '@shared/utils.js'
+import { IG_SUPPORTED_CAPABILITIES } from '@infra/config/constants.js'
 import {
     boolFromStatus,
     extractHighlightPkFromUrl,
     get,
+    post,
     postWithDefaults,
     type ContentCoordinatorDependencies,
     type JsonRecord
@@ -34,6 +36,46 @@ export class HighlightsCoordinator {
         })
         const reels = asRecord(response.reels ?? response.reels_media)
         return asRecord(reels[`highlight:${String(highlightPk)}`])
+    }
+
+    /**
+     * A user's highlights tray from `highlights/{id}/highlights_tray/` with
+     * the device capability parameters the mobile client sends.
+     */
+    public async userHighlightsV1(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, `highlights/${String(userId)}/highlights_tray/`, {
+            supported_capabilities_new: JSON.stringify(IG_SUPPORTED_CAPABILITIES),
+            phone_id: this.deps.session.uuids.phoneId,
+            battery_level: 100,
+            panavision_mode: '',
+            is_charging: 0,
+            is_dark_mode: 0,
+            will_sound_on: 0
+        })
+        const tray = asArray(response.tray).map((item) => asRecord(item))
+        return amount > 0 ? tray.slice(0, amount) : tray
+    }
+
+    /**
+     * Highlight reel from the `feed/reels_media/` POST route
+     * (`user_ids: ["highlight:{pk}"]`); throws when the reel is absent.
+     */
+    public async infoV1(highlightPk: string | number): Promise<JsonRecord> {
+        const highlightId = `highlight:${String(highlightPk)}`
+        const response = await post(this.deps.api, 'feed/reels_media/', {
+            exclude_media_ids: '[]',
+            supported_capabilities_new: JSON.stringify(IG_SUPPORTED_CAPABILITIES),
+            source: 'profile',
+            _uid: String(this.deps.session.userId ?? ''),
+            _uuid: this.deps.session.uuids.uuid,
+            user_ids: [highlightId]
+        })
+        const reels = asRecord(response.reels ?? response.reels_media)
+        const reel = asRecord(reels[highlightId])
+        if (Object.keys(reel).length === 0) {
+            throw new Error(`Highlight not found: ${String(highlightPk)}`)
+        }
+        return reel
     }
 
     public create(

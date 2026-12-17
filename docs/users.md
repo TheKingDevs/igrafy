@@ -75,6 +75,24 @@ await client.users.disablePostsNotifications(userId)
 `friendships/show_many/`. Os toggles de notificação existem para posts, vídeos,
 Reels e stories (`enable*`/`disable*`).
 
+## Variantes por superfície e paginação por cursor
+
+Perfis também têm variantes explícitas por rota: `infoV1()`/`infoGql()`/
+`infoV2Gql()`, `infoByUsernameV1()`/`infoByUsernameGql()`/
+`infoByUsernameV2Gql()`, `webProfileInfoV1()`/`webProfileInfoGql()`,
+`aboutV1()`, `friendshipV1()`/`friendshipsV1()`, `guidesV1()`,
+`searchV1()`, `suggestedProfiles()`, `relatedProfilesGql()`,
+`idFromUsername()`, `usernameFromUserId()`/`usernameFromUserIdGql()` e os
+streams `streamByIdV1()`/`streamByUsernameV1()` (com as versões `*Flat`
+mesclando as linhas por id/username).
+
+Seguidores/seguindo/pedidos têm variantes drenadas e por página:
+`followersV1()`/`followingV1()`, `followersGql()`/`followingGql()` e os
+chunks `followersV1Chunk()`/`followingV1Chunk()`/`followersGqlChunk()`/
+`followingGqlChunk()`/`followRequestsChunk()`, que retornam `ChunkPage`
+(`items`/`nextMaxId`) com deduplicação entre páginas. Passe o cursor de
+volta ao mesmo método; cursores de rotas diferentes não são intercambiáveis.
+
 ## Exemplo completo
 
 Veja [`examples/social/exemplos/relacionamentos.ts`](../examples/social/exemplos/relacionamentos.ts).

@@ -53,7 +53,9 @@ if (mediaId) {
 }
 ```
 
-A exclusão usa `media/{id}/soft_delete/` e retorna `true` quando o Instagram confirma (`did_delete`).
+A exclusão usa `media/{id}/soft_delete/` e retorna `true` somente quando o
+Instagram confirma com `did_delete: true`. Um `status: ok` sem essa
+confirmação retorna `false`.
 
 ## Aliases standalone
 
