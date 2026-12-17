@@ -200,23 +200,33 @@ describe('PrivateApi', () => {
         assert.equal(new URLSearchParams(String(captured?.body)).get('_uuid'), 'uuid-1')
     })
 
-    it('spaces login requests by about one second by default', async () => {
-        const startedAt: number[] = []
-        const fetchImpl: typeof fetch = async () => {
-            startedAt.push(Date.now())
-            return new Response(JSON.stringify({ status: 'ok' }), {
+    it('paces login requests randomly after a fast previous response', async () => {
+        const sleeps: number[] = []
+        let now = 10_000
+        const fetchImpl: typeof fetch = async () =>
+            new Response(JSON.stringify({ status: 'ok' }), {
                 status: 200,
                 headers: { 'content-type': 'application/json' }
             })
-        }
-        const api = new PrivateApi(makeContext(fetchImpl))
+        const api = new PrivateApi({
+            ...makeContext(fetchImpl),
+            loginPacing: {
+                now: () => now,
+                random: () => 0,
+                sleep: async (ms) => {
+                    sleeps.push(ms)
+                    now += ms
+                }
+            }
+        })
 
         await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
         await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
+        // Previous response is now older than the 1s threshold: no pacing.
+        now += 1000
+        await api.request('accounts/login/', { _uuid: 'uuid-1' }, { login: true })
 
-        assert.equal(startedAt.length, 2)
-        const gap = (startedAt[1] ?? 0) - (startedAt[0] ?? 0)
-        assert.ok(gap >= 900, `expected a ~1000ms login gap, got ${gap}ms`)
+        assert.deepEqual(sleeps, [750])
     })
 
     it('does not space non-login requests', async () => {
@@ -253,5 +263,110 @@ describe('PrivateApi', () => {
 
         const gap = (startedAt[1] ?? 0) - (startedAt[0] ?? 0)
         assert.ok(gap < 500, `expected no login pacing, got ${gap}ms`)
+    })
+})
+
+describe('PrivateApi Android headers and pacing', () => {
+    it('sends Android headers without browser fetch metadata', () => {
+        const context = makeContext(async () => new Response('{}'))
+        context.timezoneOffset = -14400
+        context.igURur = '"rur-value"'
+        context.igWwwClaim = 'claim-value'
+        const headers = new PrivateApi(context).headers('https://i.instagram.com/api/v1/feed/')
+        assert.equal(headers.Origin, undefined)
+        assert.equal(headers.Referer, undefined)
+        assert.equal(headers['Sec-Fetch-Site'], undefined)
+        assert.equal(headers['Sec-Fetch-Mode'], undefined)
+        assert.equal(headers['Sec-Fetch-Dest'], undefined)
+        assert.equal(headers['Accept-Encoding'], 'gzip, deflate')
+        assert.equal(headers['X-IG-Timezone-Offset'], '-14400')
+        assert.ok(Number(headers['X-Pigeon-Rawclienttime']) > 1_000_000_000_000)
+        assert.equal(headers['IG-U-RUR'], 'rur-value')
+        assert.equal(headers['X-IG-WWW-Claim'], 'claim-value')
+        assert.equal(headers['IG-U-DS-USER-ID'], '42')
+    })
+
+    it('does not echo region or claim hints before login', () => {
+        const context = makeContext(async () => new Response('{}'))
+        context.userId = undefined
+        context.igURur = 'rur-stale'
+        context.igWwwClaim = 'claim-stale'
+        const headers = new PrivateApi(context).headers('https://i.instagram.com/api/v1/feed/')
+        assert.equal(headers['IG-U-RUR'], undefined)
+        assert.equal(headers['X-IG-WWW-Claim'], '0')
+        assert.equal(headers['IG-U-DS-USER-ID'], undefined)
+        assert.equal(headers['IG-INTENDED-USER-ID'], '0')
+    })
+
+    it('never sends an expired device identity header', () => {
+        const context = makeContext(async () => new Response('{}'))
+        const expired = Math.floor(Date.now() / 1000) - 10
+        context.usdidHeader = `device.${expired}.signature`
+        context.usdidHeaderExpiresAt = expired
+        const api = new PrivateApi(context)
+        assert.equal(api.headers('https://i.instagram.com/api/v1/feed/')['X-Meta-Usdid'], undefined)
+        context.usdidHeaderExpiresAt = undefined
+        assert.equal(api.headers('https://i.instagram.com/api/v1/feed/')['X-Meta-Usdid'], undefined)
+    })
+
+    it('honours cookie domain, path, secure and expiry scopes', async () => {
+        const seen: string[] = []
+        const fetchImpl: typeof fetch = async (input, init) => {
+            seen.push(new Headers(init?.headers).get('Cookie') ?? '')
+            if (String(input).includes('set-cookies')) {
+                const headers = new Headers({ 'content-type': 'application/json' })
+                headers.append(
+                    'set-cookie',
+                    'sessionid=shared; Domain=.instagram.com; Path=/; Secure'
+                )
+                headers.append('set-cookie', 'apionly=1; Domain=.instagram.com; Path=/api')
+                headers.append('set-cookie', 'gone=1; Domain=.instagram.com; Path=/; Max-Age=0')
+                return new Response('{"status":"ok"}', { status: 200, headers })
+            }
+            return new Response('{"status":"ok"}', {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            })
+        }
+        const context = makeContext(fetchImpl)
+        context.cookies = { wwwonly: '1' }
+        context.cookieScopes = {
+            wwwonly: { domain: 'www.instagram.com', path: '/', hostOnly: true }
+        }
+        const api = new PrivateApi(context)
+        await api.request('set-cookies/', { login: true })
+        await api.request('direct_v2/inbox/')
+        const wwwHeaders = api.headers('https://www.instagram.com/api/v1/users/web_profile_info/')
+        assert.match(seen[1] ?? '', /sessionid=shared/)
+        assert.match(seen[1] ?? '', /apionly=1/)
+        assert.ok(!(seen[1] ?? '').includes('wwwonly'))
+        assert.ok(!(seen[1] ?? '').includes('gone'))
+        assert.match(wwwHeaders.Cookie ?? '', /wwwonly=1/)
+        assert.equal(context.cookieScopes?.sessionid?.domain, 'instagram.com')
+    })
+
+    it('creates a fresh timeout signal for every attempt', async () => {
+        const signals: AbortSignal[] = []
+        let calls = 0
+        const fetchImpl: typeof fetch = async (_input, init) => {
+            calls += 1
+            if (init?.signal) signals.push(init.signal)
+            return calls === 1
+                ? new Response('', { status: 503 })
+                : new Response('{"status":"ok"}', {
+                      status: 200,
+                      headers: { 'content-type': 'application/json' }
+                  })
+        }
+        const api = new PrivateApi({
+            ...makeContext(fetchImpl),
+            retries: 1,
+            requestTimeout: 60_000,
+            delayRange: [0, 0],
+            loginPacing: { sleep: async () => undefined, random: () => 0 }
+        })
+        assert.deepEqual(await api.request('direct_v2/inbox/'), { status: 'ok' })
+        assert.equal(signals.length, 2)
+        assert.notEqual(signals[0], signals[1])
     })
 })

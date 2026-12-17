@@ -65,9 +65,9 @@ import {
 } from '@application/use-cases/index.js'
 import type { IGClientEventMap } from '@domain/types/events.js'
 import type { IGMessage } from '@domain/entities/message.js'
-import type { SessionData, SessionStore, SessionUuids } from '@domain/types/session.js'
+import type { CookieScope, SessionData, SessionStore, SessionUuids } from '@domain/types/session.js'
 import type { DeviceSettings } from '@domain/types/device.js'
-import type { IGClientOptions } from '@domain/types/client.js'
+import { resolveRetryConfig, type IGClientOptions } from '@domain/types/client.js'
 import type {
     IGMediaInput,
     IGMediaUploadResult,
@@ -79,14 +79,24 @@ import type {
     IGMessagePublishResult,
     IGStickerUploadResult
 } from '@domain/types/message.js'
-import type { IGAuthResult, IGCaptchaHandler, IGPasswordLoginOptions } from '@domain/types/auth.js'
+import type {
+    IGAuthResult,
+    IGCaptchaHandler,
+    IGChallengeCodeHandler,
+    IGPasswordLoginOptions
+} from '@domain/types/auth.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
     IGThreadThemeChangeResult
 } from '@domain/types/thread-theme.js'
 import { InstagramError, toError } from '@domain/errors.js'
-import { asRecord, buildAuthorizationHeader } from '@shared/utils.js'
+import {
+    asRecord,
+    buildAuthorizationHeader,
+    countryCodeForCountry,
+    countryFromLocale
+} from '@shared/utils.js'
 import {
     buildUserAgent,
     IG_FBNS_CONSTANTS,
@@ -631,7 +641,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     }
 
     public get proxy(): string | undefined {
-        return this.proxyDsn ?? this.env.options.proxy ?? this.env.options.realtime?.proxy
+        return (
+            this.proxyDsn ??
+            resolveRetryConfig(this.env.options).proxy ??
+            this.env.options.realtime?.proxy
+        )
     }
 
     public get realtimeOptions(): IGClientOptions['realtime'] {
@@ -741,9 +755,13 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
 
         const { session, context } = this.env
+        const previousPhoneId = session.uuids.phoneId
         if (typeof data.username === 'string') session.username = data.username
         if (typeof data.userId === 'string') session.userId = data.userId
         if (data.cookies !== undefined) session.cookies = stringRecord(data.cookies)
+        if (data.cookieScopes !== undefined) {
+            session.cookieScopes = cookieScopeRecord(data.cookieScopes)
+        }
         if (typeof data.token === 'string') session.token = data.token
         if (data.deviceSettings !== undefined) {
             const device = data.deviceSettings as Partial<DeviceSettings>
@@ -756,6 +774,22 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         if (typeof data.locale === 'string') {
             this.env.locale = data.locale
             context.locale = data.locale
+            if (typeof data.country !== 'string') {
+                const derived = countryFromLocale(data.locale)
+                if (derived) {
+                    this.env.country = derived
+                    context.country = derived
+                    session.country = derived
+                    if (typeof data.countryCode !== 'number') {
+                        const code = countryCodeForCountry(derived)
+                        if (code !== undefined) {
+                            this.env.countryCode = code
+                            context.countryCode = code
+                            session.countryCode = code
+                        }
+                    }
+                }
+            }
         }
         if (typeof data.userAgent === 'string') session.userAgent = data.userAgent
         if (typeof data.authorization === 'string') session.authorization = data.authorization
@@ -766,8 +800,8 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         if (typeof data.igURur === 'string') session.igURur = unquoteRur(data.igURur)
         if (typeof data.igWwwClaim === 'string') session.igWwwClaim = data.igWwwClaim
         if (typeof data.country === 'string') {
-            this.env.country = data.country
-            context.country = data.country
+            this.env.country = data.country.toUpperCase()
+            context.country = this.env.country
         }
         if (typeof data.countryCode === 'number') {
             this.env.countryCode = data.countryCode
@@ -803,9 +837,36 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
         if (data.fbnsAuth !== undefined) session.fbnsAuth = asRecord(data.fbnsAuth)
         if (data.realtime !== undefined) session.realtime = asRecord(data.realtime)
+        // Device identity round-trips with settings; ephemeral CAA state
+        // in an imported snapshot is ignored, never restored.
+        for (const key of [
+            'usdid',
+            'usdidKid',
+            'usdidPrivateKey',
+            'usdidHeader',
+            'attestationChallengeNonce',
+            'attestationKeyNonce',
+            'twoStepVerificationContext'
+        ] as const) {
+            if (typeof data[key] === 'string') session[key] = data[key]
+        }
+        if (typeof data.usdidRegistered === 'boolean') {
+            session.usdidRegistered = data.usdidRegistered
+        }
+        if (typeof data.usdidHeaderExpiresAt === 'number') {
+            session.usdidHeaderExpiresAt = data.usdidHeaderExpiresAt
+        }
+        if (session.uuids.phoneId !== previousPhoneId && typeof data.usdidPrivateKey !== 'string') {
+            this.clearUsdidIdentity()
+        }
+        delete session.caaAac
+        delete session.caaWaterfallId
+        delete (session as Record<string, unknown>).caa_aac
+        delete (session as Record<string, unknown>).caa_waterfall_id
 
         this.env.device = session.deviceSettings
         context.cookies = session.cookies
+        context.cookieScopes = session.cookieScopes
         context.userId = session.userId
         context.uuids = session.uuids
         context.device = session.deviceSettings
@@ -819,7 +880,11 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.mid = session.mid
         context.igURur = session.igURur
         context.igWwwClaim = session.igWwwClaim
+        context.usdidHeader = session.usdidHeader
+        context.usdidHeaderExpiresAt = session.usdidHeaderExpiresAt
         this.env.locale = context.locale
+        this.env.country = context.country
+        this.env.countryCode = context.countryCode
         this.syncUserAgent()
         if (typeof data.userAgent === 'string' && data.userAgent) {
             this.env.userAgent = data.userAgent
@@ -841,16 +906,27 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public setLocale(locale: string): void {
         this.env.locale = locale
         this.env.context.locale = locale
+        const derived = countryFromLocale(locale)
+        if (derived) {
+            this.env.country = derived
+            this.env.context.country = derived
+            const code = countryCodeForCountry(derived)
+            if (code !== undefined) {
+                this.env.countryCode = code
+                this.env.context.countryCode = code
+            }
+        }
         this.syncUserAgent()
         void this.persistSession()
     }
 
     public setCountry(country: string, countryCode?: number): void {
-        this.env.country = country
-        this.env.context.country = country
-        if (countryCode !== undefined) {
-            this.env.countryCode = countryCode
-            this.env.context.countryCode = countryCode
+        this.env.country = country.toUpperCase()
+        this.env.context.country = this.env.country
+        const code = countryCode ?? countryCodeForCountry(this.env.country)
+        if (code !== undefined) {
+            this.env.countryCode = code
+            this.env.context.countryCode = code
         }
         void this.persistSession()
     }
@@ -863,9 +939,29 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
 
     public setUuids(uuids: Partial<SessionUuids>): void {
         const { session, context } = this.env
+        const phoneChanged = uuids.phoneId !== undefined && uuids.phoneId !== session.uuids.phoneId
         session.uuids = { ...session.uuids, ...uuids }
         context.uuids = session.uuids
+        if (phoneChanged) {
+            // The device identity was registered for the previous phone id;
+            // keeping it would pair a new device with a stale registration.
+            this.clearUsdidIdentity()
+        }
         void this.persistSession()
+    }
+
+    private clearUsdidIdentity(): void {
+        const { session, context } = this.env
+        session.usdid = undefined
+        session.usdidKid = undefined
+        session.usdidPrivateKey = undefined
+        session.usdidRegistered = undefined
+        session.usdidHeader = undefined
+        session.usdidHeaderExpiresAt = undefined
+        session.attestationChallengeNonce = undefined
+        session.attestationKeyNonce = undefined
+        context.usdidHeader = undefined
+        context.usdidHeaderExpiresAt = undefined
     }
 
     public setProxy(proxy?: string): void {
@@ -1045,7 +1141,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
                 options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
             captchaHandler: options.captchaHandler ?? this.resolveCaptchaHandler()
         })
-        await this.runPostLoginFlow()
+        await this.runPostLoginFlow(options)
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
         return result
@@ -1075,7 +1171,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
                 options.challengeCodeHandler ?? this.env.options.challengeCodeHandler,
             captchaHandler: options.captchaHandler ?? this.resolveCaptchaHandler()
         })
-        await this.runPostLoginFlow()
+        await this.runPostLoginFlow(options)
         this.currentState = 'logged_in'
         this.safeEmit('auth', { ...result })
         return result
@@ -1138,8 +1234,13 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * Post-login warm-up the Android app performs: reels tray, then the
      * timeline feed. Returns `true` only when both calls succeed.
      */
-    public loginFlow(): Promise<boolean> {
-        return this.auth.loginFlow()
+    public loginFlow(
+        options: { readonly challengeCodeHandler?: IGChallengeCodeHandler } = {}
+    ): Promise<boolean> {
+        return this.auth.loginFlow({
+            challengeCodeHandler:
+                options.challengeCodeHandler ?? this.env.options.postLoginChallengeHandler
+        })
     }
 
     /** Fetch the home timeline feed (`feed/timeline/`). */
@@ -1897,34 +1998,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }
     }
 
-    /** Warm the session with the same feed checks the Android app performs. */
-    private async runPostLoginFlow(): Promise<void> {
-        const { session, context } = this.env
+    /** Warm the session after login, unless the caller opted out. */
+    private async runPostLoginFlow(options: IGPasswordLoginOptions = {}): Promise<void> {
+        const enabled = options.postLoginFlow ?? this.env.options.postLoginFlow ?? true
+        if (!enabled) return
         try {
-            await this.api.request('feed/reels_tray/', {
-                data: {
-                    reason: 'cold_start',
-                    timezone_offset: String(context.timezoneOffset),
-                    tray_session_id: session.uuids.traySessionId,
-                    request_id: session.uuids.requestId,
-                    page_size: 50,
-                    reel_tray_impressions: {},
-                    _uuid: session.uuids.uuid
-                }
-            })
-            await this.api.request('feed/timeline/', {
-                data: {
-                    reason: 'cold_start_fetch',
-                    phone_id: session.uuids.phoneId,
-                    timezone_offset: String(context.timezoneOffset),
-                    device_id: session.uuids.uuid,
-                    request_id: session.uuids.requestId,
-                    session_id: session.uuids.clientSessionId,
-                    bloks_versioning_id: session.deviceSettings.bloksVersioningId,
-                    feed_view_info: '[]',
-                    is_pull_to_refresh: '0',
-                    _uuid: session.uuids.uuid
-                }
+            await this.auth.loginFlow({
+                challengeCodeHandler:
+                    options.postLoginChallengeHandler ?? this.env.options.postLoginChallengeHandler
             })
         } catch (error) {
             this.env.logger.warn('post-login feed flow failed', { error: toError(error).message })
@@ -1948,13 +2029,14 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         session.username = stored.username
         session.userId = stored.userId
         session.cookies = { ...stored.cookies }
+        session.cookieScopes = cookieScopeRecord(stored.cookieScopes)
         session.deviceSettings = { ...session.deviceSettings, ...stored.deviceSettings }
         session.uuids = { ...session.uuids, ...stored.uuids }
         session.userAgent = stored.userAgent ?? session.userAgent
         session.authorization = stored.authorization
         session.authorizationData = stored.authorizationData
         session.mid = stored.mid
-        session.igURur = stored.igURur
+        session.igURur = stored.igURur ? unquoteRur(stored.igURur) : stored.igURur
         session.igWwwClaim = stored.igWwwClaim
         session.fbnsAuth = stored.fbnsAuth
         session.realtime = stored.realtime
@@ -1975,11 +2057,13 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             'usdidRegistered',
             'usdidHeader',
             'usdidHeaderExpiresAt',
-            'caaAac',
-            'caaWaterfallId',
+            'attestationChallengeNonce',
+            'attestationKeyNonce',
             'twoStepVerificationContext'
         ] as const) {
-            if (stored[key] !== undefined) session[key] = stored[key]
+            if (stored[key] !== undefined) {
+                ;(session as Record<string, unknown>)[key] = stored[key]
+            }
         }
         // Identity is restored from the `sessionid` cookie only: the cookie
         // carries the `ds_user_id` prefix (`<id>%3A...`), so a stored user id
@@ -1993,11 +2077,24 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         if (cookieUserId) {
             session.userId = cookieUserId
         } else if (!sessionId) {
+            // No session cookie means no identity: discard cookies and
+            // identity header state too, keeping only the device profile.
             session.userId = undefined
             session.username = undefined
             session.authorization = undefined
             session.authorizationData = undefined
+            session.cookies = {}
+            session.cookieScopes = {}
+            session.token = ''
+            session.mid = undefined
+            session.igURur = undefined
+            session.igWwwClaim = undefined
+            session.fbnsAuth = undefined
         }
+        delete session.caaAac
+        delete session.caaWaterfallId
+        delete (session as Record<string, unknown>).caa_aac
+        delete (session as Record<string, unknown>).caa_waterfall_id
         // The request context keeps its own copies of the device identity:
         // point it at the restored session values instead of the fresh uuids
         // generated by the factory, otherwise requests would use a different
@@ -2005,6 +2102,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.uuids = session.uuids
         context.device = session.deviceSettings
         context.cookies = session.cookies
+        context.cookieScopes = session.cookieScopes
         context.userId = session.userId
         context.authorizationData = session.authorizationData
         context.authorization =
@@ -2018,13 +2116,23 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         context.igWwwClaim = session.igWwwClaim
         context.usdidHeader =
             typeof session.usdidHeader === 'string' ? session.usdidHeader : undefined
+        context.usdidHeaderExpiresAt =
+            typeof session.usdidHeaderExpiresAt === 'number'
+                ? session.usdidHeaderExpiresAt
+                : undefined
         if (typeof stored.locale === 'string') {
             this.env.locale = stored.locale
             context.locale = stored.locale
         }
         if (typeof stored.country === 'string') {
-            this.env.country = stored.country
-            context.country = stored.country
+            this.env.country = stored.country.toUpperCase()
+            context.country = this.env.country
+        } else if (typeof stored.locale === 'string') {
+            const derived = countryFromLocale(stored.locale)
+            if (derived) {
+                this.env.country = derived
+                context.country = derived
+            }
         }
         if (typeof stored.countryCode === 'number') {
             this.env.countryCode = stored.countryCode
@@ -2077,7 +2185,19 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             session.requestTimeout = context.requestTimeout
             session.retries = context.retries
             session.userAgent = context.userAgent
-            await store.save({ ...session, cookies: { ...context.cookies } })
+            session.cookieScopes = context.cookieScopes
+            session.usdidHeader = context.usdidHeader
+            session.usdidHeaderExpiresAt = context.usdidHeaderExpiresAt
+            // Ephemeral login-attempt state is never persisted.
+            delete session.caaAac
+            delete session.caaWaterfallId
+            delete (session as Record<string, unknown>).caa_aac
+            delete (session as Record<string, unknown>).caa_waterfall_id
+            await store.save({
+                ...session,
+                cookies: { ...context.cookies },
+                cookieScopes: { ...(context.cookieScopes ?? {}) }
+            })
         } catch (error) {
             this.env.logger.warn('session persistence failed', { error: toError(error).message })
         }
@@ -2109,6 +2229,22 @@ const isIGClientDependencies = (
 
 const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
+const cookieScopeRecord = (value: unknown): Record<string, CookieScope> => {
+    const result: Record<string, CookieScope> = {}
+    for (const [name, item] of Object.entries(asRecord(value))) {
+        if (DANGEROUS_RECORD_KEYS.has(name)) continue
+        const scope = asRecord(item)
+        result[name] = {
+            ...(typeof scope.domain === 'string' ? { domain: scope.domain } : {}),
+            ...(typeof scope.path === 'string' ? { path: scope.path } : {}),
+            ...(typeof scope.secure === 'boolean' ? { secure: scope.secure } : {}),
+            ...(typeof scope.expiresAt === 'number' ? { expiresAt: scope.expiresAt } : {}),
+            ...(typeof scope.hostOnly === 'boolean' ? { hostOnly: scope.hostOnly } : {})
+        }
+    }
+    return result
+}
+
 const stringRecord = (value: unknown): Record<string, string> => {
     const result: Record<string, string> = {}
     for (const [key, item] of Object.entries(asRecord(value))) {
@@ -2118,7 +2254,7 @@ const stringRecord = (value: unknown): Record<string, string> => {
     return result
 }
 
-/** Keep the RUR value bare so header builders add exactly one pair of quotes. */
+/** Keep the RUR value bare; it is sent without quotes. */
 const unquoteRur = (value: string): string => {
     const trimmed = value.trim()
     return trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')

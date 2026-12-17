@@ -72,3 +72,32 @@ describe('createIGClientDependencies', () => {
         assert.notEqual(uuids.uuid, uuids.phoneId)
     })
 })
+
+describe('createIGClientDependencies profile coherence', () => {
+    it('defaults to en_US, US and the -14400 timezone offset', () => {
+        const { env } = createIGClientDependencies({}, createNoopLogger())
+        assert.equal(env.locale, 'en_US')
+        assert.equal(env.country, 'US')
+        assert.equal(env.countryCode, 1)
+        assert.equal(env.timezoneOffset, -14400)
+        assert.equal(env.context.timezoneOffset, -14400)
+        assert.deepEqual(env.context.delayRange, [0.75, 3.75])
+        assert.deepEqual(env.context.postLoginDelayRange, [0.75, 3.75])
+    })
+
+    it('derives country and calling code from the locale', () => {
+        const { env } = createIGClientDependencies({ locale: 'pt_BR' }, createNoopLogger())
+        assert.equal(env.country, 'BR')
+        assert.equal(env.countryCode, 55)
+        assert.equal(env.context.country, 'BR')
+    })
+
+    it('keeps explicit country and timezone over derived defaults', () => {
+        const { env } = createIGClientDependencies(
+            { locale: 'pt_BR', country: 'US', countryCode: 1, timezoneOffset: -10800 },
+            createNoopLogger()
+        )
+        assert.equal(env.country, 'US')
+        assert.equal(env.timezoneOffset, -10800)
+    })
+})

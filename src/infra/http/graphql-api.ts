@@ -219,7 +219,7 @@ export class GraphQlApi {
         }
         safeMerge(headers, sanitizeRecord(options.headers ?? {}))
         safeMerge(headers, sanitizeRecord(options.extraHeaders ?? {}))
-        const cookie = cookieHeader(this.context.cookies)
+        const cookie = cookieHeader(this.context.cookies, this.context.cookieScopes, url)
         if (cookie) headers.Cookie = cookie
         const csrfToken = this.context.cookies.csrftoken
         if (csrfToken) headers['X-CSRFToken'] = csrfToken

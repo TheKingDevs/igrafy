@@ -57,3 +57,16 @@ describe('resolveRetryConfig', () => {
         assert.deepEqual(resolved.delayRange, [1, 4])
     })
 })
+
+describe('resolveRetryConfig post-login pacing', () => {
+    it('falls back to delayRange and lets the explicit range win', () => {
+        assert.deepEqual(resolveRetryConfig({ delayRange: [1, 2] }).postLoginDelayRange, [1, 2])
+        assert.deepEqual(
+            resolveRetryConfig({
+                delayRange: [1, 2],
+                retryConfig: { timing: { postLoginDelayRange: [0, 0] } }
+            }).postLoginDelayRange,
+            [0, 0]
+        )
+    })
+})

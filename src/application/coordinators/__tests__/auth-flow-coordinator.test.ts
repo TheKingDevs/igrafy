@@ -268,8 +268,9 @@ describe('AuthFlowCoordinator CAA flows', () => {
             ]
         )
         assert.equal((session as JsonRecord).usdidRegistered, true)
-        assert.equal((session as JsonRecord).caaAac, 'aac-1')
-        assert.equal(typeof (session as JsonRecord).caaWaterfallId, 'string')
+        // Ephemeral CAA state never lands on the persisted session object.
+        assert.equal((session as JsonRecord).caaAac, undefined)
+        assert.equal((session as JsonRecord).caaWaterfallId, undefined)
 
         const clientData = parseParams(calls[1]!)
         assert.equal(clientData.logged_out_user, '')
@@ -285,12 +286,22 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.equal(asRecord(oauthParams.server_params).waterfall_id, clientData.waterfall_id)
     })
 
-    it('stops preparing when device registration is rejected', async () => {
+    it('keeps preparing when device registration is rejected', async () => {
         const { coordinator, calls } = makeHarness({
             responses: { '/graphql_www': { data: { usdid_registration: { success: false } } } }
         })
+        // No early return: client data and attestation still run, OAuth is
+        // skipped only because no access context was issued.
         assert.equal(await coordinator.caaLoginPrepare('user@example.com'), false)
-        assert.equal(calls.length, 1)
+        assert.deepEqual(
+            calls.map((call) => call.endpoint),
+            [
+                '/graphql_www',
+                'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/',
+                'attestation/create_android_keystore/'
+            ]
+        )
+        assert.equal(coordinator.lastCaaPreflightStage(), 'usdid')
     })
 
     it('sends encrypted credentials with the attestation header', async () => {
@@ -480,7 +491,7 @@ describe('AuthFlowCoordinator CAA flows', () => {
         const result = await coordinator.caaLoginSendRequest('user@example.com', { password: '' })
 
         assert.equal(result.status, 'ok')
-        assert.equal((session as JsonRecord).caaAac, 'aac-1')
+        assert.equal((session as JsonRecord).caaAac, undefined)
         assert.deepEqual(
             calls.map((call) => call.endpoint),
             [
@@ -653,5 +664,98 @@ describe('AuthFlowCoordinator device and login helpers', () => {
         assert.equal(calls[0]?.data.user_id, 42)
         assert.equal(calls[0]?.data.device_id, 'uuid-1')
         assert.equal(calls[0]?.data.phone_id, 'phone-1')
+    })
+})
+
+describe('AuthFlowCoordinator ephemeral CAA state', () => {
+    const prepareResponses = (aac: string): Record<string, JsonRecord> => ({
+        '/graphql_www': { data: { usdid_registration: { success: true } } },
+        'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/': {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    data: [{ data: { key: 'CAA_ACCOUNT_ACCESS_CONTEXT:aac', initial: aac } }]
+                }
+            }
+        },
+        'attestation/create_android_keystore/': { challenge_nonce: 'nonce-1' },
+        'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/': { status: 'ok' }
+    })
+
+    it('mints a fresh waterfall per prepare and clears the previous aac first', async () => {
+        const { coordinator, calls, session } = makeHarness({
+            responses: prepareResponses('aac-1')
+        })
+        session.caaAac = 'aac-stale'
+        session.caaWaterfallId = 'waterfall-stale'
+        assert.equal(await coordinator.caaLoginPrepare('user@example.com'), true)
+        assert.equal(await coordinator.caaLoginPrepare('user@example.com'), true)
+        const processCalls = calls.filter((call) =>
+            call.endpoint.includes('process_client_data_and_redirect')
+        )
+        const waterfalls = processCalls.map((call) => parseParams(call).waterfall_id)
+        assert.equal(waterfalls.length, 2)
+        assert.notEqual(waterfalls[0], waterfalls[1])
+        assert.ok(!waterfalls.includes('waterfall-stale'))
+        assert.equal(session.caaAac, undefined)
+        assert.equal(session.caaWaterfallId, undefined)
+        for (const call of calls) {
+            const headers = asRecord(call.options.headers)
+            assert.equal(headers.Origin, undefined)
+            assert.equal(headers.Referer, undefined)
+            assert.equal(headers['Sec-Fetch-Site'], undefined)
+            const friendly = headers['X-FB-Friendly-Name']
+            if (typeof friendly === 'string') assert.ok(!friendly.includes('//'))
+        }
+    })
+
+    it('only takes the access context from process_client_data', async () => {
+        const responses = prepareResponses('aac-process')
+        responses['bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/'] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    data: [
+                        {
+                            data: {
+                                key: 'CAA_ACCOUNT_ACCESS_CONTEXT:aac',
+                                initial: 'aac-oauth-must-not-win'
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok'
+        }
+        const { coordinator, calls } = makeHarness({ responses })
+        await coordinator.caaLoginSendRequest('user@example.com', { password: '' })
+        const send = calls.at(-1)!
+        assert.equal(asRecord(parseParams(send).client_input_params).aac, 'aac-process')
+    })
+
+    it('refreshes the identity header on prepare when already registered', async () => {
+        const { coordinator, calls, context, session } = makeHarness({
+            responses: prepareResponses('aac-1')
+        })
+        const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+        session.usdid = 'device-1'
+        session.usdidKid = 'kid-1'
+        session.usdidPrivateKey = pair.privateKey
+            .export({ type: 'pkcs8', format: 'pem' })
+            .toString()
+        session.usdidRegistered = true
+        const soon = Math.floor(Date.now() / 1000) + 120
+        session.usdidHeader = `device-1.${soon}.old`
+        session.usdidHeaderExpiresAt = soon
+        context.usdidHeader = session.usdidHeader
+        context.usdidHeaderExpiresAt = soon
+
+        assert.equal(await coordinator.caaLoginPrepare('user@example.com'), true)
+        assert.ok(!calls.some((call) => call.endpoint === '/graphql_www'))
+        assert.notEqual(context.usdidHeader, `device-1.${soon}.old`)
+        assert.ok((context.usdidHeaderExpiresAt ?? 0) > soon + 300)
+        assert.equal(coordinator.lastUsdidRegistrationOutcome()?.alreadyRegistered, true)
     })
 })

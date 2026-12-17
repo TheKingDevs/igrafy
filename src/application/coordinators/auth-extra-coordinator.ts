@@ -239,13 +239,14 @@ export class AuthExtraCoordinator {
         } = {}
     ): Promise<JsonRecord> {
         const version = this.bloksVersion(options.bloksVersioningId)
-        return this.deps.api.request(`bloks/async_action/${action}/`, {
+        const normalizedAction = action.replace(/^\/+|\/+$/g, '')
+        return this.deps.api.request(`bloks/async_action/${normalizedAction}/`, {
             data: this.bloksPayload(params, version),
             signed: false,
             login: options.login ?? false,
             ...(options.domain ? { domain: options.domain } : {}),
             headers: {
-                'X-FB-Friendly-Name': `IgApi: bloks/async_action/${action}/`,
+                'X-FB-Friendly-Name': `IgApi: bloks/async_action/${normalizedAction}/`,
                 ...(options.headers ?? {})
             }
         })
@@ -262,7 +263,8 @@ export class AuthExtraCoordinator {
         } = {}
     ): Promise<JsonRecord> {
         const version = this.bloksVersion(options.bloksVersioningId)
-        return this.deps.api.request(`bloks/apps/${app}/`, {
+        const normalizedApp = app.replace(/^\/+|\/+$/g, '')
+        return this.deps.api.request(`bloks/apps/${normalizedApp}/`, {
             data: this.bloksPayload(params, version),
             signed: false,
             login: options.login ?? false,

@@ -14,12 +14,7 @@ import {
     encryptPassword as encryptPasswordWithApi,
     passwordPublicKeys as readPasswordPublicKeys
 } from '@infra/auth/password.js'
-import {
-    INSTAGRAM_WEB_GRAPHQL_URL,
-    INSTAGRAM_WEB_HOST,
-    INSTAGRAM_WWW_ORIGIN,
-    INSTAGRAM_WWW_URL
-} from '@shared/instagram-links.js'
+import { INSTAGRAM_WEB_GRAPHQL_URL, INSTAGRAM_WEB_HOST } from '@shared/instagram-links.js'
 import { asRecord, isRecord, type JsonRecord } from '@utils/record.js'
 
 /** Verification channels supported by the Bloks two-step flow. */
@@ -143,14 +138,8 @@ const CAA_TWO_FACTOR_METHODS: readonly CaaTwoFactorMethod[] = ['EMAIL', 'SMS', '
 
 const CAA_APP_ID = '567067343352427'
 const CAA_DOMAIN = INSTAGRAM_WEB_HOST
-const CAA_ORIGIN = INSTAGRAM_WWW_ORIGIN
-const CAA_FETCH_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-    Origin: CAA_ORIGIN,
-    Referer: INSTAGRAM_WWW_URL,
-    'Sec-Fetch-Site': 'same-site',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Dest': 'empty'
-})
+const CAA_PROCESS_ENDPOINT =
+    'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/'
 const USDID_DOC_ID = '124930351917786857261002920888'
 const OFFLINE_EXPERIMENT_GROUP = 'caa_iteration_v3_perf_ig_4'
 const AP_2SV_ENTRYPOINT = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
@@ -526,6 +515,14 @@ const entrypointParams = (
 
 /** High-value authentication and account-security flows sharing one session. */
 export class AuthFlowCoordinator {
+    /**
+     * Ephemeral CAA state. The account access context and waterfall id are
+     * issued for one login attempt: they live only in this coordinator,
+     * never in the persisted session, and a fresh waterfall is minted for
+     * every prepare/process step.
+     */
+    private caaAac = ''
+    private caaWaterfallId = ''
     private lastCaaResult: JsonRecord = {}
     private lastUsdidOutcome?: UsdidRegistrationOutcome
     private lastPreflightStage?: CaaPreflightStage
@@ -660,11 +657,14 @@ export class AuthFlowCoordinator {
     /** Open the CAA login homepage and retain its account access context. */
     public caaProcessClientData(data: JsonRecord = {}): Promise<JsonRecord> {
         const { session } = this.deps
-        const waterfallId =
-            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
-        this.setSessionValue('caaWaterfallId', waterfallId)
+        // A new attempt starts here: mint a fresh waterfall and drop any
+        // access context from an earlier attempt before asking for a new one.
+        this.caaWaterfallId = randomUUID()
+        this.caaAac = ''
+        this.clearLegacyCaaSessionState(true)
+        const waterfallId = this.caaWaterfallId
         return this.bloksRequest(
-            'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/',
+            CAA_PROCESS_ENDPOINT,
             {
                 is_from_logged_out: false,
                 logged_out_user: '',
@@ -691,7 +691,8 @@ export class AuthFlowCoordinator {
                 sim_phone_numbers: [],
                 is_from_registration_reminder: false,
                 ...data
-            }
+            },
+            { rememberAac: true }
         )
     }
 
@@ -701,10 +702,9 @@ export class AuthFlowCoordinator {
         username = this.deps.session.username ?? ''
     ): Promise<JsonRecord> {
         const { session } = this.deps
-        if (token) this.setSessionValue('caaAac', token)
-        const waterfallId =
-            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
-        this.setSessionValue('caaWaterfallId', waterfallId)
+        if (token) this.caaAac = token
+        this.clearLegacyCaaSessionState(true)
+        const waterfallId = this.waterfallId()
         return this.bloksRequest(
             'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/',
             {
@@ -740,42 +740,44 @@ export class AuthFlowCoordinator {
     /** Run device registration, client data, attestation and OAuth preflight. */
     public async caaLoginPrepare(email: string): Promise<boolean> {
         this.lastPreflightStage = undefined
+        let usdidOk = true
         if (this.registered()) {
             this.lastUsdidOutcome = {
                 attempted: false,
                 registered: true,
                 alreadyRegistered: true
             }
-        } else if (
-            !(await this.usdidRegister().catch((error: unknown) => {
+            // Refresh the signed identity header on every prepare when a
+            // key is stored, even though registration itself is skipped.
+            this.refreshUsdidHeaderFromSession()
+        } else {
+            usdidOk = await this.usdidRegister().catch((error: unknown) => {
                 this.lastPreflightStage = 'usdid'
                 throw error
-            }))
-        ) {
-            this.lastPreflightStage = 'usdid'
-            const outcome = this.lastUsdidOutcome
-            this.deps.logger?.warn('CAA preflight: device registration failed', {
-                ...(outcome?.graphqlErrorCode !== undefined
-                    ? { graphqlErrorCode: outcome.graphqlErrorCode }
-                    : {}),
-                ...(outcome?.httpStatus !== undefined ? { httpStatus: outcome.httpStatus } : {})
             })
-            return false
         }
+        // No early return on a rejected registration or a missing access
+        // context: attestation always runs, OAuth runs whenever an access
+        // context was issued, and readiness is decided only at the end.
         await this.caaProcessClientData()
         this.setSessionValue('attestationChallengeNonce', '')
         this.setSessionValue('attestationKeyNonce', '')
-        if (!this.aac()) {
-            this.lastPreflightStage = 'aac'
-            return false
-        }
         await this.requestAttestation()
-        if (!this.attestationNonce()) {
-            this.lastPreflightStage = 'attestation'
-            return false
+        if (this.aac()) await this.caaOAuthTokenFetch(this.aac(), email)
+        const ready = Boolean(this.aac() && this.attestationNonce())
+        if (!ready) {
+            this.lastPreflightStage = !usdidOk ? 'usdid' : !this.aac() ? 'aac' : 'attestation'
+            if (!usdidOk) {
+                const outcome = this.lastUsdidOutcome
+                this.deps.logger?.warn('CAA preflight: device registration failed', {
+                    ...(outcome?.graphqlErrorCode !== undefined
+                        ? { graphqlErrorCode: outcome.graphqlErrorCode }
+                        : {}),
+                    ...(outcome?.httpStatus !== undefined ? { httpStatus: outcome.httpStatus } : {})
+                })
+            }
         }
-        await this.caaOAuthTokenFetch(this.aac(), email)
-        return true
+        return ready
     }
 
     /**
@@ -804,9 +806,7 @@ export class AuthFlowCoordinator {
             : password
               ? await this.passwordEncrypt(password)
               : ''
-        const waterfallId =
-            readSessionString(session, ['caaWaterfallId', 'caa_waterfall_id']) || randomUUID()
-        this.setSessionValue('caaWaterfallId', waterfallId)
+        const waterfallId = this.waterfallId()
         const inputId = randomUUID().replace(/-/g, '').slice(0, 4) + 'ig'
         const clientOverrides = asRecord(options.clientData?.client_input_params)
         const serverOverrides = asRecord(options.clientData?.server_params)
@@ -1479,6 +1479,7 @@ export class AuthFlowCoordinator {
         record.usdidHeader = ''
         record.usdidHeaderExpiresAt = 0
         this.deps.context.usdidHeader = undefined
+        this.deps.context.usdidHeaderExpiresAt = undefined
         this.lastUsdidOutcome = undefined
         return Boolean(record.usdidPrivateKey)
     }
@@ -1570,7 +1571,54 @@ export class AuthFlowCoordinator {
     }
 
     private aac(): string {
-        return readSessionString(this.deps.session, ['caaAac', 'caa_aac'])
+        if (!this.caaAac) {
+            // Adopt a value left on the session object by an older caller,
+            // then remove it so it can never be persisted or restored.
+            this.caaAac = readSessionString(this.deps.session, ['caaAac', 'caa_aac'])
+        }
+        delete (this.deps.session as JsonRecord).caaAac
+        delete (this.deps.session as JsonRecord).caa_aac
+        return this.caaAac
+    }
+
+    private waterfallId(): string {
+        if (!this.caaWaterfallId) {
+            this.caaWaterfallId = readSessionString(this.deps.session, [
+                'caaWaterfallId',
+                'caa_waterfall_id'
+            ])
+        }
+        delete (this.deps.session as JsonRecord).caaWaterfallId
+        delete (this.deps.session as JsonRecord).caa_waterfall_id
+        if (!this.caaWaterfallId) this.caaWaterfallId = randomUUID()
+        return this.caaWaterfallId
+    }
+
+    private clearLegacyCaaSessionState(includeWaterfall = false): void {
+        const record = this.deps.session as JsonRecord
+        delete record.caaAac
+        delete record.caa_aac
+        if (includeWaterfall) {
+            delete record.caaWaterfallId
+            delete record.caa_waterfall_id
+        }
+    }
+
+    /** Drop ephemeral CAA/second-factor state (logout or identity change). */
+    public clearEphemeralState(): void {
+        this.caaAac = ''
+        this.caaWaterfallId = ''
+        this.lastCaaResult = {}
+        this.lastUsdidOutcome = undefined
+        this.lastPreflightStage = undefined
+        this.twoFactorState = {
+            entryContext: '',
+            methods: [],
+            selectedMethod: '',
+            submitContext: '',
+            numberMatch: ''
+        }
+        this.clearLegacyCaaSessionState(true)
     }
 
     private twoFactorContext(): string {
@@ -1601,7 +1649,10 @@ export class AuthFlowCoordinator {
     private bloksRequest(
         endpoint: string,
         params: JsonRecord,
-        options: { readonly headers?: Record<string, string> } = {}
+        options: {
+            readonly headers?: Record<string, string>
+            readonly rememberAac?: boolean
+        } = {}
     ): Promise<JsonRecord> {
         const version = this.bloksVersion()
         const data: JsonRecord = {
@@ -1611,16 +1662,17 @@ export class AuthFlowCoordinator {
             bloks_versioning_id: version
         }
         const headers = {
-            ...CAA_FETCH_HEADERS,
             ...(endpoint.startsWith('bloks/async_action/')
-                ? { 'X-FB-Friendly-Name': `IgApi: ${endpoint}/` }
+                ? {
+                      'X-FB-Friendly-Name': `IgApi: ${endpoint.replace(/\/+$/, '')}/`
+                  }
                 : {}),
             ...(options.headers ?? {})
         }
         return this.deps.api
             .request(endpoint, { data, signed: false, login: true, headers, domain: CAA_DOMAIN })
             .then((response) => {
-                this.rememberState(response)
+                this.rememberState(response, options.rememberAac === true)
                 return response
             })
     }
@@ -1636,7 +1688,6 @@ export class AuthFlowCoordinator {
             login: true,
             domain: domain ?? CAA_DOMAIN,
             headers: {
-                ...CAA_FETCH_HEADERS,
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                 'X-FB-Friendly-Name': 'IgApi: attestation/create_android_keystore/'
             }
@@ -1652,12 +1703,18 @@ export class AuthFlowCoordinator {
         return response
     }
 
-    /** Retain opaque contexts issued by intermediate Bloks responses. */
-    private rememberState(response: JsonRecord): void {
+    /**
+     * Retain opaque contexts issued by intermediate Bloks responses. The
+     * account access context is only taken from the process-client-data
+     * response; later screens must not replace it.
+     */
+    private rememberState(response: JsonRecord, rememberAac = false): void {
         const twoFactorContext = findStringKey(response, 'two_step_verification_context')
         if (twoFactorContext) this.setSessionValue('twoStepVerificationContext', twoFactorContext)
-        const aac = extractAac(response)
-        if (aac) this.setSessionValue('caaAac', aac)
+        if (rememberAac) {
+            const aac = extractAac(response)
+            if (aac) this.caaAac = aac
+        }
         this.lastCaaResult = response
     }
 
@@ -1692,8 +1749,12 @@ export class AuthFlowCoordinator {
         const regionHint =
             headers['ig-set-ig-u-rur'] ?? headers['IG-Set-IG-U-RUR'] ?? headers['ig-set-IG-U-RUR']
         if (typeof regionHint === 'string' && regionHint) {
-            this.deps.session.igURur = regionHint
-            this.deps.context.igURur = regionHint
+            const bare =
+                regionHint.length > 1 && regionHint.startsWith('"') && regionHint.endsWith('"')
+                    ? regionHint.slice(1, -1)
+                    : regionHint
+            this.deps.session.igURur = bare
+            this.deps.context.igURur = bare
         }
         const wwwClaim =
             headers['x-ig-set-www-claim'] ??
@@ -1710,14 +1771,42 @@ export class AuthFlowCoordinator {
         return collectStrings(result).some((value) => value.includes(AP_2SV_ENTRYPOINT))
     }
 
-    /** Refresh the signed device identity attached to every private request. */
+    /** Refresh the signed identity header from stored key material, when present. */
+    private refreshUsdidHeaderFromSession(): void {
+        const record = this.deps.session as JsonRecord
+        const usdid = readString(record, 'usdid')
+        const privateKeyPem =
+            typeof record.usdidPrivateKey === 'string' ? record.usdidPrivateKey : ''
+        if (usdid && privateKeyPem) this.refreshUsdidHeader(usdid, privateKeyPem)
+    }
+
+    /**
+     * Refresh the signed device identity attached to every private request.
+     *
+     * The header lives for one hour and is re-signed once it is within
+     * 300 seconds of expiry. An expired or soon-to-expire cached value is
+     * cleared before signing, so a signing failure can never leave an
+     * expired header in place to be sent.
+     */
     private refreshUsdidHeader(usdid: string, privateKeyPem: string): void {
         const record = this.deps.session as JsonRecord
         const now = Math.floor(Date.now() / 1000)
         const cached = readString(record, 'usdidHeader')
-        const expiresAt = Number(record.usdidHeaderExpiresAt ?? 0)
-        if (cached && expiresAt - now > 300 && this.deps.context.usdidHeader === cached) return
+        const recordedExpiry = Number(record.usdidHeaderExpiresAt ?? 0)
+        const embeddedExpiry = Number(cached.split('.')[1])
+        const expiresAt =
+            Number.isFinite(recordedExpiry) && recordedExpiry > 0 ? recordedExpiry : embeddedExpiry
+        if (cached && Number.isFinite(expiresAt) && expiresAt - now > 300) {
+            record.usdidHeaderExpiresAt = expiresAt
+            this.deps.context.usdidHeader = cached
+            this.deps.context.usdidHeaderExpiresAt = expiresAt
+            return
+        }
 
+        record.usdidHeader = ''
+        record.usdidHeaderExpiresAt = 0
+        this.deps.context.usdidHeader = undefined
+        this.deps.context.usdidHeaderExpiresAt = undefined
         const signedPart = `${usdid}.${now + 3600}`
         const signature = sign('sha256', Buffer.from(signedPart), {
             key: privateKeyPem,
@@ -1727,6 +1816,7 @@ export class AuthFlowCoordinator {
         record.usdidHeader = header
         record.usdidHeaderExpiresAt = now + 3600
         this.deps.context.usdidHeader = header
+        this.deps.context.usdidHeaderExpiresAt = now + 3600
     }
 
     /** Build the signed JWS-like USDID registration token. */

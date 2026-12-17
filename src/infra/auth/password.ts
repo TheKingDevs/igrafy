@@ -7,7 +7,6 @@ import {
     type KeyObject
 } from 'node:crypto'
 import type { PrivateRequestOptions } from '@application/ports/private-api.js'
-import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 
 /** Minimal HTTP surface needed to fetch and use Instagram's password key. */
 export interface PasswordApi {
@@ -31,17 +30,12 @@ export const passwordPublicKeys = async (api: PasswordApi): Promise<PasswordPubl
             data: { id: api.context.uuids.uuid, server_config_retrieval: '1' },
             login: true,
             headers: {
-                Origin: INSTAGRAM_WWW_ORIGIN,
-                Referer: INSTAGRAM_WWW_URL,
-                'Sec-Fetch-Site': 'same-site',
-                'Sec-Fetch-Mode': 'cors',
-                'Sec-Fetch-Dest': 'empty',
                 ...(api.context.authorization ? { Authorization: api.context.authorization } : {})
             }
         })
     } catch {
-        // Instagram often answers with a non-200 body while still sending the
-        // encryption headers. reference implementation inspects the raw response too.
+        // Instagram often answers with a non-200 body while still sending
+        // the encryption headers, so inspect the retained response headers.
     }
 
     const headers = api.context.lastHeaders

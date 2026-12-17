@@ -700,3 +700,106 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         assert.equal(session.username, undefined)
     })
 })
+
+describe('AuthCoordinator identity cleanup and post-login flow', () => {
+    it('clears the previous identity when the username changes', async () => {
+        const session = makeSession()
+        session.username = 'previous'
+        session.userId = '42'
+        session.cookies = { sessionid: 'old-session', csrftoken: 'old-csrf' }
+        session.cookieScopes = { sessionid: { domain: 'instagram.com', path: '/' } }
+        session.authorization = 'Bearer old'
+        session.mid = 'mid-old'
+        session.igURur = 'rur-old'
+        session.igWwwClaim = 'claim-old'
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        context.authorization = 'Bearer old'
+        context.mid = 'mid-old'
+        context.igURur = 'rur-old'
+        context.igWwwClaim = 'claim-old'
+        const calls: string[] = []
+        const responses = caaPreflight()
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            layout: { bloks_payload: { action: loginAction() } }
+        }
+        const coordinator = coordinatorFor(makeApi(responses, calls), context, session)
+        const result = await coordinator.login('tester', 'secret')
+        assert.equal(result.sessionId, 'caa-session')
+        assert.ok(!calls.includes('users/42/info/'))
+        assert.equal(session.cookies.csrftoken, 'csrf-caa')
+        assert.equal(session.mid, undefined)
+        assert.equal(session.igURur, undefined)
+        assert.equal(session.igWwwClaim, undefined)
+    })
+
+    it('discards cookies and identity headers when validation fails', async () => {
+        const session = makeSession()
+        session.username = 'tester'
+        session.userId = '42'
+        session.cookies = { sessionid: 'stored-session', csrftoken: 'csrf-stored' }
+        session.cookieScopes = { sessionid: { domain: 'instagram.com', path: '/' } }
+        session.igURur = 'rur-stale'
+        session.igWwwClaim = 'claim-stale'
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        context.igURur = 'rur-stale'
+        context.igWwwClaim = 'claim-stale'
+        const api = makeApi({}, [])
+        await assert.rejects(() => coordinatorFor(api, context, session).login('tester', 'secret'))
+        assert.deepEqual(session.cookies, {})
+        assert.deepEqual(session.cookieScopes, {})
+        assert.equal(session.userId, undefined)
+        assert.equal(context.userId, undefined)
+        assert.equal(context.igURur, undefined)
+        assert.equal(context.igWwwClaim, undefined)
+    })
+
+    it('paces the post-login flow and resolves its challenge only with a handler', async () => {
+        const session = makeSession()
+        session.username = 'tester'
+        session.userId = '42'
+        session.cookies = { sessionid: 'session-1', csrftoken: 'csrf-1' }
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        const sleeps: number[] = []
+        context.postLoginDelayRange = [0.75, 3.75]
+        context.loginPacing = {
+            random: () => 1,
+            sleep: async (ms) => {
+                sleeps.push(ms)
+            }
+        }
+        let trayAttempts = 0
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string) => {
+                if (endpoint === 'feed/reels_tray/') {
+                    trayAttempts += 1
+                    if (trayAttempts === 1) {
+                        throw new ChallengeRequired('challenge_required', {
+                            message: 'challenge_required',
+                            challenge: { url: 'https://i.instagram.com/challenge/123/abc/' }
+                        })
+                    }
+                    return { status: 'ok' }
+                }
+                if (endpoint === 'feed/timeline/') return { status: 'ok', feed_items: [] }
+                throw new Error(`Unexpected endpoint: ${endpoint}`)
+            }
+        }
+        const resolved: string[] = []
+        const coordinator = coordinatorFor(api, context, session, async (url, fields) => {
+            resolved.push(url)
+            assert.equal(fields.security_code, '654321')
+            return { status: 'ok', logged_in_user: { pk: 42, username: 'tester' } }
+        })
+        assert.equal(
+            await coordinator.loginFlow({ challengeCodeHandler: async () => '654321' }),
+            true
+        )
+        assert.deepEqual(sleeps, [3750])
+        assert.deepEqual(resolved, ['https://i.instagram.com/challenge/123/abc/'])
+        assert.equal(trayAttempts, 2)
+    })
+})

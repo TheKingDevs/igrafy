@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto'
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import type { Logger } from '@application/ports/logger.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
-import type { RequestContext } from '@infra/http/private-api.js'
+import { waitPacingDelay, type RequestContext } from '@infra/http/private-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type {
     IGAuthResult,
     IGCaptchaChallenge,
     IGCaptchaHandler,
+    IGChallengeCodeHandler,
     IGChallengeRequest,
     IGLoginLink,
     IGLoginLinkCompletion,
@@ -39,7 +40,6 @@ import {
     IG_DEFAULT_APP_VERSION,
     IG_SUPPORTED_CAPABILITIES
 } from '@infra/config/constants.js'
-import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 import type {
     CaaTwoFactorApprovalOptions,
@@ -47,14 +47,6 @@ import type {
     UsdidRegistrationOutcome
 } from './auth-flow-coordinator.js'
 import { LoginLinkService } from './login-link-service.js'
-
-const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-    Origin: INSTAGRAM_WWW_ORIGIN,
-    Referer: INSTAGRAM_WWW_URL,
-    'Sec-Fetch-Site': 'same-site',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Dest': 'empty'
-})
 
 export interface AuthCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -207,11 +199,22 @@ export class AuthCoordinator {
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         const { session } = this.deps
-        if (session.userId && session.cookies.sessionid) {
-            const existing = await this.validateStoredSession()
-            if (existing) return existing
-        }
         if (!username || !password) throw new InstagramError('Username and password are required')
+        if (session.userId && session.cookies.sessionid) {
+            if (session.username && !sameUsername(session.username, username)) {
+                // A different account must never inherit the previous
+                // identity's cookies, user id or IG-U-* header state.
+                this.clearIdentity()
+            } else {
+                const existing = await this.validateStoredSession()
+                if (existing && (!existing.username || sameUsername(existing.username, username))) {
+                    return existing
+                }
+                if (existing) this.clearIdentity()
+            }
+        } else if (session.userId || session.cookies.sessionid) {
+            this.clearIdentity()
+        }
 
         const clientData: Record<string, unknown> = {}
         if (verificationCode) clientData.verification_code = verificationCode
@@ -264,6 +267,14 @@ export class AuthCoordinator {
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         if (!username || !password) throw new InstagramError('Username and password are required')
+        const { session } = this.deps
+        if (
+            (session.userId || session.cookies.sessionid) &&
+            session.username &&
+            !sameUsername(session.username, username)
+        ) {
+            this.clearIdentity()
+        }
         return this.legacyLoginWithChallenge(username, password, verificationCode, options)
     }
 
@@ -484,10 +495,7 @@ export class AuthCoordinator {
             login_attempt_count: '0'
         }
 
-        let response = await api.request('accounts/login/', payload, {
-            login: true,
-            headers: BROWSER_HEADERS
-        })
+        let response = await api.request('accounts/login/', payload, { login: true })
         if (response.two_factor_required === true) {
             const info = isRecord(response.two_factor_info) ? response.two_factor_info : {}
             if (!verificationCode) {
@@ -510,7 +518,7 @@ export class AuthCoordinator {
                     waterfall_id: generateUuid(),
                     verification_method: '3'
                 },
-                { login: true, headers: BROWSER_HEADERS }
+                { login: true }
             )
         }
 
@@ -608,6 +616,11 @@ export class AuthCoordinator {
     public getSettings(): Record<string, unknown> {
         const { context, session } = this.deps
         const snapshot = JSON.parse(JSON.stringify(session)) as Record<string, unknown>
+        // Ephemeral login-attempt state is never exported or persisted.
+        delete snapshot.caaAac
+        delete snapshot.caa_aac
+        delete snapshot.caaWaterfallId
+        delete snapshot.caa_waterfall_id
         snapshot.country = context.country
         snapshot.countryCode = context.countryCode
         snapshot.locale = context.locale
@@ -737,8 +750,51 @@ export class AuthCoordinator {
     /**
      * Post-login warm-up the Android app performs: reels tray, then the
      * timeline feed. Returns `true` only when both calls succeed.
+     *
+     * A random post-login pacing delay (`postLoginDelayRange`, falling
+     * back to `delayRange`) runs before the warm-up. When the warm-up
+     * raises a challenge and `options.challengeCodeHandler` is configured,
+     * the handler's code is submitted once and the warm-up is retried;
+     * without a handler (or when it declines) the challenge propagates.
+     * No challenge code is ever fabricated.
      */
-    public async loginFlow(): Promise<boolean> {
+    public async loginFlow(
+        options: { readonly challengeCodeHandler?: IGChallengeCodeHandler } = {}
+    ): Promise<boolean> {
+        await waitPacingDelay(
+            this.deps.context,
+            this.deps.context.postLoginDelayRange ?? this.deps.context.delayRange
+        )
+        try {
+            return await this.loginFlowOnce()
+        } catch (error) {
+            if (
+                error instanceof ChallengeRequired &&
+                options.challengeCodeHandler !== undefined &&
+                this.deps.resolveChallenge !== undefined
+            ) {
+                const challengeUrl = challengeUrlFrom(error)
+                if (challengeUrl) {
+                    const code = await options.challengeCodeHandler(
+                        challengeRequestFrom(error, this.deps.session.username ?? '')
+                    )
+                    if (code) {
+                        const response = await this.deps.resolveChallenge(challengeUrl, {
+                            security_code: code
+                        })
+                        if (isRecord(response.logged_in_user)) {
+                            this.applyLoginResponse(response, this.deps.session.username ?? '')
+                        }
+                        await this.deps.persist()
+                        return this.loginFlowOnce()
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    private async loginFlowOnce(): Promise<boolean> {
         const { api, context, session } = this.deps
         const tray = await api.request('feed/reels_tray/', {
             supported_capabilities_new: IG_SUPPORTED_CAPABILITIES,
@@ -953,6 +1009,8 @@ export class AuthCoordinator {
                 traySessionId: `UFS-${generateUuid()}-1`
             }
             context.uuids = session.uuids
+            // The device identity was registered for the old phone id.
+            this.clearUsdidIdentity()
         }
         this.persistSoon()
         return true
@@ -1135,7 +1193,10 @@ export class AuthCoordinator {
         if (!match) throw new InstagramError('Invalid sessionid')
 
         const { api, context, session } = this.deps
+        this.clearIdentity()
         session.cookies = { sessionid: sessionId }
+        session.cookieScopes = {}
+        context.cookieScopes = session.cookieScopes
         session.authorizationData = {
             ds_user_id: match[0],
             sessionid: sessionId,
@@ -1174,7 +1235,7 @@ export class AuthCoordinator {
     }
 
     public async logout(): Promise<void> {
-        const { api, context, session } = this.deps
+        const { api, session } = this.deps
         try {
             await api.request(
                 'accounts/logout/',
@@ -1189,19 +1250,47 @@ export class AuthCoordinator {
             this.deps.logger.warn('logout request failed', { error: (error as Error).message })
         }
 
+        this.clearIdentity()
+        // Device identity and second-factor state must not survive logout.
+        this.clearUsdidIdentity()
+        session.attestationChallengeNonce = undefined
+        session.attestationKeyNonce = undefined
+        session.twoStepVerificationContext = undefined
+        await this.deps.clearPersistence()
+    }
+
+    /**
+     * Drop every trace of the current account identity: cookies and their
+     * scopes, user id/username, authorization, token, mid, region hint and
+     * www-claim (the state behind the `IG-U-*` headers). Device identity
+     * is kept; it belongs to the device, not the account.
+     */
+    private clearIdentity(): void {
+        const { context, session } = this.deps
         session.cookies = {}
+        session.cookieScopes = {}
         session.userId = undefined
         session.username = undefined
         session.fbnsAuth = undefined
-        // Device identity and second-factor state must not survive logout.
-        session.usdidPrivateKey = undefined
-        session.usdid = undefined
-        session.caaAac = undefined
         session.twoStepVerificationContext = undefined
         this.clearAuthorization()
         context.cookies = session.cookies
+        context.cookieScopes = session.cookieScopes
         context.userId = undefined
-        await this.deps.clearPersistence()
+        this.flow?.clearEphemeralState()
+    }
+
+    /** Drop the registered device identity and its signed header. */
+    private clearUsdidIdentity(): void {
+        const { context, session } = this.deps
+        session.usdidPrivateKey = undefined
+        session.usdid = undefined
+        session.usdidKid = undefined
+        session.usdidRegistered = undefined
+        session.usdidHeader = undefined
+        session.usdidHeaderExpiresAt = undefined
+        context.usdidHeader = undefined
+        context.usdidHeaderExpiresAt = undefined
     }
 
     /**
@@ -1350,9 +1439,9 @@ export class AuthCoordinator {
             return this.credentials()
         } catch (error) {
             // A stored session that no longer validates must not keep
-            // sending its authorization headers: clear them instead of
-            // only logging, so the password login below starts clean.
-            this.clearAuthorization()
+            // sending its cookies or identity headers: discard the whole
+            // identity so the password login below starts clean.
+            this.clearIdentity()
             this.deps.logger.warn('stored session is invalid', { error: (error as Error).message })
             return null
         }
@@ -1362,6 +1451,14 @@ export class AuthCoordinator {
         const { context, session } = this.deps
         const user = isRecord(response.logged_in_user) ? response.logged_in_user : {}
         const userId = user.pk ?? response.userId ?? session.cookies.ds_user_id
+        if (userId !== undefined && session.userId && String(userId) !== session.userId) {
+            session.mid = undefined
+            session.igURur = undefined
+            session.igWwwClaim = undefined
+            context.mid = undefined
+            context.igURur = undefined
+            context.igWwwClaim = undefined
+        }
         session.userId = userId === undefined ? session.userId : String(userId)
         session.username = typeof user.username === 'string' ? user.username : fallbackUsername
         session.token = session.cookies.csrftoken ?? context.token
@@ -1378,6 +1475,11 @@ export class AuthCoordinator {
         this.deps.logger.info('login successful', { userId: session.userId })
     }
 }
+
+const normalizeUsername = (value: string): string => value.trim().replace(/^@/, '').toLowerCase()
+
+const sameUsername = (left: string, right: string): boolean =>
+    normalizeUsername(left) === normalizeUsername(right)
 
 const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 

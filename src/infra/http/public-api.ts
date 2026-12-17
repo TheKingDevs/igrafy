@@ -10,6 +10,7 @@ import {
 import { asArray, asRecord, compactJson } from '@utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord, UrlGuardError } from '@shared/url-guard.js'
 import { fetchWithValidatedRedirects } from './pinned-fetch.js'
+import { scopedCookieHeader, type CookieScope } from './cookie-scope.js'
 
 const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
 const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL
@@ -97,8 +98,13 @@ export const appendQueryParams = (
     return `${url}${url.includes('?') ? '&' : '?'}${query}`
 }
 
-/** Build a `Cookie` header from the context cookies when any are present. */
-export const cookieHeader = (cookies: Readonly<Record<string, string>>): string | undefined => {
+/** Build a `Cookie` header, honoring recorded cookie scopes when a URL is given. */
+export const cookieHeader = (
+    cookies: Readonly<Record<string, string>>,
+    scopes?: Readonly<Record<string, CookieScope>>,
+    url?: string | URL
+): string | undefined => {
+    if (url) return scopedCookieHeader(cookies, scopes, url)
     const value = Object.entries(cookies)
         .filter(([, cookie]) => Boolean(cookie))
         .map(([name, cookie]) => `${name}=${cookie}`)
@@ -249,13 +255,13 @@ export class PublicApi {
         return this.webTokenCache
     }
 
-    private baseHeaders(): Record<string, string> {
+    private baseHeaders(url: string): Record<string, string> {
         const headers: Record<string, string> = {
             Accept: '*/*',
             'Accept-Language': 'en-US',
             'User-Agent': this.context.publicUserAgent || this.context.userAgent || 'Mozilla/5.0'
         }
-        const cookie = cookieHeader(this.context.cookies)
+        const cookie = cookieHeader(this.context.cookies, this.context.cookieScopes, url)
         if (cookie) headers.Cookie = cookie
         return headers
     }
@@ -265,7 +271,7 @@ export class PublicApi {
         assertSafeHttpUrl(url, { allowedHosts: [this.context.domain], requireHttps: true })
         const init: RequestInit = {
             method: 'HEAD',
-            headers: this.baseHeaders(),
+            headers: this.baseHeaders(url),
             redirect: 'manual'
         }
         const { response, json } = await fetchJsonRecord(this.context, url, init, {
@@ -306,7 +312,7 @@ export class PublicApi {
         const method =
             options.method ??
             (options.body || options.json || options.form || options.data ? 'POST' : 'GET')
-        const headers: Record<string, string> = { ...this.baseHeaders() }
+        const headers: Record<string, string> = { ...this.baseHeaders(url) }
         if (method !== 'GET' && options.json !== undefined) {
             headers['Content-Type'] = 'application/json'
         } else if (method !== 'GET' && (options.form !== undefined || options.data !== undefined)) {
