@@ -60,3 +60,53 @@ describe('live smoke harness helpers', () => {
         assert.equal(countFeedItems({}), 0)
     })
 })
+
+describe('live smoke client options', () => {
+    it('persists the session and defaults to native-http2 without private hosts', async () => {
+        const { liveSmokeClientOptions } =
+            await import('@examples/autenticacao/exemplos/smoke-ao-vivo.js')
+        const options = liveSmokeClientOptions({})
+        assert.equal(options.sessionPath, '.session/smoke-session.json')
+        assert.equal(options.sessionStore, 'json')
+        assert.equal(options.httpTransport, 'native-http2')
+        assert.equal(options.allowPrivateHosts, false)
+        assert.equal(options.retries, 0)
+        assert.equal(options.realtime?.autoConnect, false)
+        assert.equal(options.proxy, undefined)
+        assert.equal(options.retryConfig, undefined)
+    })
+
+    it('honours IG_SESSION_PATH and IG_HTTP_TRANSPORT, rejecting anything else', async () => {
+        const { liveSmokeClientOptions } =
+            await import('@examples/autenticacao/exemplos/smoke-ao-vivo.js')
+        const options = liveSmokeClientOptions({
+            IG_SESSION_PATH: '.session/outra.json',
+            IG_HTTP_TRANSPORT: 'fetch'
+        })
+        assert.equal(options.sessionPath, '.session/outra.json')
+        assert.equal(options.httpTransport, 'fetch')
+        assert.throws(
+            () => liveSmokeClientOptions({ IG_HTTP_TRANSPORT: 'socks5://segredo' }),
+            (error: unknown) => error instanceof Error && !error.message.includes('segredo')
+        )
+    })
+
+    it('drops free-text server fields from the CAA outcome', async () => {
+        const { sanitizeCaaOutcome } =
+            await import('@examples/autenticacao/exemplos/smoke-ao-vivo.js')
+        const clean = sanitizeCaaOutcome({
+            logged_in: false,
+            reason: 'usuario-secreto',
+            screen: 'challenge/42',
+            methods: ['sms'],
+            preflight_stage: 'aac',
+            usdid: { attempted: true, registered: false, note: 'segredo' }
+        })
+        assert.deepEqual(clean, {
+            logged_in: false,
+            preflight_stage: 'aac',
+            usdid: { attempted: true, registered: false }
+        })
+        assert.ok(!JSON.stringify(clean).includes('secreto'))
+    })
+})

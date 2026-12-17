@@ -1,4 +1,4 @@
-import { IGClient } from '@src/index.js'
+import { IGClient, type IGClientOptions } from '@src/index.js'
 import {
     BadPassword,
     CaptchaChallengeRequired,
@@ -16,15 +16,30 @@ import {
  * Credenciais vêm do ambiente e nunca são impressas:
  *
  * ```bash
- * IG_TEST_USER=... IG_TEST_PASS=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+ * IG_SESSION_PATH=.session/smoke-session.json IG_HTTP_TRANSPORT=native-http2 \
+ *   NODE_USE_ENV_PROXY=1 IG_TEST_USER=... IG_TEST_PASS=... \
+ *   npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
  * # ou, com uma sessão já válida (sem enviar senha):
- * IG_SESSION_ID=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+ * IG_SESSION_PATH=.session/smoke-session.json IG_HTTP_TRANSPORT=native-http2 \
+ *   NODE_USE_ENV_PROXY=1 IG_SESSION_ID=... \
+ *   npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
  * ```
  *
- * Faz exatamente uma tentativa de login (sem retry de throttle), depois lê
- * perfil próprio, feed e inbox — nenhuma escrita. A saída é sanitizada:
- * apenas etapa, desfecho e contagens, sem usuário, ids, tokens ou corpos.
- * Em 429/challenge o smoke para na etapa atual e reporta o desfecho.
+ * A sessão (identidade do aparelho incluída) persiste em arquivo `0600`
+ * fora do git — `IG_SESSION_PATH`, ou `.session/smoke-session.json` por
+ * padrão — e é reaproveitada entre execuções em vez de criar um aparelho
+ * novo a cada tentativa. Mantenha o caminho dentro de `.session/` ou fora
+ * do repositório. `IG_HTTP_TRANSPORT` aceita `fetch` ou `native-http2`
+ * (padrão, recomendado para login). O proxy vem do ambiente
+ * (`NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`/`HTTP_PROXY`, com `NO_PROXY`);
+ * nenhum proxy é embutido no exemplo.
+ *
+ * Faz exatamente uma tentativa de login (sem retry de throttle e sem o
+ * fluxo pós-login automático), depois lê perfil próprio, timeline e
+ * inbox, nessa ordem — nenhuma escrita. A saída é JSON sanitizado:
+ * apenas etapa, desfecho e contagens, sem usuário, ids, proxy, tokens ou
+ * corpos. Em 429/challenge o smoke para na etapa atual e reporta o
+ * desfecho.
  */
 
 /** Etapa do smoke em que um resultado foi observado. */
@@ -61,10 +76,9 @@ export const classifyLiveSmokeError = (
     if (error instanceof InstagramError && error.status !== undefined) {
         base.httpStatus = error.status
     }
-    const caa =
-        error instanceof InstagramError && error.caaInitialOutcome
-            ? { caaInitialOutcome: error.caaInitialOutcome }
-            : {}
+    const sanitized =
+        error instanceof InstagramError ? sanitizeCaaOutcome(error.caaInitialOutcome) : undefined
+    const caa = sanitized ? { caaInitialOutcome: sanitized } : {}
     if (error instanceof ClientThrottledError || base.httpStatus === 429) {
         return { ...base, kind: 'throttled_429', ...caa }
     }
@@ -79,6 +93,68 @@ export const classifyLiveSmokeError = (
     }
     if (error instanceof BadPassword) return { ...base, kind: 'bad_password', ...caa }
     return { ...base, kind: 'error', ...caa }
+}
+
+/** Reduz o desfecho CAA a marcadores seguros; descarta texto livre do servidor. */
+export const sanitizeCaaOutcome = (
+    value: Readonly<Record<string, unknown>> | undefined
+): Record<string, unknown> | undefined => {
+    if (!value) return undefined
+    const out: Record<string, unknown> = {}
+    if (typeof value.logged_in === 'boolean') out.logged_in = value.logged_in
+    if (
+        value.preflight_stage === 'usdid' ||
+        value.preflight_stage === 'aac' ||
+        value.preflight_stage === 'attestation'
+    ) {
+        out.preflight_stage = value.preflight_stage
+    }
+    if (typeof value.error_type === 'string' && /^[a-z0-9_.-]{1,64}$/.test(value.error_type)) {
+        out.error_type = value.error_type
+    }
+    if (typeof value.status === 'number' && Number.isFinite(value.status)) {
+        out.status = value.status
+    }
+    const usdid =
+        typeof value.usdid === 'object' && value.usdid !== null
+            ? (value.usdid as Record<string, unknown>)
+            : undefined
+    if (usdid) {
+        const clean: Record<string, unknown> = {}
+        for (const key of ['attempted', 'registered', 'alreadyRegistered'] as const) {
+            if (typeof usdid[key] === 'boolean') clean[key] = usdid[key]
+        }
+        for (const key of ['graphqlErrorCode', 'httpStatus'] as const) {
+            if (typeof usdid[key] === 'number' && Number.isFinite(usdid[key])) {
+                clean[key] = usdid[key]
+            }
+        }
+        if (typeof usdid.errorType === 'string' && /^[a-z0-9_.-]{1,64}$/.test(usdid.errorType)) {
+            clean.errorType = usdid.errorType
+        }
+        if (Object.keys(clean).length > 0) out.usdid = clean
+    }
+    return Object.keys(out).length > 0 ? out : undefined
+}
+
+/**
+ * Opções do cliente do smoke a partir do ambiente: sessão persistente,
+ * transporte escolhido, sem hosts privados, sem retry e sem proxy
+ * embutido (o proxy vem do ambiente por paridade).
+ */
+export const liveSmokeClientOptions = (env: NodeJS.ProcessEnv = process.env): IGClientOptions => {
+    const transport = env.IG_HTTP_TRANSPORT ?? 'native-http2'
+    if (transport !== 'fetch' && transport !== 'native-http2') {
+        throw new Error('IG_HTTP_TRANSPORT deve ser "fetch" ou "native-http2"')
+    }
+    return {
+        sessionPath: env.IG_SESSION_PATH || '.session/smoke-session.json',
+        sessionStore: 'json',
+        httpTransport: transport,
+        retries: 0,
+        allowPrivateHosts: false,
+        realtime: { autoConnect: false }
+    }
 }
 
 /** Conta itens de feed sem reter o conteúdo. */
@@ -98,11 +174,7 @@ async function main(): Promise<void> {
         )
     }
     const authMode: LiveSmokeReport['authMode'] = sessionId ? 'session' : 'password'
-    const client = new IGClient({
-        sessionStore: 'memory',
-        retries: 0,
-        realtime: { autoConnect: false }
-    })
+    const client = new IGClient(liveSmokeClientOptions())
     const steps: LiveSmokeStepResult[] = []
     const run = async (
         stage: LiveSmokeStage,
@@ -120,8 +192,12 @@ async function main(): Promise<void> {
 
     // Uma única tentativa de login; sem retry automático de 429.
     const loggedIn = await run('login', async () => {
-        if (sessionId) await client.auth.loginBySessionId(sessionId)
-        else await client.auth.login(username as string, password as string)
+        if (sessionId) await client.loginBySessionId(sessionId)
+        else {
+            await client.login(username as string, password as string, '', {
+                postLoginFlow: false
+            })
+        }
         return undefined
     })
     if (loggedIn) {

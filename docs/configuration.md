@@ -2,26 +2,32 @@
 
 ## `IGClientOptions`
 
-| Campo                | Tipo                                             | Default             | Descrição                                          |
-| -------------------- | ------------------------------------------------ | ------------------- | -------------------------------------------------- |
-| `sessionPath`        | `string`                                         | —                   | Caminho do JSON ou do banco SQLite                 |
-| `sessionStore`       | `'memory' \| 'json' \| 'sqlite' \| SessionStore` | memória             | Store de sessão                                    |
-| `device`             | `Partial<DeviceSettings>`                        | `IG_DEFAULT_DEVICE` | Dispositivo Android simulado                       |
-| `locale`             | `string`                                         | `en_US`             | Locale enviado nos cabeçalhos                      |
-| `country`            | `string`                                         | `US`                | País da sessão                                     |
-| `countryCode`        | `number`                                         | `1`                 | Código telefônico                                  |
-| `timezoneOffset`     | `number`                                         | `0`                 | Offset em segundos                                 |
-| `domain`             | `string`                                         | `i.instagram.com`   | Domínio das requisições privadas                   |
-| `proxy`              | `string`                                         | —                   | URL do proxy                                       |
-| `fetchImpl`          | `typeof fetch`                                   | `globalThis.fetch`  | Transporte HTTP injetado                           |
-| `requestTimeout`     | `number`                                         | interno             | Timeout por requisição (ms)                        |
-| `retries`            | `number`                                         | interno             | Tentativas de transporte                           |
-| `delayRange`         | `[number, number]`                               | interno             | Intervalo de jitter (ms)                           |
-| `maxAttempts`        | `number`                                         | interno             | Tentativas de envio de mensagem                    |
-| `retryDelayMs`       | `number`                                         | interno             | Delay entre tentativas de envio                    |
-| `ackTimeoutMs`       | `number`                                         | interno             | Espera pelo ACK do realtime                        |
-| `realtime`           | `IGRealtimeOptions`                              | ver abaixo          | MQTT/FBNS                                          |
-| `loginThrottleRetry` | `ThrottleRetryOptions`                           | desativado          | Retry opt-in para HTTP 429 no envio de credenciais |
+| Campo                       | Tipo                                             | Default             | Descrição                                          |
+| --------------------------- | ------------------------------------------------ | ------------------- | -------------------------------------------------- |
+| `sessionPath`               | `string`                                         | —                   | Caminho do JSON ou do banco SQLite                 |
+| `sessionStore`              | `'memory' \| 'json' \| 'sqlite' \| SessionStore` | memória             | Store de sessão                                    |
+| `device`                    | `Partial<DeviceSettings>`                        | `IG_DEFAULT_DEVICE` | Dispositivo Android simulado                       |
+| `locale`                    | `string`                                         | `en_US`             | Locale enviado nos cabeçalhos                      |
+| `country`                   | `string`                                         | derivado do locale  | País da sessão (`pt_BR` → `BR`)                    |
+| `countryCode`               | `number`                                         | derivado do país    | Código telefônico (`BR` → `55`)                    |
+| `timezoneOffset`            | `number`                                         | `-14400`            | Offset a leste de UTC, em segundos                 |
+| `domain`                    | `string`                                         | `i.instagram.com`   | Domínio das requisições privadas                   |
+| `proxy`                     | `string`                                         | ambiente (opt-in)   | Proxy `http://`/`https://`; explícito vence        |
+| `fetchImpl`                 | `typeof fetch`                                   | pinned embutido     | Transporte HTTP injetado (override confiável)      |
+| `requestTimeout`            | `number`                                         | interno             | Timeout por requisição (ms)                        |
+| `retries`                   | `number`                                         | interno             | Tentativas de transporte                           |
+| `delayRange`                | `[number, number]`                               | `[0.75, 3.75]`      | Pacing aleatório de login/retry, em segundos       |
+| `maxAttempts`               | `number`                                         | interno             | Tentativas de envio de mensagem                    |
+| `retryDelayMs`              | `number`                                         | interno             | Delay entre tentativas de envio                    |
+| `ackTimeoutMs`              | `number`                                         | interno             | Espera pelo ACK do realtime                        |
+| `realtime`                  | `IGRealtimeOptions`                              | ver abaixo          | MQTT/FBNS                                          |
+| `loginThrottleRetry`        | `ThrottleRetryOptions`                           | desativado          | Retry opt-in para HTTP 429 no envio de credenciais |
+| `loginRequestIntervalMs`    | `number`                                         | `1000`              | Janela pós-resposta que dispara o pacing de login  |
+| `postLoginDelayRange`       | `[number, number]`                               | `delayRange`        | Pacing antes do fluxo pós-login, em segundos       |
+| `loginPacing`               | `IGLoginPacingOptions`                           | relógio real        | `now`/`random`/`sleep` injetáveis (testes)         |
+| `postLoginFlow`             | `boolean`                                        | `true`              | Aquecimento tray→timeline após login por senha     |
+| `postLoginChallengeHandler` | `IGChallengeCodeHandler`                         | —                   | Resolve challenge do fluxo pós-login (opt-in)      |
+| `httpTransport`             | `'fetch' \| 'native-http2'`                      | `'fetch'`           | `native-http2` é o recomendado para login          |
 
 ## `IGRealtimeOptions`
 
@@ -60,6 +66,26 @@ client.setIgWwwClaim('...')
 client.setTlsVerify(true) // só confirma; false/caminho de CA é rejeitado
 client.setCaptchaHandler(async (challenge) => 'token')
 ```
+
+`setProxy(url)` reconfigura os transportes embutidos na hora e invalida
+sessões HTTP/2 em pool; `setProxy()` sem argumento limpa o proxy e desliga
+também a paridade de ambiente. Sem proxy explícito, os transportes
+embutidos honram o ambiente apenas com `NODE_USE_ENV_PROXY=1`:
+`HTTPS_PROXY`/`https_proxy` (com fallback para `HTTP_PROXY`/`http_proxy`)
+em alvos HTTPS, `HTTP_PROXY`/`http_proxy` em alvos HTTP e bypass por
+`NO_PROXY`/`no_proxy`. Proxy explícito vence ambiente e `NO_PROXY`.
+Somente proxies `http://` e `https://` são suportados — `socks5://` e URLs
+inválidas falham com `UnsupportedError`. Como quem resolve o destino é o
+proxy, tráfego com proxy fica fora da garantia de pinning de DNS. O
+transporte padrão continua `fetch` (pinned HTTP/1.1); `native-http2` é o
+recomendado para login e também tunela via CONNECT quando há proxy.
+
+O pacing de login é pós-resposta: se a resposta anterior terminou há menos
+de `loginRequestIntervalMs`, a próxima requisição de login espera um valor
+aleatório de `delayRange` (padrão 750–3750ms). O mesmo intervalo paceia
+retries idempotentes e, via `postLoginDelayRange`, o fluxo pós-login;
+`[0, 0]` desliga. O timeout é por tentativa, nunca compartilhado com o
+pacing ou com tentativas anteriores.
 
 Os setters acima persistem com a sessão e entram no snapshot de
 `exportSettings()`/`getSettings()`. `setRetryConfig()` aplica timeout e
