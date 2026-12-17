@@ -19,6 +19,12 @@ export class IGThread {
     public readonly users: readonly IGUser[]
     public readonly messages: readonly IGMessage[]
     public readonly oldestCursor: string | null
+    public readonly threadType?: string | null
+    public readonly named?: boolean | null
+    public readonly canonical?: boolean | null
+    public readonly archived?: boolean | null
+    public readonly folder?: number | null
+    public readonly isPinned?: boolean | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -35,6 +41,12 @@ export class IGThread {
             (item) => new IGMessage(asRecord(item))
         )
         this.oldestCursor = (data.oldest_cursor as string | undefined) ?? null
+        this.threadType = typeof data.thread_type === 'string' ? data.thread_type : null
+        this.named = typeof data.named === 'boolean' ? data.named : null
+        this.canonical = typeof data.canonical === 'boolean' ? data.canonical : null
+        this.archived = typeof data.archived === 'boolean' ? data.archived : null
+        this.folder = typeof data.folder === 'number' ? data.folder : null
+        this.isPinned = typeof data.is_pin === 'boolean' ? data.is_pin : null
     }
 
     public get lastMessage(): IGMessage | null {

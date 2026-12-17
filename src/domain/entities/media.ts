@@ -27,6 +27,13 @@ export class IGMedia {
     public readonly imageUrl: string | null
     public readonly videoUrl: string | null
     public readonly carouselMedia: readonly IGMedia[]
+    public readonly viewCount?: number | null
+    public readonly hasLiked?: boolean | null
+    public readonly commentsDisabled?: boolean | null
+    public readonly isPaidPartnership?: boolean | null
+    public readonly videoDuration?: number | null
+    public readonly title?: string | null
+    public readonly accessibilityCaption?: string | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -51,6 +58,15 @@ export class IGMedia {
         this.height = asNumber(data.original_height ?? data.height)
         this.imageUrl = bestImageUrl(data.image_versions2)
         this.carouselMedia = asArray(data.carousel_media).map((child) => IGMedia.from(child))
+        this.viewCount = asNumber(data.view_count ?? data.video_view_count)
+        this.hasLiked = typeof data.has_liked === 'boolean' ? data.has_liked : null
+        this.commentsDisabled =
+            typeof data.comments_disabled === 'boolean' ? data.comments_disabled : null
+        this.isPaidPartnership =
+            typeof data.is_paid_partnership === 'boolean' ? data.is_paid_partnership : null
+        this.videoDuration = asNumber(data.video_duration)
+        this.title = asString(data.title)
+        this.accessibilityCaption = asString(data.accessibility_caption)
     }
 
     /** Build from a raw media payload, or from an envelope holding it. */

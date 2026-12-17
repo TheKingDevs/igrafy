@@ -13,6 +13,9 @@ export class IGHighlight {
     public readonly items: readonly IGStory[]
     public readonly takenAt: Date | null
     public readonly takenAtTimestamp: number | null
+    public readonly createdAt?: Date | null
+    public readonly isPinnedHighlight?: boolean | null
+    public readonly mediaIds?: readonly number[]
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -28,6 +31,12 @@ export class IGHighlight {
         this.itemCount = asNumber(data.media_count ?? data.item_count ?? this.items.length)
         this.takenAtTimestamp = asNumber(data.latest_reel_media ?? data.taken_at)
         this.takenAt = fromSeconds(data.latest_reel_media ?? data.taken_at)
+        this.createdAt = fromSeconds(data.created_at)
+        this.isPinnedHighlight =
+            typeof data.is_pinned_highlight === 'boolean' ? data.is_pinned_highlight : null
+        this.mediaIds = asArray(data.media_ids)
+            .map((id) => asNumber(id))
+            .filter((id): id is number => id !== null)
     }
 
     /** Build from a raw highlight tray payload. */

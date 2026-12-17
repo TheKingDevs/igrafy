@@ -15,6 +15,12 @@ export class IGUserProfile {
     public readonly isBusinessAccount: boolean
     public readonly categoryName: string | null
     public readonly externalUrl: string | null
+    public readonly email?: string | null
+    public readonly phoneNumber?: string | null
+    public readonly birthday?: string | null
+    public readonly gender?: number | null
+    public readonly publicEmail?: string | null
+    public readonly accountType?: number | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -32,6 +38,12 @@ export class IGUserProfile {
         this.isBusinessAccount = Boolean(data.is_business ?? false)
         this.categoryName = asString(data.category)
         this.externalUrl = asString(data.external_url)
+        this.email = asString(data.email)
+        this.phoneNumber = asString(data.phone_number)
+        this.birthday = asString(data.birthday)
+        this.gender = asNumber(data.gender)
+        this.publicEmail = asString(data.public_email)
+        this.accountType = asNumber(data.account_type)
     }
 
     /** Build from a raw profile payload, or from an envelope holding it in `user`. */

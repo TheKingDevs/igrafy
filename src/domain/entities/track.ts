@@ -12,6 +12,11 @@ export class IGTrack {
     public readonly audioClusterId: string | null
     public readonly coverUrl: string | null
     public readonly isExplicit: boolean
+    public readonly subtitle?: string | null
+    public readonly displayArtist?: string | null
+    public readonly hasLyrics?: boolean | null
+    public readonly allowsSaving?: boolean | null
+    public readonly progressiveDownloadUrl?: string | null
     public readonly raw: Readonly<Record<string, unknown>>
 
     public constructor(data: Record<string, unknown>) {
@@ -30,6 +35,11 @@ export class IGTrack {
             data.cover_artwork_uri ?? data.display_image_uri ?? cover.url ?? data.cover_url
         )
         this.isExplicit = data.is_explicit === true || data.explicit === true
+        this.subtitle = asString(data.subtitle)
+        this.displayArtist = asString(data.display_artist)
+        this.hasLyrics = typeof data.has_lyrics === 'boolean' ? data.has_lyrics : null
+        this.allowsSaving = typeof data.allows_saving === 'boolean' ? data.allows_saving : null
+        this.progressiveDownloadUrl = asString(data.progressive_download_url)
     }
 
     /** Build from a raw track payload, or from an envelope holding it. */
