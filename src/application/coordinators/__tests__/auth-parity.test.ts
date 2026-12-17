@@ -318,7 +318,9 @@ describe('auth session helpers', () => {
             true
         )
         assert.equal(context.requestTimeout, 5000)
-        assert.equal(context.retries, 3)
+        assert.equal(context.publicRetries, 3)
+        assert.notEqual(context.retries, 3)
+        assert.deepEqual(context.sessionRetry?.statuses, [429, 503])
         assert.throws(() => auth.setRetryConfig({ publicTransport: 'curl' }), /pinned/)
         assert.throws(
             () => auth.setRetryConfig({ publicTransportImpersonate: 'chrome' }),
