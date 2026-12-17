@@ -20,7 +20,14 @@ const info = await client.discovery.hashtagInfo('typescript')
 const recentes = await client.discovery.hashtagMediasRecent('typescript', 20)
 ```
 
-`tab` aceita apenas `top`, `recent` e `clips`; qualquer outro valor lança erro.
+`tab` aceita apenas `top`, `recent` e `clips` (tipo `HashtagTab`);
+qualquer outro valor lança erro. Variantes explícitas por superfície:
+`hashtagInfoV1()`/`hashtagInfoGql()`, `hashtagMediasV1()` e as paginadas
+`hashtagMediasV1Chunk(name, amount, tab, cursor?)` (seções privadas),
+`hashtagMediasPaginatedGql()` (GraphQL web) e `hashtagMediasPaginated()`,
+que escolhe a rota pela aba e pela sessão disponível. Todas as paginadas
+retornam `ChunkPage` (`items`/`nextMaxId`); o cursor é opaco e específico
+da variante.
 
 ## Lugares
 
@@ -41,7 +48,21 @@ const midias = await client.discovery.locationMediasTop(lugarPk, 20)
 | `locationMediasTop` / `locationMediasRecent` | `JsonRecord[]` | Atalhos por aba                     |
 | `locationComplete(location)`                 | `JsonRecord`   | Completa dados de um local          |
 | `locationStoryStickerId(location)`           | `string`       | Sticker id para stories             |
-| `locationGuides(pk)`                         | `JsonRecord[]` | Guias do local                      |
+| `locationGuides(pk)` / `locationGuidesV1(pk)` | `JsonRecord[]` | Guias do local                      |
+| `locationResolveIdentity(pkOuRegistro)`      | `JsonRecord`   | Identidade do lugar, sem inventar id |
+| `locationMediasV1Chunk(pk, amount, tab, cursor?)` | `ChunkPage` | Uma página de mídias e o cursor     |
+| `locationMediasV1` / `locationMediasTopV1` / `locationMediasRecentV1` | `JsonRecord[]` | Mídias drenadas por aba (`LocationTab`) |
+
+Quando a busca legada não devolve o `external_id` do lugar, ele pode ser
+recuperado das rotas web com a sessão salva — mas só é aceito com prova:
+pk idêntico, nome compatível e coordenadas dentro da tolerância. A fonte
+fica explícita em `external_id_source` (`facebook_places` ou
+`meta_places`, tipo `LocationExternalIdSource`); candidatos divergentes são
+rejeitados e, sem prova, nenhum id é inventado.
+`locationResolveIdentity()` expõe essa resolução sem lançar erro quando a
+prova não existe, e `client.misc.locationBuild()` monta o registro do
+lugar preservando a fonte informada. Sem sessão salva, as rotas web não
+são chamadas.
 
 ## Busca geral
 
@@ -58,6 +79,7 @@ const topGql = await client.discovery.mediaSearchTopGql('gatos', 10)
 | Método                          | Retorno             | Descrição                                    |
 | ------------------------------- | ------------------- | -------------------------------------------- |
 | `searchUsers(query)`            | `JsonRecord[]`      | Usuários (API privada)                       |
+| `searchUsersV1(query)`          | `JsonRecord[]`      | Usuários pela rota V1 (`query`)              |
 | `webSearchUsers(query)`         | `JsonRecord[]`      | Contas pela caixa de busca web (sessão)      |
 | `searchHashtags(query)`         | `JsonRecord[]`      | Hashtags                                     |
 | `searchMusic(query)`            | `JsonRecord[]`      | Faixas                                       |

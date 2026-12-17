@@ -12,7 +12,8 @@ for (const colecao of colecoes) {
 }
 ```
 
-`list()` consulta `collections/list/` com as auto-coleções e as coleções manuais.
+`list()` consulta `collections/list/` com as auto-coleções e as coleções
+manuais, seguindo a paginação `more_available`/`next_max_id` até esgotar.
 
 ## Resolver por nome
 
@@ -24,12 +25,30 @@ if (pk) {
 }
 ```
 
-| Método                          | Retorno        | Descrição                              |
-| ------------------------------- | -------------- | -------------------------------------- |
-| `list()`                        | `JsonRecord[]` | Todas as coleções                      |
-| `pkByName(name)`                | `string?`      | PK da coleção pelo nome                |
-| `medias(collectionPk, amount?)` | `JsonRecord[]` | Mídias da coleção, paginadas           |
-| `liked(amount?)`                | `JsonRecord[]` | Atalho para a coleção especial `liked` |
+| Método                                          | Retorno                | Descrição                              |
+| ----------------------------------------------- | ---------------------- | -------------------------------------- |
+| `list()`                                        | `JsonRecord[]`         | Todas as coleções, paginadas           |
+| `pkByName(name)`                                | `string?`              | PK da coleção pelo nome                |
+| `mediasChunk(collectionPk, maxId?)`             | `CollectionMediasChunk` | Uma página (`items`) e o cursor `nextMaxId` |
+| `medias(collectionPk, amount?, lastMediaPk?)`   | `JsonRecord[]`         | Mídias da coleção, paginadas           |
+| `mediasByName(name, amount?, lastMediaPk?)`     | `JsonRecord[]`         | Resolve o nome e pagina as mídias      |
+| `liked(amount?, lastMediaPk?)`                  | `JsonRecord[]`         | Atalho para a coleção especial `liked` |
+
+O roteamento de `medias()`/`mediasChunk()` depende do identificador: id
+numérico lê `feed/collection/{pk}/`, `'liked'` lê `feed/liked/` e qualquer
+outro valor lê os salvos em `feed/saved/posts/`. Cada item desembrulha o
+envelope `media` quando presente, então o retorno já é o registro da mídia.
+`lastMediaPk` é um ponto de parada exclusivo: a mídia com esse pk não entra
+no resultado. `mediasByName()` lança erro claro quando a coleção não existe.
+
+```ts
+let cursor = ''
+do {
+    const page = await client.collections.mediasChunk(pk, cursor)
+    console.log(page.items.length)
+    cursor = page.nextMaxId
+} while (cursor)
+```
 
 ## Atalhos por nome
 

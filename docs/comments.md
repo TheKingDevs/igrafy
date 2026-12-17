@@ -55,6 +55,17 @@ await client.comments.pin(pk, commentPk)
 await client.comments.bulkDelete(pk, [commentPk])
 ```
 
+## Variantes por superfície e paginação por cursor
+
+Além de `list()`/`replies()`/`likers()`, há variantes explícitas:
+`listV1()`/`listGql()`/`listPublicGql()`/`listAll()`, os chunks
+`listChunk()`/`listV1Chunk()`/`listGqlChunk()`/`listPublicGqlChunk()`/
+`repliesChunk()`/`threadedGql()`/`threadedGqlChunk()`/
+`streamCommentsV1Chunk()`, `mediaComment()` para um comentário específico,
+`likersV1()`/`likersGql()`/`likersGqlChunk()` e `checkOffensiveV2()`.
+Chunks retornam `ChunkPage` (`items`/`nextMaxId`); passe o cursor de volta
+ao mesmo método.
+
 ## Exemplo completo
 
 Veja [`examples/posts/exemplos/comentarios.ts`](../examples/posts/exemplos/comentarios.ts).

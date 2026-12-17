@@ -59,6 +59,17 @@ O fluxo segue esta ordem:
 7. Fallback `accounts/login/` apenas quando o payload contém `CAA_LOGIN_FALLBACK:`.
 
 Após o sucesso, feeds `reels_tray` e `timeline` são aquecidos de forma tolerante a falha.
+O mesmo aquecimento pode ser chamado depois com `client.loginFlow()`, e o
+feed inicial com `client.getTimelineFeed({ reason, maxId, seenPosts })`
+(paginação reutiliza os ids vistos nas respostas anteriores do processo).
+
+Se o preflight falhar, `client.lastUsdidRegistrationOutcome()` devolve o
+diagnóstico sanitizado do registro de dispositivo (`attempted`,
+`registered`, `alreadyRegistered`, código de erro GraphQL, status HTTP e
+tipo de erro, sem a mensagem do servidor). Erros de login também carregam
+esse resumo em `caaInitialOutcome`, junto de `preflight_stage`. Para
+inspecionar ou substituir a identidade guardada, use
+`client.authFlow.getUsdidSettings()`/`setUsdidSettings()`.
 
 ## Verificação em duas etapas
 
@@ -132,6 +143,24 @@ await client.authExtra.changePassword(senhaAntiga, senhaNova)
 await client.authExtra.bloksAction('com.bloks.www.ig.challenge.redirect.async', {})
 ```
 
+`client.signup` e `client.authExtra` também expõem o fluxo de challenge em
+etapas: `challengeApi()`, `challengeCaptcha()`, `challengeFlow()`,
+`challengeSubmitPhoneNumber()`, `challengeVerifySmsCaptcha()`,
+`handleChallengeResult()`, `challengeResolveSimple()` e
+`challengeResolveContactForm()`. Etapas que exigem ação manual — selfie,
+checkpoint web ou formulário de nova senha
+(`challengeResolveNewPasswordForm()`) — falham com erro claro para serem
+concluídas no app ou no fluxo web oficial, sem inventar dados. Helpers
+Bloks: `bloksApp()`, `bloksAsyncAction()`, `bloksGraphqlApp()`,
+`bloksChallengeTakeChallenge()` e `bloksFxcalLinkReelsShare()`.
+
+Captcha pode ser resolvido por um handler: defina com
+`client.setCaptchaHandler(handler)` (vale para os próximos logins e tem
+precedência sobre a opção `captchaHandler` do construtor; handler por
+chamada em `login(..., { captchaHandler })` continua vencendo), limpe com
+`client.setCaptchaHandler(null)` e resolva um desafio isolado com
+`client.captchaResolve({ siteKey, pageUrl })`.
+
 ## Cadastro
 
 `client.signupFlow` expõe `getSignupConfig`, `checkUsername`, `checkEmail`, `checkPhoneNumber`, `checkAgeEligibility`, `sendVerifyEmail`, `checkConfirmationCode`, `caaRegAsyncAction`, `challengeCodeOrRaised`, `fbDtsg` e `signupCaaEmail`.
@@ -145,6 +174,24 @@ await client.logout()
 ```
 
 `getCredentials()` devolve um resumo da sessão sem expor senha nem tokens em claro em logs. `logout()` limpa o store e emite o motivo `client_logout`.
+
+`client.relogin()` revalida a sessão guardada e a devolve se ainda estiver
+válida; se tiver expirado, exige a senha de novo
+(`client.relogin(senha)`) — senhas nunca são persistidas. Identidade atual:
+`client.authorization()`, `client.cookieDict()`, `client.token()`,
+`client.rankToken()` e `client.device()` (não registre os valores em log).
+
+## Smoke ao vivo
+
+Para validar uma conta real sem escrever nada, rode o smoke somente
+leitura (uma única tentativa de login, sem retry de throttle; em
+429/challenge ele para na etapa atual e reporta o desfecho sanitizado):
+
+```bash
+IG_TEST_USER=... IG_TEST_PASS=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+# ou, com uma sessão já válida (sem enviar senha):
+IG_SESSION_ID=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+```
 
 ## Limites observados
 

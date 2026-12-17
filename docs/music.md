@@ -67,6 +67,16 @@ await client.musicUpload.verySmallDelay()
 Os helpers de atraso usam `delay` injetado e servem para espaçar uploads em
 lotes sem depender de `setTimeout` global.
 
+## Builders de `extra_data`
+
+`clipMusicExtraData(track, options)` e `storyMusicExtraData(track, options)`
+(exportados da raiz, também em `client.mediaExtras.clipMusicExtraData()` e
+`client.stories.storyMusicExtraData()`) montam o `extra_data` que anexa uma
+faixa a um clipe ou story, preservando entradas existentes. A faixa precisa
+de `audio_asset_id` (ou `id`) e `audio_cluster_id`; opções incluem
+`audioAssetStartTime`, `overlapDuration`, `originalVolume`, `musicVolume`
+e `extraData`.
+
 ## Exemplo completo
 
 Veja [`examples/musica/exemplos/upload-com-musica.ts`](../examples/musica/exemplos/upload-com-musica.ts).

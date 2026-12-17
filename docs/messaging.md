@@ -15,6 +15,13 @@ await client.send(threadId, { type: 'reaction', emoji: '❤️', target: 'msg-12
 await client.send(threadId, { type: 'revoke', target: 'msg-123' })
 ```
 
+Texto contendo `http` é enviado como link (`broadcast/link/`, com
+`link_text` e `link_urls`), mesmo quando não há uma URL completa no texto;
+sem `http`, vai como texto comum (`broadcast/text/`). `navChain` precisa ser
+ASCII imprimível sem espaços nas pontas e, para texto/resposta/link,
+`sendAttribute` aceita apenas `message_button`, `inbox_search` ou `inbox` —
+valores inválidos lançam `TypeError` antes de qualquer requisição.
+
 ## Destinatários (`IGRecipient`)
 
 | Forma               | Exemplo                                                  |
@@ -74,7 +81,13 @@ await client.sendVideoFromFile(threadId, './video.mp4')
 await client.sendAudioFromFile(threadId, './audio.m4a')
 await client.sendDocumentFromFile(threadId, './contrato.pdf')
 await client.sendCutoutSticker(threadId, 'sticker-pk')
+await client.message.sendFile(threadId, './foto.jpg', 'photo')
+await client.message.sendFile(threadId, './video.mp4', 'video')
 ```
+
+`client.message.sendFile(to, filePath, contentType)` despacha pelo tipo
+(`'photo'` é o padrão, `'video'` envia como vídeo; tipo
+`DirectFileContentType`). Qualquer outro `contentType` lança `TypeError`.
 
 As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMedia`, `sendStickerFromFile`, ...).
 
@@ -245,6 +258,8 @@ await client.notes.delete(String(musica.id))
 
 `musicBrowser()` devolve a resposta bruta do seletor de músicas; `musicTracks()` achata as playlists
 em faixas prontas para `createMusic()`. `updateLastSeen()` marca o feed de notas como visto.
+Criação e listagem usam a bandeja do Direct em `graphql/query` e devolvem a
+nota normalizada (`id`, `text`, `note_style`); veja [Notas](./notes.md).
 
 ```ts
 // Exemplo completo: examples/mensagens/exemplos/notas.ts

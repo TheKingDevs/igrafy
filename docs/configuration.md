@@ -49,7 +49,26 @@ client.setCountry('Brasil', 55)
 client.setTimezoneOffset(-10800)
 client.setUuids({ uuid: '...', phoneId: '...', androidDeviceId: '...' })
 client.setProxy('http://usuario:senha@proxy:8080')
+client.setApp('448.0.0.0.20') // ou { appVersion, versionCode, bloksVersioningId }, ou { seed }
+client.setUserAgent('') // vazio reconstrói do dispositivo/locale; reset=true regenera ids
+client.setRetryConfig({ requestTimeout: 5000, publicRequestRetriesCount: 3 })
+client.setCountryCode(55)
+client.setTimezoneName('America/Sao_Paulo')
+client.setPushDisabled(true)
+client.setIgURur('...') // aspas ao redor são removidas
+client.setIgWwwClaim('...')
+client.setTlsVerify(true) // só confirma; false/caminho de CA é rejeitado
+client.setCaptchaHandler(async (challenge) => 'token')
 ```
+
+Os setters acima persistem com a sessão e entram no snapshot de
+`exportSettings()`/`getSettings()`. `setRetryConfig()` aplica timeout e
+orçamento de retry na hora e rejeita transportes diferentes do pinned e
+impersonação TLS. `setTlsVerify()` nunca enfraquece a verificação TLS do
+transporte pinned: para TLS próprio, injete um `fetchImpl` com a
+configuração explícita. User agents públicos são definidos com
+`client.publicApi.setPublicUserAgent(userAgent, graphqlUserAgent?)` e
+também fazem round-trip nas settings.
 
 Getters úteis: `state`, `sessionId`, `userId`, `csrfToken`, `userAgent`, `uuid`, `phoneId`, `androidDeviceId`, `appVersion`, `locale`, `proxy`, `realtimeOptions`, `logger`, `lastJson`.
 

@@ -15,6 +15,8 @@ Este índice resume a superfície pública. Para assinaturas completas, use os a
 | `igrafy/session`                                                     | Stores em memória, JSON e SQLite                                           |
 | `igrafy/realtime`                                                    | Coordenador MQTT/FBNS e transportes                                        |
 | `igrafy/types`, `igrafy/utils`, `igrafy/util`, `igrafy/coordinators` | Tipos, helpers e agrupamentos                                              |
+| `igrafy/models`                                                      | 83 interfaces `IG*Model` de payloads normalizados                          |
+| `igrafy/extractors`                                                  | 35 extractors puros `extract*` (privado, web e GraphQL)                    |
 
 ## `IGClient`
 
@@ -22,7 +24,7 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 
 ### Coordenadores (properties)
 
-`auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `instants`, `discovery`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `relationships`, `signupFlow`, `realtime`, `presence`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
+`auth`, `authExtra`, `authFlow`, `general`, `message`, `threads`, `directExtra`, `directThreads`, `account`, `users`, `posts`, `comments`, `collections`, `notes`, `stories`, `highlights`, `instants`, `discovery`, `explore`, `fundraiser`, `notifications`, `insights`, `mediaUpload`, `mediaExtras`, `musicUpload`, `misc`, `graphqlHelpers`, `relationships`, `signup`, `signupFlow`, `realtime`, `presence`, `totp`. Casos de uso: `markOnlineUseCase`, `typingEffectUseCase`, `reactionEffectUseCase`.
 
 `instants` é experimental e expõe `history(amount?, endCursor?)`, `send(source, options?)` e `delete(mediaId)`; veja [Instants](./instants.md). `notes` expõe `create(text, audience)`, `createMusic(track, options?)`, `musicBrowser()`, `musicTracks()`, `directMusicBrowser()`, `directMusicTracks()`, `list()`, `delete(noteId)` e `updateLastSeen()`; veja [Notas](./notes.md). `sendReelsAudioCard(to, source, options?)` envia o card de áudio do Reels. `sendMusicCard(...)` permanece como alias compatível de `sendReelsAudioCard(...)`; veja [Mensagens](./messaging.md). `sendDocumentFromFile(to, filePath, options?)`, `sendDocument(to, bytes, options?)` e `sendDocumentFromURL(to, url, options?)` enviam arquivos como anexo `file_attachment`; veja [Documentos no Direct](./documents.md). Para gerenciamento rápido de threads, `IGClient` também expõe `hideThread`, `updateThreadTitle`, `muteThread`, `unmuteThread`, `addThreadUsers`, `createThreadGroup`, `approveThreadRequest`, `threadTheme`, `getThreadTheme`, `selectableThreadThemes`, `listThreadThemes`, `setThreadTheme` e `changeThreadTheme`. A leitura de tema usa os campos `theme`/`theme_data` já presentes na resposta privada da thread. A listagem e a escrita seguem o contrato documentado da API privada (`direct_v2/selectable_themes/` e `direct_v2/threads/{threadId}/set_theme/{themeId}/`) e foram validadas ao vivo com sessão de teste. Temas com imagem personalizada criados no app oficial são lidos pelo tema atual, mas a criação/upload de tema customizado não tem contrato público confirmado.
 
@@ -74,8 +76,17 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 | `threadTheme(threadId)` / `getThreadTheme(threadId)`                                | Lê tema atual (`IGThreadTheme`) da resposta privada da thread                        |
 | `selectableThreadThemes()` / `listThreadThemes()`                                   | Lista temas do seletor (`IGSelectableThreadTheme[]`)                                 |
 | `setThreadTheme(threadId, themeId)` / `changeThreadTheme(...)`                      | Aplica tema documentado; escrita não validada ao vivo                                |
-| `exportSettings()` / `importSettings(value)`                                        | Exporta/importa configuração (sensível)                                              |
+| `exportSettings()` / `importSettings(value)`                                        | Exporta/importa configuração (sensível), incluindo campos de contexto                |
+| `getSettings()` / `setSettings(value)`                                              | Mesmo snapshot de settings, via `client.auth`                                        |
+| `loadSettings(path)` / `dumpSettings(path)`                                         | Lê/grava settings em JSON; gravação com permissão `0600`                             |
+| `authorization()` / `cookieDict()` / `token()` / `rankToken()` / `device()`         | Identidade da sessão atual (sensível: não registrar em log)                          |
+| `relogin(password?, options?)`                                                      | Revalida a sessão guardada ou entra de novo com a senha                              |
+| `loginFlow()` / `getTimelineFeed(options?)`                                         | Aquecimento pós-login e feed inicial (`feed/timeline/`)                              |
+| `lastUsdidRegistrationOutcome()`                                                    | Diagnóstico sanitizado do registro de dispositivo no preflight CAA                   |
+| `setCaptchaHandler(handler)` / `captchaResolve(details?)`                           | Handler de captcha de runtime e resolução manual de um desafio                       |
 | `setDevice`, `setLocale`, `setCountry`, `setTimezoneOffset`, `setUuids`, `setProxy` | Configuração em runtime                                                              |
+| `setApp`, `setUserAgent`, `setRetryConfig`, `setCountryCode`, `setTimezoneName`, `setPushDisabled`, `setIgURur`, `setIgWwwClaim` | Setters persistidos com a sessão                                      |
+| `setTlsVerify(verify)`                                                              | Só confirma `true`; enfraquecer TLS é rejeitado                                      |
 | `getLoginThrottleRetry()`                                                           | Consulta a política de retry/throttle de login configurada                           |
 | `onAny(listener)`                                                                   | Escuta todos os eventos emitidos; útil para debug/interceptação                      |
 | `setHttpCapture(enabled, options?)`                                                 | Captura `raw_request`/`raw_response`; `raw: true` expõe corpos sem filtro (sensível) |
@@ -106,6 +117,23 @@ O `IGClient` expõe ações administrativas de Direct:
 
 Esses métodos usam endpoints privados do Direct e devem ser validados em ambiente controlado.
 
+## Modelos, extractors e variantes paginadas
+
+Os payloads normalizados têm tipos próprios: 83 interfaces `IG*Model`
+(usuário, mídia, story e Direct) em `igrafy/models` e 35 extractors puros
+`extract*` em `igrafy/extractors` — por exemplo `extractUserV1`,
+`extractMediaGql`, `extractDirectThread` e `extractStoryWeb`. Extractors
+toleram payloads parciais devolvendo modelos com valores padrão e só lançam
+erro quando um identificador essencial está ausente. Modelos e extractors
+também são exportados da raiz (`igrafy`).
+
+Listagens paginadas por cursor retornam `ChunkPage<T>` (`items` e
+`nextMaxId` opcional): passe `nextMaxId` de volta ao mesmo método até ele
+sumir. Cursores são opacos e específicos de cada variante (V1, GraphQL,
+seções) — não misture cursores entre métodos. `collectChunks(fetchChunk,
+amount?)` drena um método chunk até `amount` itens, página vazia ou cursor
+repetido/ausente.
+
 ## Erros
 
 `InstagramError` é a base. Especializações comuns: `ClientThrottledError`, `ClientLoginRequired`, `ChallengeRequired`, `TwoFactorRequired`, `ReloginAttemptExceeded`, `UnsupportedError`, `ValidationError`. Helpers: `errorFromResponse`, `toError`, `isRetryableSendError`.
@@ -113,8 +141,8 @@ Esses métodos usam endpoints privados do Direct e devem ser validados em ambien
 ## HTTP e transportes
 
 - `PrivateApi.request(endpoint, data?, options?)`, `headers(url)`.
-- `PublicApi.request/head/topSearch/graphqlRequest/docIdGraphqlRequest`.
-- `GraphQlApi.privateRequest/wwwRequest/queryRequest`.
+- `PublicApi.request/head/topSearch/graphqlRequest/docIdGraphqlRequest`, além das variantes dedicadas `publicRequest`, `publicHead` (sem seguir redirect por padrão), `publicGraphqlRequest`, `publicDocIdGraphqlRequest`, `locationFeed(locationId, count?, endCursor?)` e `setPublicUserAgent(userAgent, graphqlUserAgent?)`.
+- `GraphQlApi.privateRequest/wwwRequest/queryRequest` e `privateGraphqlRequest(data, headers?, domain?)` para o GraphQL privado.
 - `createNodeHttpTransport(options)` — HTTP/HTTPS/HTTP2 por ALPN, proxy, redirects e compressão via builtins.
 - `createFetchHttpTransport(fetchImpl?)` — adaptador sobre `fetch`.
 - `normalizeCurlOptions(options)` valida opções curl conhecidas e separa as não suportadas; `nodeTlsOptions(verify)` resolve TLS.

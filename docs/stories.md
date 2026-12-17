@@ -50,6 +50,16 @@ const varios = await client.stories.downloadMany(userId, './saida', 10)
 
 `pkFromUrl` extrai o PK de URLs no formato `.../stories/<usuario>/<pk>/`.
 
+## Variantes por superfície e paginação por cursor
+
+Variantes explícitas: `infoV1()`, `userStoriesV1()`/`userStoriesGql()`,
+`usersStoriesGql()` para vários perfis, `archiveDaysV1()`/
+`archiveDaysPaginatedV1()`, `archiveStoriesV1()` e os chunks
+`viewersChunk()`/`likersChunk()` (`ChunkPage` com `items`/`nextMaxId`).
+Para anexar música a um story, `storyMusicExtraData(track, options)` monta
+o `extra_data` (`music_burnin_params`/`music_params`) preservando `edits`
+existentes.
+
 ## Exemplo completo
 
 Veja [`examples/stories/exemplos/stories-e-destaques.ts`](../examples/stories/exemplos/stories-e-destaques.ts).
