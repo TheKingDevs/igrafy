@@ -1,3 +1,4 @@
+import { CollectionNotFound } from '@domain/errors.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { withDefaultData } from '@application/ports/private-api.js'
@@ -117,7 +118,7 @@ export class MiscExtrasCoordinator {
         )
         const found = collections.find((item) => item.name === name)
         const id = found?.collection_id ?? found?.pk ?? found?.id
-        if (id === undefined) throw new Error(`Collection not found: ${name}`)
+        if (id === undefined) throw new CollectionNotFound(`Collection not found: ${name}`)
         return this.collectionMediasV1(String(id), amount)
     }
 

@@ -84,18 +84,21 @@ export class MessageSender {
         const retryDelayMs = options.retryDelayMs ?? this.deps.retryDelayMs ?? 0
         const ackTimeoutMs = options.ackTimeoutMs ?? this.deps.ackTimeoutMs
 
-        const result = await retryOperation(() => this.execute(prepared, options, ackTimeoutMs), {
-            maxAttempts: attempts,
-            retryDelayMs,
-            isRetryable: isRetryableSendError,
-            onRetry: (error, attempt) => {
-                this.deps.logger.warn('retrying direct send', {
-                    attempt,
-                    endpoint: prepared.endpoint,
-                    error: (error as Error).message
-                })
+        const result = await retryOperation(
+            (attempt) => this.execute(prepared, options, ackTimeoutMs, attempt),
+            {
+                maxAttempts: attempts,
+                retryDelayMs,
+                isRetryable: isRetryableSendError,
+                onRetry: (error, attempt) => {
+                    this.deps.logger.warn('retrying direct send', {
+                        attempt,
+                        endpoint: prepared.endpoint,
+                        error: (error as Error).message
+                    })
+                }
             }
-        })
+        )
         if (!options.quiet) {
             if (resolvedContent.type === 'reaction') {
                 this.deps.emit('message_reaction', {
@@ -610,16 +613,22 @@ export class MessageSender {
     private async execute(
         prepared: PreparedSend,
         options: IGSendMessageOptions,
-        ackTimeoutMs?: number
+        ackTimeoutMs?: number,
+        attempt = 1
     ): Promise<IGMessagePublishResult> {
+        // The ack deadline and the caller's signal both apply; neither
+        // silently replaces the other.
+        const signals = [
+            options.signal,
+            ackTimeoutMs ? AbortSignal.timeout(ackTimeoutMs) : undefined
+        ].filter((signal): signal is AbortSignal => signal !== undefined)
         const request = () =>
             this.deps.api.request(prepared.endpoint, {
                 data: prepared.data,
                 signed: prepared.signed,
                 params: prepared.params,
                 headers: options.headers as Record<string, string> | undefined,
-                signal:
-                    options.signal ?? (ackTimeoutMs ? AbortSignal.timeout(ackTimeoutMs) : undefined)
+                signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0]
             })
 
         let response: Record<string, unknown>
@@ -647,7 +656,7 @@ export class MessageSender {
         return {
             id: message?.id ?? prepared.clientContext,
             threadId: message?.threadId ?? prepared.threadId,
-            attempts: 1,
+            attempts: attempt,
             status: String(response.status ?? 'ok'),
             clientContext: prepared.clientContext,
             message

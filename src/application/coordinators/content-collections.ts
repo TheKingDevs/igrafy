@@ -1,3 +1,4 @@
+import { CollectionNotFound } from '@domain/errors.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { asArray, asRecord } from '@shared/utils.js'
@@ -133,7 +134,7 @@ export class CollectionsCoordinator {
         lastMediaPk?: string | number
     ): Promise<JsonRecord[]> {
         const pk = await this.pkByName(name)
-        if (pk === undefined) throw new Error(`Collection not found: ${name}`)
+        if (pk === undefined) throw new CollectionNotFound(`Collection not found: ${name}`)
         return this.medias(pk, amount, lastMediaPk)
     }
 

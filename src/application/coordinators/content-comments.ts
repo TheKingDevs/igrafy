@@ -1,3 +1,4 @@
+import { ChallengeError, FeedbackRequired, LoginRequired } from '@domain/errors.js'
 import { createHmac, randomInt } from 'node:crypto'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
@@ -50,7 +51,8 @@ const THREADED_COMMENTS_DOC_ID = '7171917939589632'
 const COMMENT_LIKERS_GQL_QUERY_HASH = '5f0b1f6281e72053cbc07909c8d154ae'
 
 /** Typing breadcrumb the mobile client attaches to a new comment. */
-const userBreadcrumb = (size: number): string => {
+/** Exported for wire-format tests; see {@link userBreadcrumb} usage. */
+export const userBreadcrumb = (size: number): string => {
     const elapsed = randomInt(500, 1500) + size * randomInt(500, 1500)
     const events = Math.max(1, Math.round(size / randomInt(3, 6)))
     const data = `${size} ${elapsed} ${events} ${Date.now()}`
@@ -333,7 +335,16 @@ export class CommentsCoordinator {
     public async listAll(mediaId: string | number, amount = 20): Promise<JsonRecord[]> {
         try {
             return await this.listGql(mediaId, amount)
-        } catch {
+        } catch (error) {
+            // Auth/challenge outcomes are real answers, not route
+            // failures: never swallow them into a silent second route.
+            if (
+                error instanceof ChallengeError ||
+                error instanceof LoginRequired ||
+                error instanceof FeedbackRequired
+            ) {
+                throw error
+            }
             return this.listV1(mediaId, amount)
         }
     }
