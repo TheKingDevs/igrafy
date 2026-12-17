@@ -96,6 +96,14 @@ export interface UsdidRegistrationOutcome {
 /** Preflight stage that stopped a CAA login before credentials were sent. */
 export type CaaPreflightStage = 'usdid' | 'aac' | 'attestation'
 
+/**
+ * Sanitized name of the CAA step most recently attempted. Diagnostic
+ * only: it names the step, never a payload, token or server message, so
+ * a bare HTTP status (for example a 404 that may mask a challenge) can
+ * be attributed to the exact request that produced it.
+ */
+export type CaaStage = 'usdid' | 'process' | 'attestation' | 'oauth' | 'send'
+
 /** Persisted device-identity settings; contains private key material. */
 export interface UsdidSettings {
     readonly usdid?: string
@@ -526,6 +534,7 @@ export class AuthFlowCoordinator {
     private lastCaaResult: JsonRecord = {}
     private lastUsdidOutcome?: UsdidRegistrationOutcome
     private lastPreflightStage?: CaaPreflightStage
+    private lastStage?: CaaStage
     private twoFactorState: {
         entryContext: string
         pickerParams?: JsonRecord
@@ -550,6 +559,11 @@ export class AuthFlowCoordinator {
     /** Stage that stopped the most recent CAA preflight, when it failed. */
     public lastCaaPreflightStage(): CaaPreflightStage | undefined {
         return this.lastPreflightStage
+    }
+
+    /** Sanitized name of the CAA step most recently attempted. */
+    public lastCaaStage(): CaaStage | undefined {
+        return this.lastStage
     }
 
     /** Open the two-step verification entrypoint for the current context. */
@@ -740,6 +754,7 @@ export class AuthFlowCoordinator {
     /** Run device registration, client data, attestation and OAuth preflight. */
     public async caaLoginPrepare(email: string): Promise<boolean> {
         this.lastPreflightStage = undefined
+        this.lastStage = undefined
         let usdidOk = true
         if (this.registered()) {
             this.lastUsdidOutcome = {
@@ -751,6 +766,7 @@ export class AuthFlowCoordinator {
             // key is stored, even though registration itself is skipped.
             this.refreshUsdidHeaderFromSession()
         } else {
+            this.lastStage = 'usdid'
             usdidOk = await this.usdidRegister().catch((error: unknown) => {
                 this.lastPreflightStage = 'usdid'
                 throw error
@@ -759,11 +775,18 @@ export class AuthFlowCoordinator {
         // No early return on a rejected registration or a missing access
         // context: attestation always runs, OAuth runs whenever an access
         // context was issued, and readiness is decided only at the end.
+        // Each step is named before it runs so a bare HTTP status from
+        // any of them is attributable without retaining server text.
+        this.lastStage = 'process'
         await this.caaProcessClientData()
         this.setSessionValue('attestationChallengeNonce', '')
         this.setSessionValue('attestationKeyNonce', '')
+        this.lastStage = 'attestation'
         await this.requestAttestation()
-        if (this.aac()) await this.caaOAuthTokenFetch(this.aac(), email)
+        if (this.aac()) {
+            this.lastStage = 'oauth'
+            await this.caaOAuthTokenFetch(this.aac(), email)
+        }
         const ready = Boolean(this.aac() && this.attestationNonce())
         if (!ready) {
             this.lastPreflightStage = !usdidOk ? 'usdid' : !this.aac() ? 'aac' : 'attestation'
@@ -812,6 +835,7 @@ export class AuthFlowCoordinator {
         const serverOverrides = asRecord(options.clientData?.server_params)
         const nonce = this.attestationNonce()
 
+        this.lastStage = 'send'
         const response = await this.bloksRequest(
             'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/',
             {
@@ -924,6 +948,7 @@ export class AuthFlowCoordinator {
                 two_step: {},
                 reason: 'CAA preflight did not return account access and attestation data',
                 ...(this.lastPreflightStage ? { preflight_stage: this.lastPreflightStage } : {}),
+                ...(this.lastStage ? { caa_stage: this.lastStage } : {}),
                 ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
             }
         }
@@ -965,6 +990,7 @@ export class AuthFlowCoordinator {
             result,
             two_step: twoStep,
             reason: success ? '' : String(twoStep.reason ?? 'CAA login did not return a session'),
+            ...(this.lastStage ? { caa_stage: this.lastStage } : {}),
             ...(this.lastUsdidOutcome ? { usdid: { ...this.lastUsdidOutcome } } : {})
         }
     }
@@ -1611,6 +1637,7 @@ export class AuthFlowCoordinator {
         this.lastCaaResult = {}
         this.lastUsdidOutcome = undefined
         this.lastPreflightStage = undefined
+        this.lastStage = undefined
         this.twoFactorState = {
             entryContext: '',
             methods: [],

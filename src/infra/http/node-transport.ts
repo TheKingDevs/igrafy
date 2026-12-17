@@ -260,6 +260,14 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
     const targetPort = url.port ? Number(url.port) : isHttps ? 443 : 80
     const path = `${url.pathname}${url.search}`
     const requestHeaders = { ...headers }
+    // Buffered bodies carry their exact length on every embedded
+    // transport; without one, Node would frame the request as chunked,
+    // which strict form endpoints do not always accept. A stale caller
+    // length without a body is dropped for the same reason.
+    for (const key of Object.keys(requestHeaders)) {
+        if (key.toLowerCase() === 'content-length') delete requestHeaders[key]
+    }
+    if (body !== undefined) requestHeaders['content-length'] = String(body.byteLength)
     const proxyUrl = resolveProxyForUrl(url, config.proxyUrl)
     // Without a proxy, validate DNS and pin the connection to the answers.
     // With one, the proxy resolves the destination and the origin resolver
@@ -717,11 +725,22 @@ const http2SessionFor = async (
     return session
 }
 
-/** Flatten request headers, dropping the ones HTTP/2 forbids. */
+/**
+ * Flatten request headers, dropping the ones HTTP/2 forbids.
+ *
+ * A buffered body always carries its exact `content-length`: the header
+ * is optional in HTTP/2, but form endpoints behind strict edges expect
+ * the same framing the HTTP/1.1 transports (and the Android client these
+ * headers imitate) send, and a caller-supplied length that disagrees
+ * with the buffered body is never the truth. Without a body, a stale
+ * caller-supplied length is dropped instead of describing bytes that
+ * will not be sent.
+ */
 const http2RequestHeaders = (
     url: URL,
     method: string,
-    headers: Readonly<Record<string, string>>
+    headers: Readonly<Record<string, string>>,
+    body: Buffer | undefined
 ): Record<string, string> => {
     const result: Record<string, string> = {
         ':method': method,
@@ -730,8 +749,11 @@ const http2RequestHeaders = (
         ':authority': url.host
     }
     for (const [key, value] of Object.entries(headers)) {
-        if (!HTTP2_FORBIDDEN_HEADERS.has(key.toLowerCase())) result[key] = value
+        const lower = key.toLowerCase()
+        if (HTTP2_FORBIDDEN_HEADERS.has(lower) || lower === 'content-length') continue
+        result[key] = value
     }
+    if (body !== undefined) result['content-length'] = String(body.byteLength)
     return result
 }
 
@@ -794,7 +816,7 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): Http2Fetc
     ): Promise<Response> => {
         const session = await http2SessionFor(sessions, url, currentOptions(), signal)
         return new Promise<Response>((resolve, reject) => {
-            const stream = session.request(http2RequestHeaders(url, method, headers))
+            const stream = session.request(http2RequestHeaders(url, method, headers, body))
             const chunks: Buffer[] = []
             let status = 0
             let responseHeaders: IncomingHttpHeaders = {}

@@ -100,11 +100,13 @@ describe('live smoke client options', () => {
             screen: 'challenge/42',
             methods: ['sms'],
             preflight_stage: 'aac',
+            caa_stage: 'process',
             usdid: { attempted: true, registered: false, note: 'segredo' }
         })
         assert.deepEqual(clean, {
             logged_in: false,
             preflight_stage: 'aac',
+            caa_stage: 'process',
             usdid: { attempted: true, registered: false }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))

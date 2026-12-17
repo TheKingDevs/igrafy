@@ -25,7 +25,8 @@ describe('createHttp2FetchImpl', () => {
                     ':status': 200,
                     'content-type': 'application/json',
                     'x-echo-method': String(headers[':method'] ?? ''),
-                    'x-echo-header': String(headers['x-test-header'] ?? '')
+                    'x-echo-header': String(headers['x-test-header'] ?? ''),
+                    'x-echo-content-length': String(headers['content-length'] ?? '')
                 })
                 stream.end(JSON.stringify({ ok: true, body }))
             })
@@ -44,14 +45,20 @@ describe('createHttp2FetchImpl', () => {
         assert.equal(get.status, 200)
         assert.equal(get.headers.get('x-echo-method'), 'GET')
         assert.equal(get.headers.get('x-echo-header'), 'hello')
+        assert.equal(get.headers.get('x-echo-content-length'), '')
         assert.deepEqual(await get.json(), { ok: true, body: '' })
 
+        // A buffered form body carries its exact content-length, like the
+        // HTTP/1.1 transports: strict form edges answer 404 to the same
+        // POST framed without it. A caller length that disagrees with
+        // the buffered body is overwritten, never trusted.
         const post = await http2Fetch(`http://127.0.0.1:${port}/echo`, {
             method: 'POST',
-            headers: { 'content-type': 'text/plain' },
+            headers: { 'content-type': 'text/plain', 'content-length': '999' },
             body: 'payload'
         })
         assert.equal(post.status, 200)
+        assert.equal(post.headers.get('x-echo-content-length'), '7')
         assert.deepEqual(await post.json(), { ok: true, body: 'payload' })
     })
 
@@ -80,6 +87,9 @@ describe('createHttp2FetchImpl', () => {
         await assert.rejects(
             () =>
                 createHttp2FetchImpl({
+                    // '' disables environment-proxy parity: with a proxy the
+                    // origin resolver is never called, by design.
+                    proxyUrl: '',
                     resolver: async () => [{ address: '169.254.169.254', family: 4 }]
                 })('https://cdn.example.test/'),
             /resolves to 169\.254\.169\.254/

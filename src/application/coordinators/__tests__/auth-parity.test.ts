@@ -146,6 +146,31 @@ describe('USDID registration diagnostic', () => {
         assert.equal(auth.lastUsdidRegistrationOutcome()?.graphqlErrorCode, 4789001)
     })
 
+    it('names the exact CAA step that answered a bare 404', async () => {
+        const session = makeSession()
+        session.userId = undefined
+        ;(session as Record<string, unknown>).usdidRegistered = true
+        const { auth } = makeAuth(async (call) => {
+            if (call.endpoint.includes('process_client_data_and_redirect')) {
+                throw new InstagramError('Not Found', { status: 'fail' }, 404)
+            }
+            return { status: 'ok' }
+        }, session)
+        const error = await auth.login('someone', 'password').then(
+            () => null,
+            (caught: unknown) => caught
+        )
+        assert.ok(error instanceof InstagramError)
+        assert.equal(error.status, 404)
+        assert.equal(error.caaInitialOutcome?.status, 404)
+        assert.equal(error.caaInitialOutcome?.caa_stage, 'process')
+        assert.deepEqual(error.caaInitialOutcome?.usdid, {
+            attempted: false,
+            registered: true,
+            alreadyRegistered: true
+        })
+    })
+
     it('round-trips USDID settings and clears the cached header', () => {
         const { flow, context, session } = makeFlow(async () => ({ status: 'ok' }))
         assert.deepEqual(flow.getUsdidSettings(), {})

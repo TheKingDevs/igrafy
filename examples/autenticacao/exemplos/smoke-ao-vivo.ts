@@ -109,6 +109,15 @@ export const sanitizeCaaOutcome = (
     ) {
         out.preflight_stage = value.preflight_stage
     }
+    if (
+        value.caa_stage === 'usdid' ||
+        value.caa_stage === 'process' ||
+        value.caa_stage === 'attestation' ||
+        value.caa_stage === 'oauth' ||
+        value.caa_stage === 'send'
+    ) {
+        out.caa_stage = value.caa_stage
+    }
     if (typeof value.error_type === 'string' && /^[a-z0-9_.-]{1,64}$/.test(value.error_type)) {
         out.error_type = value.error_type
     }

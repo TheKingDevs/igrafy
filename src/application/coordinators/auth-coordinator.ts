@@ -301,10 +301,12 @@ export class AuthCoordinator {
             // HTTP) still carries its sanitized outcome into the summary.
             const usdid = sanitizeUsdidOutcome(flow.lastUsdidRegistrationOutcome())
             const stage = flow.lastCaaPreflightStage()
-            if (usdid || stage) {
+            const caaStage = flow.lastCaaStage()
+            if (usdid || stage || caaStage) {
                 caaOutcome = {
                     ...(caaOutcome ?? {}),
                     ...(stage ? { preflight_stage: stage } : {}),
+                    ...(caaStage ? { caa_stage: caaStage } : {}),
                     ...(usdid ? { usdid } : {})
                 }
             }
@@ -1591,6 +1593,15 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         value.preflight_stage === 'attestation'
     ) {
         summary.preflight_stage = value.preflight_stage
+    }
+    if (
+        value.caa_stage === 'usdid' ||
+        value.caa_stage === 'process' ||
+        value.caa_stage === 'attestation' ||
+        value.caa_stage === 'oauth' ||
+        value.caa_stage === 'send'
+    ) {
+        summary.caa_stage = value.caa_stage
     }
     const usdid = sanitizeUsdidOutcome(value.usdid)
     if (usdid) summary.usdid = usdid
