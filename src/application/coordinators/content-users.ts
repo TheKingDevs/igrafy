@@ -14,6 +14,8 @@ import {
     type JsonRecord
 } from './content-shared.js'
 import {
+    collectChunks,
+    cursorString,
     edgeNodes,
     hasPrivateAuth,
     nestedRecord,
@@ -482,45 +484,38 @@ export class UsersCoordinator {
         maxId?: string,
         order?: string
     ): Promise<ChunkPage> {
-        const items: JsonRecord[] = []
-        const seen = new Set<string>()
-        let cursor = maxId
-        for (let page = 0; page < 200; page += 1) {
-            const count =
-                maxAmount > 0
-                    ? Math.min(Math.max(maxAmount - items.length, 1), MAX_USER_COUNT)
-                    : MAX_USER_COUNT
-            const params: Record<string, string | number | undefined> = {
-                count,
-                rank_token: this.deps.session.uuids.uuid,
-                search_surface: 'follow_list_page',
-                query: '',
-                enable_groups: 'true',
-                max_id: cursor
-            }
-            if (order) params.order = order
-            const response = await get(
-                this.deps.api,
-                `friendships/${String(userId)}/${kind}/`,
-                params
-            )
-            for (const entry of asArray(response.users)) {
-                const user = asRecord(entry)
-                const pk = String(user.pk ?? user.id ?? '')
-                if (pk && seen.has(pk)) continue
-                if (pk) seen.add(pk)
-                items.push(user)
-            }
-            const next = response.next_max_id
-            cursor = typeof next === 'string' && next ? next : undefined
-            if (!cursor || (maxAmount > 0 && items.length >= maxAmount)) break
+        // A chunk is exactly one server page; draining is the caller's
+        // job (the non-chunk variants do it through collectChunks).
+        const count = maxAmount > 0 ? Math.min(maxAmount, MAX_USER_COUNT) : MAX_USER_COUNT
+        const params: Record<string, string | number | undefined> = {
+            count,
+            rank_token: this.deps.session.uuids.uuid,
+            search_surface: 'follow_list_page',
+            query: '',
+            enable_groups: 'true',
+            max_id: maxId
         }
-        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
+        if (order) params.order = order
+        const response = await get(this.deps.api, `friendships/${String(userId)}/${kind}/`, params)
+        const seen = new Set<string>()
+        const items: JsonRecord[] = []
+        for (const entry of asArray(response.users)) {
+            const user = asRecord(entry)
+            const pk = String(user.pk ?? user.id ?? '')
+            if (pk && seen.has(pk)) continue
+            if (pk) seen.add(pk)
+            items.push(user)
+        }
+        return {
+            items: sliceAmount(items, maxAmount || undefined),
+            nextMaxId: cursorString(response.next_max_id)
+        }
     }
 
     /**
-     * One chunk of followers from the private route (deduplicated, up to
-     * `maxAmount` when given) plus the cursor for the next chunk.
+     * One page of followers from the private route (deduplicated within
+     * the page, up to `maxAmount` when given) plus the cursor for the
+     * next page. Pass `nextMaxId` back as `maxId` to continue.
      */
     public followersV1Chunk(
         userId: string | number,
@@ -532,13 +527,11 @@ export class UsersCoordinator {
     }
 
     /** Followers from the private route, drained through {@link followersV1Chunk}. */
-    public async followersV1(
-        userId: string | number,
-        amount = 0,
-        order?: string
-    ): Promise<JsonRecord[]> {
-        const chunk = await this.followersV1Chunk(userId, amount, undefined, order)
-        return sliceAmount(chunk.items, amount || undefined)
+    public followersV1(userId: string | number, amount = 0, order?: string): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followersV1Chunk(userId, 0, cursor, order),
+            amount || undefined
+        )
     }
 
     /** One chunk of following from the private route, with cursor. */
@@ -551,9 +544,11 @@ export class UsersCoordinator {
     }
 
     /** Following from the private route, drained through {@link followingV1Chunk}. */
-    public async followingV1(userId: string | number, amount = 0): Promise<JsonRecord[]> {
-        const chunk = await this.followingV1Chunk(userId, amount)
-        return sliceAmount(chunk.items, amount || undefined)
+    public followingV1(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followingV1Chunk(userId, 0, cursor),
+            amount || undefined
+        )
     }
 
     private async friendshipListGqlChunk(
@@ -562,34 +557,28 @@ export class UsersCoordinator {
         maxAmount = 0,
         endCursor?: string
     ): Promise<ChunkPage> {
-        const items: JsonRecord[] = []
-        let cursor = endCursor
-        for (let page = 0; page < 200; page += 1) {
-            const variables: JsonRecord = {
-                id: String(userId),
-                include_reel: true,
-                fetch_mutual: false,
-                first: kind === 'followers' ? 12 : 24
-            }
-            if (cursor) variables.after = cursor
-            const data = await publicGraphqlQueryHash(
-                this.deps.api,
-                this.deps.session,
-                kind === 'followers' ? FOLLOWERS_GQL_QUERY_HASH : FOLLOWING_GQL_QUERY_HASH,
-                variables
-            )
-            const user = asRecord(data.user)
-            if (Object.keys(user).length === 0 && items.length === 0) {
-                throw new Error(`User not found: ${String(userId)}`)
-            }
-            const connection = asRecord(
-                kind === 'followers' ? user.edge_followed_by : user.edge_follow
-            )
-            items.push(...edgeNodes(connection))
-            cursor = pageInfoCursor(connection)
-            if (!cursor || (maxAmount > 0 && items.length >= maxAmount)) break
+        const variables: JsonRecord = {
+            id: String(userId),
+            include_reel: true,
+            fetch_mutual: false,
+            first: kind === 'followers' ? 12 : 24
         }
-        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
+        if (endCursor) variables.after = endCursor
+        const data = await publicGraphqlQueryHash(
+            this.deps.api,
+            this.deps.session,
+            kind === 'followers' ? FOLLOWERS_GQL_QUERY_HASH : FOLLOWING_GQL_QUERY_HASH,
+            variables
+        )
+        const user = asRecord(data.user)
+        if (Object.keys(user).length === 0) {
+            throw new Error(`User not found: ${String(userId)}`)
+        }
+        const connection = asRecord(kind === 'followers' ? user.edge_followed_by : user.edge_follow)
+        return {
+            items: sliceAmount(edgeNodes(connection), maxAmount || undefined),
+            nextMaxId: pageInfoCursor(connection)
+        }
     }
 
     /** One chunk of followers from the web GraphQL route, with cursor. */
@@ -602,9 +591,11 @@ export class UsersCoordinator {
     }
 
     /** Followers from the web GraphQL route. */
-    public async followersGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
-        const chunk = await this.followersGqlChunk(userId, amount)
-        return sliceAmount(chunk.items, amount || undefined)
+    public followersGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followersGqlChunk(userId, 0, cursor),
+            amount || undefined
+        )
     }
 
     /** One chunk of following from the web GraphQL route, with cursor. */
@@ -617,9 +608,11 @@ export class UsersCoordinator {
     }
 
     /** Following from the web GraphQL route. */
-    public async followingGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
-        const chunk = await this.followingGqlChunk(userId, amount)
-        return sliceAmount(chunk.items, amount || undefined)
+    public followingGql(userId: string | number, amount = 0): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.followingGqlChunk(userId, 0, cursor),
+            amount || undefined
+        )
     }
 
     /**
@@ -627,27 +620,26 @@ export class UsersCoordinator {
      * Requires a signed-in session.
      */
     public async followRequestsChunk(maxAmount = 0, maxId?: string): Promise<ChunkPage> {
-        if (!this.deps.session.userId) throw new Error('followRequestsChunk requires login')
-        const items: JsonRecord[] = []
-        const seen = new Set<string>()
-        let cursor = maxId
-        for (let page = 0; page < 200; page += 1) {
-            const response = await get(this.deps.api, 'friendships/pending/', {
-                count: maxAmount || MAX_USER_COUNT,
-                max_id: cursor
-            })
-            for (const entry of asArray(response.users)) {
-                const user = asRecord(entry)
-                const pk = String(user.pk ?? user.id ?? '')
-                if (pk && seen.has(pk)) continue
-                if (pk) seen.add(pk)
-                items.push(user)
-            }
-            const next = response.next_max_id
-            cursor = typeof next === 'string' && next ? next : undefined
-            if (!cursor || (maxAmount > 0 && items.length >= maxAmount)) break
+        if (!this.deps.session.userId && !this.deps.session.cookies.sessionid) {
+            throw new Error('followRequestsChunk requires login')
         }
-        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
+        const response = await get(this.deps.api, 'friendships/pending/', {
+            count: maxAmount > 0 ? Math.min(maxAmount, MAX_USER_COUNT) : MAX_USER_COUNT,
+            max_id: maxId
+        })
+        const seen = new Set<string>()
+        const items: JsonRecord[] = []
+        for (const entry of asArray(response.users)) {
+            const user = asRecord(entry)
+            const pk = String(user.pk ?? user.id ?? '')
+            if (pk && seen.has(pk)) continue
+            if (pk) seen.add(pk)
+            items.push(user)
+        }
+        return {
+            items: sliceAmount(items, maxAmount || undefined),
+            nextMaxId: cursorString(response.next_max_id)
+        }
     }
 
     public async approveRequest(userId: string | number): Promise<boolean> {

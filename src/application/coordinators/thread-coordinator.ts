@@ -251,7 +251,7 @@ export class ThreadCoordinator {
         if (!ids.length) throw new InstagramError('user_ids cannot be empty')
         return this.deps.api.request('direct_v2/threads/get_by_participants/', {
             params: {
-                recipient_users: JSON.stringify(ids.map((id) => Number(id) || id)),
+                recipient_users: `[${ids.map((id) => (/^\d+$/.test(String(id)) ? String(id).replace(/^0+(?=\d)/, '') : JSON.stringify(String(id)))).join(',')}]`,
                 seq_id: 2580572,
                 limit: 20
             }
@@ -425,7 +425,7 @@ export class ThreadCoordinator {
             _uid: this.deps.session.userId ?? '0',
             client_context: generateUuid(),
             is_partnership_folder: 'false',
-            recipient_users: JSON.stringify(ids.map((id) => Number(id) || id)),
+            recipient_users: `[${ids.map((id) => (/^\d+$/.test(String(id)) ? String(id).replace(/^0+(?=\d)/, '') : JSON.stringify(String(id)))).join(',')}]`,
             thread_title: title
         })
         return String(json.thread_id ?? asRecord(json.thread).thread_id ?? '')

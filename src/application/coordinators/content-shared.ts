@@ -257,7 +257,10 @@ export const extractItems = (value: unknown, keys: readonly string[] = ['items']
 export const extractNextMaxId = (value: unknown): string | undefined => {
     const record = asRecord(value)
     const next = record.next_max_id ?? record.nextMaxId ?? record.max_id
-    return typeof next === 'string' && next.length > 0 ? next : undefined
+    if (typeof next === 'string') return next.length > 0 ? next : undefined
+    if (typeof next === 'number' && Number.isFinite(next)) return String(next)
+    if (typeof next === 'bigint') return next.toString()
+    return undefined
 }
 
 /** One page of a cursor-paginated feed. */
@@ -279,8 +282,8 @@ export async function* paginateAsync(
     keys: readonly string[] = ['items'],
     nextKeyCandidates: readonly string[] = ['next_max_id', 'nextMaxId']
 ): AsyncGenerator<Page<JsonRecord>, void, undefined> {
-    const limit = amount === undefined ? undefined : Math.max(0, amount)
-    if (limit === 0) return
+    // Uniform amount semantics: omitted or 0 means all available.
+    const limit = amount === undefined || amount === 0 ? undefined : Math.max(0, amount)
     let remaining = limit
     let maxId: string | undefined
     const seenCursors = new Set<string>()
@@ -307,6 +310,10 @@ export async function* paginateAsync(
             const value = asRecord(page)[key]
             if (typeof value === 'string' && value.length > 0) {
                 next = value
+                break
+            }
+            if (typeof value === 'number' && Number.isFinite(value)) {
+                next = String(value)
                 break
             }
         }

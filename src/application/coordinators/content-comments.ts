@@ -38,6 +38,13 @@ export interface StreamCommentsPage {
     readonly maxId?: string
 }
 
+const cursorText = (value: unknown): string | undefined =>
+    typeof value === 'string' && value
+        ? value
+        : typeof value === 'number' && Number.isFinite(value)
+          ? String(value)
+          : undefined
+
 const MEDIA_COMMENTS_DOC_ID = '6974885689225067'
 const THREADED_COMMENTS_DOC_ID = '7171917939589632'
 const COMMENT_LIKERS_GQL_QUERY_HASH = '5f0b1f6281e72053cbc07909c8d154ae'
@@ -150,8 +157,8 @@ export class CommentsCoordinator {
     }
 
     /**
-     * One chunk of comments from the private route, following headload
-     * pages until `maxAmount` is reached; the cursor is the next `min_id`.
+     * One page of comments from the private route; the cursor is the
+     * next `min_id` while more headload pages exist.
      */
     public async listChunk(
         mediaId: string | number,
@@ -159,19 +166,21 @@ export class CommentsCoordinator {
         minId?: string
     ): Promise<ChunkPage> {
         const id = mediaIdToPk(mediaId)
-        const items: JsonRecord[] = []
-        let cursor = minId
-        for (let page = 0; page < 200; page += 1) {
-            const response = await get(this.deps.api, `media/${id}/comments/`, {
-                min_id: cursor
-            })
-            items.push(...asArray(response.comments).map((item) => asRecord(item)))
-            const next = response.next_min_id
-            cursor = typeof next === 'string' && next ? next : undefined
-            if (!response.has_more_headload_comments || !cursor) break
-            if (maxAmount > 0 && items.length >= maxAmount) break
+        const response = await get(this.deps.api, `media/${id}/comments/`, {
+            min_id: minId
+        })
+        const items = asArray(response.comments).map((item) => asRecord(item))
+        const next = response.next_min_id
+        const cursor =
+            typeof next === 'string' && next
+                ? next
+                : typeof next === 'number' && Number.isFinite(next)
+                  ? String(next)
+                  : undefined
+        return {
+            items: sliceAmount(items, maxAmount || undefined),
+            nextMaxId: response.has_more_headload_comments ? cursor : undefined
         }
-        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
     }
 
     /**
@@ -194,8 +203,8 @@ export class CommentsCoordinator {
         const nextMax = response.next_max_id ?? response.max_id
         return {
             items: asArray(response.comments).map((item) => asRecord(item)),
-            minId: typeof nextMin === 'string' && nextMin ? nextMin : undefined,
-            maxId: typeof nextMax === 'string' && nextMax ? nextMax : undefined
+            minId: cursorText(nextMin),
+            maxId: cursorText(nextMax)
         }
     }
 
@@ -398,7 +407,11 @@ export class CommentsCoordinator {
             comment_text: text
         }
         if (repliedToCommentId !== undefined) {
-            data.replied_to_comment_id = Number(repliedToCommentId)
+            data.replied_to_comment_id =
+                typeof repliedToCommentId === 'number' ||
+                Number.isSafeInteger(Number(repliedToCommentId))
+                    ? Number(repliedToCommentId)
+                    : String(repliedToCommentId)
         }
         const response = await postWithDefaults(this.deps, `media/${id}/comment/`, data)
         const comment = asRecord(response.comment)

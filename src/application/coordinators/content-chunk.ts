@@ -24,8 +24,24 @@ export const hasSavedWebSession = (session: SessionData): boolean =>
     Boolean(session.cookies.sessionid)
 
 /**
+ * Normalize a server cursor to its exact string form. Numeric cursors are
+ * preserved digit-for-digit (never dropped, never rounded through a
+ * float when they arrive as strings); empty/absent cursors are `undefined`.
+ */
+export const cursorString = (value: unknown): string | undefined => {
+    if (typeof value === 'string') return value ? value : undefined
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    if (typeof value === 'bigint') return value.toString()
+    return undefined
+}
+
+/**
  * Drain a chunk method into a flat list, stopping at `amount` items, on an
  * empty page, or on a repeated/absent cursor (at most 200 pages).
+ *
+ * Amount semantics are uniform across the client: `amount` omitted or
+ * `0` means "all available"; a positive amount caps the result. Items
+ * repeated across pages (same `pk`/`id`) are deduplicated.
  */
 export const collectChunks = async (
     fetchChunk: (cursor?: string) => Promise<ChunkPage>,
@@ -35,10 +51,19 @@ export const collectChunks = async (
     if (limit === 0) return []
     const items: JsonRecord[] = []
     const seenCursors = new Set<string>()
+    const seenItems = new Set<string>()
     let cursor: string | undefined
     for (let page = 0; page < 200; page += 1) {
         const chunk = await fetchChunk(cursor)
-        items.push(...chunk.items)
+        for (const item of chunk.items) {
+            const key = item.pk ?? item.id
+            if (typeof key === 'string' || typeof key === 'number') {
+                const marker = String(key)
+                if (seenItems.has(marker)) continue
+                seenItems.add(marker)
+            }
+            items.push(item)
+        }
         if (limit !== undefined && items.length >= limit) return items.slice(0, limit)
         if (!chunk.items.length || !chunk.nextMaxId || seenCursors.has(chunk.nextMaxId)) break
         seenCursors.add(chunk.nextMaxId)
@@ -47,7 +72,7 @@ export const collectChunks = async (
     return limit === undefined ? items : items.slice(0, limit)
 }
 
-/** Slice a page to `amount` when a positive amount was requested. */
+/** Slice to a positive `amount`; omitted/`0` keeps everything (see above). */
 export const sliceAmount = (items: JsonRecord[], amount?: number): JsonRecord[] =>
     amount === undefined || amount === 0 ? items : items.slice(0, Math.max(0, amount))
 

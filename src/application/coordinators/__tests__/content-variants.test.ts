@@ -200,15 +200,29 @@ describe('user variants', () => {
             return { users: [{ pk: 2 }, { pk: 3 }] }
         })
         const users = new UsersCoordinator({ api, session: makeSession() })
+        // A chunk is one page only; the cursor continues it.
         const chunk = await users.followersV1Chunk(7, 0)
         assert.deepEqual(
             chunk.items.map((user) => user.pk),
-            [1, 2, 3]
+            [1, 2]
         )
-        assert.equal(chunk.nextMaxId, undefined)
+        assert.equal(chunk.nextMaxId, 'next-1')
+        assert.equal(calls.length, 1)
         assert.equal(calls[0]?.endpoint, 'friendships/7/followers/')
         assert.equal(paramsOf(calls[0]).count, 200)
+        const second = await users.followersV1Chunk(7, 0, chunk.nextMaxId)
+        assert.deepEqual(
+            second.items.map((user) => user.pk),
+            [2, 3]
+        )
         assert.equal(paramsOf(calls[1]).max_id, 'next-1')
+        // The drained variant follows cursors and deduplicates.
+        page = 0
+        const drained = await users.followersV1(7, 0)
+        assert.deepEqual(
+            drained.map((user) => user.pk),
+            [1, 2, 3]
+        )
 
         page = 0
         const following = await users.followingV1(7, 2)
@@ -289,7 +303,7 @@ describe('user variants', () => {
         const chunk = await relationships.followersPrivateGqlChunk(7)
         assert.deepEqual(chunk.items, [{ pk: 1 }])
         assert.equal(chunk.nextMaxId, 'next-1')
-        assert.deepEqual(await relationships.followersPrivateGql(7), [{ pk: 1 }, { pk: 1 }])
+        assert.deepEqual(await relationships.followersPrivateGql(7), [{ pk: 1 }])
         assert.deepEqual(await relationships.followingPrivateGql(7, 1), [{ pk: 1 }])
         const followingChunk = await relationships.followingPrivateGqlChunk(7, 0, 'next-1')
         assert.equal(followingChunk.nextMaxId, undefined)
@@ -496,8 +510,9 @@ describe('comment variants', () => {
         const chunk = await comments.listChunk(55, 20)
         assert.deepEqual(
             chunk.items.map((item) => item.pk),
-            [1, 2]
+            [1]
         )
+        assert.equal(chunk.nextMaxId, 'min-2')
         const v1 = await comments.listV1Chunk(55)
         assert.equal(v1.minId, 'min-2')
         assert.equal(v1.maxId, 'max-2')

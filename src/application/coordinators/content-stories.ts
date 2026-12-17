@@ -358,29 +358,32 @@ export class StoriesCoordinator {
         likersOnly: boolean
     ): Promise<ChunkPage> {
         const id = mediaIdToPk(storyPk)
-        const items: JsonRecord[] = []
+        const response = await get(this.deps.api, `media/${id}/list_reel_media_viewer/`, {
+            supported_capabilities_new: SUPPORTED_CAPABILITIES,
+            max_id: maxId || undefined
+        })
         const seen = new Set<string>()
-        let cursor: string | undefined = maxId || undefined
-        for (let page = 0; page < 200; page += 1) {
-            const response = await get(this.deps.api, `media/${id}/list_reel_media_viewer/`, {
-                supported_capabilities_new: SUPPORTED_CAPABILITIES,
-                max_id: cursor
-            })
-            for (const entry of asArray(response.viewers ?? response.users)) {
-                const viewer = asRecord(entry)
-                if (likersOnly && viewer.has_liked !== true) continue
-                const user = likersOnly ? asRecord(viewer.user) : viewer
-                const record = Object.keys(user).length > 0 ? user : viewer
-                const pk = String(record.pk ?? record.id ?? '')
-                if (pk && seen.has(pk)) continue
-                if (pk) seen.add(pk)
-                items.push(record)
-            }
-            const next = response.next_max_id
-            cursor = typeof next === 'string' && next ? next : undefined
-            if (!cursor || (maxAmount > 0 && items.length >= maxAmount)) break
+        const items: JsonRecord[] = []
+        for (const entry of asArray(response.viewers ?? response.users)) {
+            const viewer = asRecord(entry)
+            if (likersOnly && viewer.has_liked !== true) continue
+            const user = likersOnly ? asRecord(viewer.user) : viewer
+            const record = Object.keys(user).length > 0 ? user : viewer
+            const pk = String(record.pk ?? record.id ?? '')
+            if (pk && seen.has(pk)) continue
+            if (pk) seen.add(pk)
+            items.push(record)
         }
-        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
+        const next = response.next_max_id
+        return {
+            items: sliceAmount(items, maxAmount || undefined),
+            nextMaxId:
+                typeof next === 'string' && next
+                    ? next
+                    : typeof next === 'number' && Number.isFinite(next)
+                      ? String(next)
+                      : undefined
+        }
     }
 
     /**

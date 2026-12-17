@@ -722,7 +722,8 @@ const jsonIds = (ids: ReadonlyArray<string | number>): string =>
 const jsonId = (value: string): string =>
     /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : JSON.stringify(value)
 
-const numericId = (value: string): string | number => (/^\d+$/.test(value) ? Number(value) : value)
+const numericId = (value: string): string | number =>
+    /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : value
 
 export const mediaTypeFromMime = (mimeType: string): 'image' | 'video' | 'audio' | 'document' => {
     if (mimeType.startsWith('image/')) return 'image'

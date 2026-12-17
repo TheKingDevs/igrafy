@@ -38,8 +38,14 @@ export class CollectionsCoordinator {
             collections.push(...asArray(response.items).map((item) => asRecord(item)))
             if (!response.more_available) break
             const next = response.next_max_id ?? response.max_id
-            if (typeof next !== 'string' || next.length === 0 || next === maxId) break
-            maxId = next
+            const cursor =
+                typeof next === 'string' && next
+                    ? next
+                    : typeof next === 'number' && Number.isFinite(next)
+                      ? String(next)
+                      : ''
+            if (!cursor || cursor === maxId) break
+            maxId = cursor
         }
         return collections
     }
@@ -76,7 +82,15 @@ export class CollectionsCoordinator {
             return asRecord(record.media ?? record)
         })
         const next = response.next_max_id ?? response.max_id
-        return { items, nextMaxId: typeof next === 'string' ? next : '' }
+        return {
+            items,
+            nextMaxId:
+                typeof next === 'string'
+                    ? next
+                    : typeof next === 'number' && Number.isFinite(next)
+                      ? String(next)
+                      : ''
+        }
     }
 
     /**
@@ -89,8 +103,8 @@ export class CollectionsCoordinator {
         amount?: number,
         lastMediaPk?: string | number
     ): Promise<JsonRecord[]> {
-        const limit = amount === undefined ? undefined : Math.max(0, Math.trunc(amount))
-        if (limit === 0) return []
+        const limit =
+            amount === undefined || amount === 0 ? undefined : Math.max(0, Math.trunc(amount))
         const stopPk = lastMediaPk === undefined ? '' : String(lastMediaPk).split('_')[0]
         const results: JsonRecord[] = []
         let maxId = ''

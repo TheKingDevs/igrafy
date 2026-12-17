@@ -123,7 +123,7 @@ const graphqlRoot = (response: JsonRecord, field: string): JsonRecord => {
 }
 
 const limitUsers = (record: JsonRecord, amount?: number): JsonRecord =>
-    amount === undefined
+    amount === undefined || amount === 0
         ? record
         : { ...record, users: asArray(record.users).slice(0, Math.max(0, amount)) }
 
