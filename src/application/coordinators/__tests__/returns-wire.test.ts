@@ -15,10 +15,7 @@ describe('wire format', () => {
         assert.equal(trailing, '')
         const data = Buffer.from(encoded, 'base64').toString('utf8')
         assert.match(data, /^12 \d+ \d+ \d+$/)
-        assert.equal(
-            signature,
-            createHmac('sha256', 'iN4$aGr0m').update(data).digest('base64')
-        )
+        assert.equal(signature, createHmac('sha256', 'iN4$aGr0m').update(data).digest('base64'))
     })
 
     it('generates uuids with version and variant bits', () => {

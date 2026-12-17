@@ -13,11 +13,16 @@ describe('transport proofs', () => {
                 headers: { location: 'https://169.254.169.254/latest/meta-data/' }
             })) as unknown as typeof fetch
         await assert.rejects(
-            fetchWithValidatedRedirects(fetchImpl, 'https://www.instagram.com/start', {}, {
-                validateUrl: (next) => {
-                    assertSafeHttpUrl(next.toString(), { requireHttps: true })
+            fetchWithValidatedRedirects(
+                fetchImpl,
+                'https://www.instagram.com/start',
+                {},
+                {
+                    validateUrl: (next) => {
+                        assertSafeHttpUrl(next.toString(), { requireHttps: true })
+                    }
                 }
-            }),
+            ),
             /private|reserved|not allowed/i
         )
     })

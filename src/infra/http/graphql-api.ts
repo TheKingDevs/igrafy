@@ -1,7 +1,7 @@
 import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
 import type { RequestContext } from './private-api.js'
 import { PrivateApi } from './private-api.js'
-import { ClientGraphqlError, errorFromResponse, InstagramError } from '@domain/errors.js'
+import { ClientGraphqlError, errorFromResponse } from '@domain/errors.js'
 import { asArray, asRecord, compactJson } from '@utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '@shared/url-guard.js'
 import {
