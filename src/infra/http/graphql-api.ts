@@ -167,6 +167,24 @@ export class GraphQlApi {
     }
 
     /**
+     * Dedicated private GraphQL helper: POST a raw form payload to the
+     * private GraphQL endpoint (`https://{domain}/api/graphql`) with the
+     * signed-session headers. `fb_api_req_friendly_name` in `data` is
+     * mirrored to `X-FB-Friendly-Name`; GraphQL `errors`/`status: fail`
+     * responses throw the mapped Instagram error.
+     */
+    public privateGraphqlRequest(
+        data: Readonly<Record<string, unknown>>,
+        headers?: Readonly<Record<string, string>>,
+        domain?: string
+    ): Promise<Record<string, unknown>> {
+        return this.privateRequest(data, {
+            ...(headers ? { headers } : {}),
+            ...(domain ? { domain } : {})
+        })
+    }
+
+    /**
      * POST to `https://www.instagram.com/graphql_www` with `fb_dtsg`/`lsd`
      * tokens taken from the context when available. No login is required.
      */

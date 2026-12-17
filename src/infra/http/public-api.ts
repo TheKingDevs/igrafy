@@ -37,6 +37,10 @@ export interface PublicRequestOptions {
     readonly returnJson?: boolean
     readonly followRedirects?: boolean
     readonly signal?: AbortSignal
+    /** Per-call retry budget override (0–10); defaults to the context budget. */
+    readonly retriesCount?: number
+    /** Extra headers merged over the defaults (alias of `headers`). */
+    readonly updateHeaders?: Readonly<Record<string, string>>
 }
 
 /** Options for doc-id based public GraphQL calls. */
@@ -128,6 +132,8 @@ const normalizeForm = (fields: Readonly<Record<string, unknown>>): Record<string
 export interface FetchJsonRecordOptions {
     /** Follow redirects manually, revalidating each hop. Defaults to true. */
     readonly followRedirects?: boolean
+    /** Retry budget override; defaults to the context budget. */
+    readonly retries?: number
     /** Throw to reject a redirect destination (allowlist, HTTPS, private). */
     readonly validateRedirectUrl?: (url: URL, previous: URL) => void
     readonly maxRedirects?: number
@@ -152,7 +158,7 @@ export const fetchJsonRecord = async (
         }
         init = { ...init, body: Buffer.concat(chunks) }
     }
-    const attempts = Math.max(1, Math.floor(context.retries ?? 0) + 1)
+    const attempts = Math.max(1, Math.floor(options.retries ?? context.retries ?? 0) + 1)
     let last: PublicFetchResult | undefined
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -247,7 +253,7 @@ export class PublicApi {
         const headers: Record<string, string> = {
             Accept: '*/*',
             'Accept-Language': 'en-US',
-            'User-Agent': this.context.userAgent || 'Mozilla/5.0'
+            'User-Agent': this.context.publicUserAgent || this.context.userAgent || 'Mozilla/5.0'
         }
         const cookie = cookieHeader(this.context.cookies)
         if (cookie) headers.Cookie = cookie
@@ -307,6 +313,7 @@ export class PublicApi {
             headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
         }
         safeMerge(headers, sanitizeRecord(options.headers ?? {}))
+        safeMerge(headers, sanitizeRecord(options.updateHeaders ?? {}))
 
         const params: Record<string, PublicQueryValue> = sanitizeRecord(
             options.params ?? {}
@@ -348,9 +355,18 @@ export class PublicApi {
             ;(init as RequestInit & { dispatcher?: unknown }).dispatcher = this.context.proxyAgent
         }
 
+        if (
+            options.retriesCount !== undefined &&
+            (!Number.isInteger(options.retriesCount) ||
+                options.retriesCount < 0 ||
+                options.retriesCount > 10)
+        ) {
+            throw new InstagramError('retriesCount must be an integer between 0 and 10')
+        }
         const { response, text, json } = await fetchJsonRecord(this.context, requestUrl, init, {
             followRedirects: options.followRedirects !== false,
             preserveCredentialsOnRedirect: true,
+            ...(options.retriesCount !== undefined ? { retries: options.retriesCount } : {}),
             validateRedirectUrl: (next) => {
                 assertSafeHttpUrl(next.toString(), {
                     allowedHosts: [this.context.domain],
@@ -367,21 +383,34 @@ export class PublicApi {
     public async graphqlRequest(
         variables: Record<string, unknown>,
         queryHash?: string,
-        queryId?: string
+        queryId?: string,
+        options: {
+            readonly data?: Readonly<Record<string, unknown>>
+            readonly params?: Readonly<Record<string, PublicQueryValue>>
+            readonly headers?: Readonly<Record<string, string>>
+        } = {}
     ): Promise<Record<string, unknown>> {
         if (!queryHash && !queryId) {
             throw new InstagramError('graphqlRequest requires a queryHash or queryId')
         }
-        const params: Record<string, PublicQueryValue> = { variables: compactJson(variables) }
+        const params: Record<string, PublicQueryValue> = {
+            ...(options.params ?? {}),
+            variables: compactJson(variables)
+        }
         if (queryHash) params.query_hash = queryHash
         if (queryId) params.query_id = queryId
 
         const body = await this.request(GRAPHQL_QUERY_URL, {
             params,
+            ...(options.data ? { data: options.data } : {}),
             headers: {
                 'X-IG-App-ID': WEB_APP_ID,
                 'X-ASBD-ID': WEB_ASBD_ID,
-                Referer: INSTAGRAM_WWW_URL
+                Referer: INSTAGRAM_WWW_URL,
+                ...(this.context.publicGraphqlUserAgent
+                    ? { 'User-Agent': this.context.publicGraphqlUserAgent }
+                    : {}),
+                ...(options.headers ?? {})
             }
         })
         if (body.status !== 'ok') {
@@ -450,6 +479,73 @@ export class PublicApi {
             )
         }
         return asRecord(body.data)
+    }
+
+    /**
+     * Set the user agent for public web requests, and optionally a distinct
+     * one for public GraphQL requests. Stored on the request context.
+     */
+    public setPublicUserAgent(userAgent: string, graphqlUserAgent?: string): boolean {
+        this.context.publicUserAgent = userAgent
+        this.context.publicGraphqlUserAgent = graphqlUserAgent
+        return true
+    }
+
+    /** Dedicated HEAD helper; redirects are not followed unless requested. */
+    public publicHead(url: string, followRedirects = false): Promise<Record<string, unknown>> {
+        return this.head(url, followRedirects)
+    }
+
+    /**
+     * Dedicated public request helper with a per-call retry budget
+     * (`retriesCount`, 0–10) and header overrides (`updateHeaders`).
+     */
+    public publicRequest(
+        url: string,
+        options: PublicRequestOptions = {}
+    ): Promise<Record<string, unknown>> {
+        return this.request(url, options)
+    }
+
+    /** Dedicated legacy public GraphQL helper; returns the `data` object. */
+    public publicGraphqlRequest(
+        variables: Record<string, unknown>,
+        queryHash?: string,
+        queryId?: string,
+        options: {
+            readonly data?: Readonly<Record<string, unknown>>
+            readonly params?: Readonly<Record<string, PublicQueryValue>>
+            readonly headers?: Readonly<Record<string, string>>
+        } = {}
+    ): Promise<Record<string, unknown>> {
+        return this.graphqlRequest(variables, queryHash, queryId, options)
+    }
+
+    /** Dedicated doc-id public GraphQL helper; returns the `data` object. */
+    public publicDocIdGraphqlRequest(
+        docId: string,
+        variables: Record<string, unknown>,
+        options: DocIdGraphQlRequestOptions = {}
+    ): Promise<Record<string, unknown>> {
+        return this.docIdGraphqlRequest(docId, variables, options)
+    }
+
+    /**
+     * Public location feed through the legacy GraphQL query hash.
+     * Returns the `location` object; `count` is capped at 50.
+     */
+    public async locationFeed(
+        locationId: string | number,
+        count = 16,
+        endCursor?: string
+    ): Promise<Record<string, unknown>> {
+        if (!Number.isInteger(count) || count < 1 || count > 50) {
+            throw new InstagramError('Count cannot be greater than 50')
+        }
+        const variables: Record<string, unknown> = { id: locationId, first: count }
+        if (endCursor) variables.after = endCursor
+        const data = await this.publicGraphqlRequest(variables, '1b84447a4d8b6d6d0426fefb34514485')
+        return asRecord(data.location)
     }
 
     /** Anonymous web search; works with an empty cookie jar. */

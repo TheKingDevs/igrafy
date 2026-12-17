@@ -460,7 +460,8 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                 assert.ok(error instanceof BadPassword)
                 assert.deepEqual(error.caaInitialOutcome, {
                     logged_in: false,
-                    reason: 'CAA login did not return a session'
+                    reason: 'CAA login did not return a session',
+                    usdid: { attempted: true, registered: true }
                 })
                 assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('caa-session'))
                 return true
