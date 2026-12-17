@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
@@ -7,6 +7,12 @@ import { instagramWebGraphqlUrl } from '@shared/instagram-links.js'
 import type { HttpClientPort } from '@application/ports/http-client.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { isRecord } from '@utils/record.js'
+import { asArray } from '@shared/utils.js'
+import {
+    clipMusicExtraData,
+    type MusicExtraDataOptions,
+    type MusicTrackInput
+} from './music-extra-data.js'
 import {
     asJsonRecord,
     asJsonRecords,
@@ -45,6 +51,12 @@ export interface CrosspostOptions {
 export interface FbCrosspostOptions extends CrosspostOptions {
     readonly audienceType?: string
     readonly xpostSurface?: string
+}
+
+/** Options for the download-by-pk helpers. */
+export interface DownloadByPkOptions {
+    /** When false, an existing target file is kept and returned as-is. */
+    readonly overwrite?: boolean
 }
 
 /** Optional cursors accepted by the generic search-tab endpoint. */
@@ -762,6 +774,29 @@ export class MediaExtrasCoordinator {
         return asJsonRecord(media.user)
     }
 
+    /**
+     * Link a target reel ("Watch Next") from a media item; dedicated name
+     * for the two-argument form of {@link linkReel}.
+     */
+    public mediaLinkReel(
+        mediaId: string | number,
+        targetMediaId: string | number,
+        linkName = 'Watch Next'
+    ): Promise<boolean> {
+        return this.linkReel(mediaId, targetMediaId, linkName)
+    }
+
+    /**
+     * Build the `extra_data` payload that attaches a music track to a clip
+     * upload. Pure builder; see `music-extra-data.ts` for the shape.
+     */
+    public clipMusicExtraData(
+        track: MusicTrackInput,
+        options: MusicExtraDataOptions = {}
+    ): JsonRecord {
+        return clipMusicExtraData(track, options)
+    }
+
     public async pinnedMedias(userId: string | number, amount?: number): Promise<JsonRecord[]> {
         const response = await get(
             this.deps.api,
@@ -807,16 +842,31 @@ export class MediaExtrasCoordinator {
         })
     }
 
-    private async saveUrl(url: string, folder?: string, filename?: string): Promise<string> {
+    private async saveUrl(
+        url: string,
+        folder?: string,
+        filename?: string,
+        overwrite = true
+    ): Promise<string> {
+        const name = safeFilename(filename ?? 'media.bin')
+        const target = folder ? join(folder, name) : name
+        if (!overwrite && filename) {
+            try {
+                await access(target)
+                return target
+            } catch {
+                // Target does not exist yet; download below.
+            }
+        }
         const resolved = await resolveMedia(url, this.deps.context.fetchImpl, {
             allowLocalPaths: false
         })
-        const name = safeFilename(filename ?? resolved.filename ?? 'media.bin')
-        const target = folder ? join(folder, name) : name
+        const finalName = safeFilename(filename ?? resolved.filename ?? 'media.bin')
+        const finalTarget = folder ? join(folder, finalName) : finalName
         if (folder) await mkdir(folder, { recursive: true })
-        // `name` is reduced to a single segment by `safeFilename`.
-        await writeFile(target, resolved.data)
-        return target
+        // `finalName` is reduced to a single segment by `safeFilename`.
+        await writeFile(finalTarget, resolved.data)
+        return finalTarget
     }
 
     public photoDownloadByUrl(url: string, folder?: string): Promise<string> {
@@ -829,6 +879,152 @@ export class MediaExtrasCoordinator {
 
     public clipDownloadByUrl(url: string, filename = '', folder = ''): Promise<string> {
         return this.saveUrl(url, folder, filename || undefined)
+    }
+
+    private async mediaInfoByPk(mediaPk: string | number): Promise<JsonRecord> {
+        const response = await get(this.deps.api, `media/${mediaIdToPk(mediaPk)}/info/`)
+        const media = extractItems(response)[0] ?? response
+        if (Object.keys(media).length === 0) {
+            throw new Error(`Media not found: ${mediaIdToPk(mediaPk)}`)
+        }
+        return media
+    }
+
+    private static bestVersionUrl(versions: unknown): string | undefined {
+        const records = asArray(versions).map((item) => asJsonRecord(item))
+        records.sort(
+            (a, b) =>
+                Number(b.width ?? 0) * Number(b.height ?? 0) -
+                Number(a.width ?? 0) * Number(a.height ?? 0)
+        )
+        for (const record of records) {
+            if (typeof record.url === 'string' && record.url) return record.url
+        }
+        return undefined
+    }
+
+    private static photoUrl(media: JsonRecord): string | undefined {
+        if (typeof media.thumbnail_url === 'string' && media.thumbnail_url) {
+            return media.thumbnail_url
+        }
+        return MediaExtrasCoordinator.bestVersionUrl(asJsonRecord(media.image_versions2).candidates)
+    }
+
+    private static videoUrl(media: JsonRecord): string | undefined {
+        if (typeof media.video_url === 'string' && media.video_url) return media.video_url
+        return MediaExtrasCoordinator.bestVersionUrl(media.video_versions)
+    }
+
+    private static downloadFilename(media: JsonRecord, pk: string, url: string): string {
+        const username = asJsonRecord(media.user).username
+        const base = typeof username === 'string' && username ? `${username}_${pk}` : pk
+        const extension = /\.([A-Za-z0-9]+)(?:\?|$)/.exec(new URL(url).pathname)?.[1]
+        return extension ? `${base}.${extension}` : base
+    }
+
+    /**
+     * Download a photo by media pk into `folder` as `{username}_{pk}.jpg`
+     * (extension taken from the media URL). Throws when the media is not a
+     * photo or has no image URL.
+     */
+    public async photoDownload(
+        mediaPk: string | number,
+        folder = '',
+        options: DownloadByPkOptions = {}
+    ): Promise<string> {
+        const pk = mediaIdToPk(mediaPk)
+        const media = await this.mediaInfoByPk(pk)
+        if (Number(media.media_type) !== 1) throw new Error('Must be a photo')
+        const url = MediaExtrasCoordinator.photoUrl(media)
+        if (!url) throw new Error('Photo thumbnail URL is empty')
+        return this.saveUrl(
+            url,
+            folder || undefined,
+            MediaExtrasCoordinator.downloadFilename(media, pk, url),
+            options.overwrite ?? true
+        )
+    }
+
+    /**
+     * Download a video by media pk into `folder` as `{username}_{pk}.mp4`
+     * (extension taken from the media URL). Throws when the media is not a
+     * video or has no video URL.
+     */
+    public async videoDownload(
+        mediaPk: string | number,
+        folder = '',
+        options: DownloadByPkOptions = {}
+    ): Promise<string> {
+        const pk = mediaIdToPk(mediaPk)
+        const media = await this.mediaInfoByPk(pk)
+        if (Number(media.media_type) !== 2) throw new Error('Must be a video')
+        const url = MediaExtrasCoordinator.videoUrl(media)
+        if (!url) throw new Error('Video URL is empty')
+        return this.saveUrl(
+            url,
+            folder || undefined,
+            MediaExtrasCoordinator.downloadFilename(media, pk, url),
+            options.overwrite ?? true
+        )
+    }
+
+    /** Download a clip (reel) by media pk; same route as {@link videoDownload}. */
+    public clipDownload(
+        mediaPk: string | number,
+        folder = '',
+        options: DownloadByPkOptions = {}
+    ): Promise<string> {
+        return this.videoDownload(mediaPk, folder, options)
+    }
+
+    /** Download an IGTV video by media pk; same route as {@link videoDownload}. */
+    public igtvDownload(
+        mediaPk: string | number,
+        folder = '',
+        options: DownloadByPkOptions = {}
+    ): Promise<string> {
+        return this.videoDownload(mediaPk, folder, options)
+    }
+
+    /**
+     * Download every album (carousel) resource by media pk into `folder`,
+     * named `{username}_{resourcePk}` with the URL extension.
+     */
+    public async albumDownload(
+        mediaPk: string | number,
+        folder = '',
+        options: DownloadByPkOptions = {}
+    ): Promise<string[]> {
+        const media = await this.mediaInfoByPk(mediaPk)
+        if (Number(media.media_type) !== 8) throw new Error('Must be an album')
+        const resources = extractItems(media, ['resources', 'carousel_media'])
+        if (!resources.length) throw new Error('Media is not an album')
+        const paths: string[] = []
+        for (const resource of resources) {
+            const type = Number(resource.media_type)
+            const url =
+                type === 2
+                    ? MediaExtrasCoordinator.videoUrl(resource)
+                    : type === 1
+                      ? MediaExtrasCoordinator.photoUrl(resource)
+                      : undefined
+            if (!url) {
+                throw new Error(`Unknown album resource media type: ${String(resource.media_type)}`)
+            }
+            const resourcePk = mediaIdToPk(String(resource.pk ?? resource.id ?? ''))
+            const owner = Object.keys(asJsonRecord(resource.user)).length
+                ? resource
+                : { ...resource, user: media.user }
+            paths.push(
+                await this.saveUrl(
+                    url,
+                    folder || undefined,
+                    MediaExtrasCoordinator.downloadFilename(owner, resourcePk, url),
+                    options.overwrite ?? true
+                )
+            )
+        }
+        return paths
     }
 
     public async albumDownloadByUrls(
@@ -858,9 +1054,9 @@ export class MediaExtrasCoordinator {
         for (const resource of resources) {
             const url =
                 resource.media_type === 2 || resource.media_type === '2'
-                    ? resource.video_url
-                    : resource.thumbnail_url
-            if (typeof url !== 'string') {
+                    ? MediaExtrasCoordinator.videoUrl(resource)
+                    : MediaExtrasCoordinator.photoUrl(resource)
+            if (!url) {
                 throw new Error('Album resource has no downloadable URL')
             }
             paths.push(await this.saveUrl(url, folder))

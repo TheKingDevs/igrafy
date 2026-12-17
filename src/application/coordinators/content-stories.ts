@@ -7,6 +7,13 @@ import type { PrivateApiPort } from '@application/ports/private-api.js'
 import { INSTAGRAM_PUBLIC_GRAPHQL_URL } from '@shared/instagram-links.js'
 import { asArray, asRecord } from '@shared/utils.js'
 import { resolveMedia, safeFilename } from '@infra/media/media.js'
+import { IG_SUPPORTED_CAPABILITIES } from '@infra/config/constants.js'
+import { collectChunks, sliceAmount, type ChunkPage } from './content-chunk.js'
+import {
+    storyMusicExtraData,
+    type MusicExtraDataOptions,
+    type MusicTrackInput
+} from './music-extra-data.js'
 import {
     boolFromStatus,
     get,
@@ -27,6 +34,7 @@ export interface StoriesCoordinatorDependencies extends ContentCoordinatorDepend
 
 const STORIES_WEB_DOC_ID = '29184890191114309'
 const STORIES_WEB_FRIENDLY_NAME = 'PolarisStoriesV3ReelPageStandaloneQuery'
+const SUPPORTED_CAPABILITIES = JSON.stringify(IG_SUPPORTED_CAPABILITIES)
 
 export class StoriesCoordinator {
     public constructor(private readonly deps: StoriesCoordinatorDependencies) {}
@@ -77,6 +85,107 @@ export class StoriesCoordinator {
         return amount === undefined ? stories : stories.slice(0, Math.max(0, amount))
     }
 
+    /**
+     * Story info resolved through the author's story reel: the full media id
+     * (`pk_userPk`) selects the author, a bare pk is first resolved through
+     * {@link info}. Throws when the story is not in the author's reel.
+     */
+    public async infoV1(storyPk: string | number): Promise<JsonRecord> {
+        const raw = String(storyPk)
+        let pk = mediaIdToPk(raw)
+        let userId = raw.includes('_') ? raw.split('_')[1] : undefined
+        if (!userId) {
+            const media = await this.info(pk)
+            const user = asRecord(media.user)
+            userId = String(user.pk ?? user.id ?? '')
+            pk = mediaIdToPk(String(media.pk ?? media.id ?? pk))
+        }
+        if (!userId) throw new Error(`Story not found: ${raw}`)
+        const stories = await this.userStoriesV1(userId)
+        const found = stories.find(
+            (story) => mediaIdToPk(String(story.pk ?? story.id ?? '')) === pk
+        )
+        if (!found) throw new Error(`Story not found: ${raw}`)
+        return found
+    }
+
+    /**
+     * A user's stories from the private `feed/user/{id}/story/` route with
+     * the supported-capabilities parameter.
+     */
+    public async userStoriesV1(userId: string | number, amount?: number): Promise<JsonRecord[]> {
+        const response = await get(this.deps.api, `feed/user/${String(userId)}/story/`, {
+            supported_capabilities_new: SUPPORTED_CAPABILITIES
+        })
+        const reel = asRecord(response.reel)
+        const stories = asArray(reel.items).map((item) => asRecord(item))
+        return amount === undefined ? stories : stories.slice(0, Math.max(0, amount))
+    }
+
+    /**
+     * Stories for several users from the web GraphQL route (batches of 25),
+     * one record per author with its `stories` list attached. Requires a
+     * saved web session.
+     */
+    public async usersStoriesGql(
+        userIds: ReadonlyArray<string | number>,
+        amount = 0
+    ): Promise<JsonRecord[]> {
+        if (userIds.length === 0) return []
+        const publicApi = this.deps.publicApi
+        if (!publicApi) throw new Error('usersStoriesGql requires a PublicApi instance')
+        const users: JsonRecord[] = []
+        for (let start = 0; start < userIds.length; start += 25) {
+            const batch = userIds.slice(start, start + 25).map(String)
+            const data = await publicApi.docIdGraphqlRequest(
+                STORIES_WEB_DOC_ID,
+                {
+                    reel_ids_arr: batch,
+                    __relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider: true
+                },
+                {
+                    url: INSTAGRAM_PUBLIC_GRAPHQL_URL,
+                    referer: 'https://www.instagram.com/stories/',
+                    friendlyName: STORIES_WEB_FRIENDLY_NAME,
+                    includeFbDtsg: true
+                }
+            )
+            const root = asRecord(data.xdt_api__v1__feed__reels_media)
+            if (!Array.isArray(root.reels_media)) {
+                throw new Error('Malformed web stories response')
+            }
+            for (const entry of root.reels_media) {
+                const reel = asRecord(entry)
+                if (!Array.isArray(reel.items)) throw new Error('Malformed web stories response')
+                const items = reel.items
+                    .map((item) => asRecord(item))
+                    .slice(0, amount > 0 ? amount : undefined)
+                if (items.length === 0) continue
+                const author = { ...asRecord(items[0]?.user) }
+                users.push({ ...author, stories: items })
+            }
+        }
+        return users
+    }
+
+    /** A user's stories from the web GraphQL route. */
+    public async userStoriesGql(userId: string | number, amount?: number): Promise<JsonRecord[]> {
+        const users = await this.usersStoriesGql([userId], amount ?? 0)
+        const stories = asArray(users[0]?.stories).map((item) => asRecord(item))
+        return amount === undefined ? stories : stories.slice(0, Math.max(0, amount))
+    }
+
+    /**
+     * Build the `extra_data` payload that burns a music track into a story
+     * video. Pure builder; see `music-extra-data.ts` for the shape.
+     */
+    public storyMusicExtraData(
+        track: MusicTrackInput,
+        options: MusicExtraDataOptions = {}
+    ): JsonRecord {
+        return storyMusicExtraData(track, options)
+    }
+
     public async archiveDays(amount?: number): Promise<JsonRecord[]> {
         const response = await get(this.deps.api, 'archive/reel/day_shells/', {
             include_suggested_highlights: false,
@@ -98,6 +207,71 @@ export class StoriesCoordinator {
             amount,
             ['items']
         )
+    }
+
+    /**
+     * One page of archived story days plus its cursor
+     * (`archive/reel/day_shells_paginated/`).
+     */
+    public async archiveDaysPaginatedV1(
+        amount = 0,
+        endCursor = '',
+        options: { includeMemories?: boolean; reelId?: string } = {}
+    ): Promise<ChunkPage> {
+        const response = await get(this.deps.api, 'archive/reel/day_shells_paginated/', {
+            timezone_offset: this.deps.context.timezoneOffset,
+            include_memories: options.includeMemories === false ? '0' : '1',
+            max_id: endCursor || undefined,
+            reel_id: options.reelId || undefined
+        })
+        const items = asArray(response.items).map((item) => asRecord(item))
+        const next = response.max_id
+        return {
+            items: sliceAmount(items, amount || undefined),
+            nextMaxId: typeof next === 'string' && next ? next : undefined
+        }
+    }
+
+    /** Archived story days drained through {@link archiveDaysPaginatedV1}. */
+    public archiveDaysV1(amount = 0, includeMemories = true): Promise<JsonRecord[]> {
+        return collectChunks(
+            (cursor) => this.archiveDaysPaginatedV1(amount, cursor ?? '', { includeMemories }),
+            amount || undefined
+        )
+    }
+
+    /**
+     * Archived stories resolved day by day: archive days first, then
+     * `feed/reels_media_stream/` batches of up to 50 day ids.
+     */
+    public async archiveStoriesV1(amount = 0): Promise<JsonRecord[]> {
+        const days = await this.archiveDaysV1(0)
+        const stories: JsonRecord[] = []
+        for (let start = 0; start < days.length; start += 50) {
+            const dayIds = days
+                .slice(start, start + 50)
+                .map((day) => day.id)
+                .filter((id) => id !== undefined && id !== null && id !== '')
+                .map(String)
+            if (dayIds.length === 0) continue
+            const response = await postWithDefaults(this.deps, 'feed/reels_media_stream/', {
+                reel_ids: dayIds,
+                reason: 'on_tap',
+                source: 'archive',
+                batch_size: dayIds.length
+            })
+            const reels = [
+                ...asArray(response.reels),
+                ...Object.values(asRecord(response.reels_media))
+            ]
+            for (const entry of reels) {
+                for (const item of asArray(asRecord(entry).items)) {
+                    stories.push(asRecord(item))
+                    if (amount > 0 && stories.length >= amount) return stories.slice(0, amount)
+                }
+            }
+        }
+        return stories
     }
 
     private buildSeenReels(storyPks: ReadonlyArray<string | number>): Record<string, string[]> {
@@ -175,6 +349,51 @@ export class StoriesCoordinator {
         return this.viewers(storyPk, amount).then((items) =>
             items.filter((item) => item.has_liked === true)
         )
+    }
+
+    private async viewersChunkInternal(
+        storyPk: string | number,
+        maxAmount: number,
+        maxId: string,
+        likersOnly: boolean
+    ): Promise<ChunkPage> {
+        const id = mediaIdToPk(storyPk)
+        const items: JsonRecord[] = []
+        const seen = new Set<string>()
+        let cursor: string | undefined = maxId || undefined
+        for (let page = 0; page < 200; page += 1) {
+            const response = await get(this.deps.api, `media/${id}/list_reel_media_viewer/`, {
+                supported_capabilities_new: SUPPORTED_CAPABILITIES,
+                max_id: cursor
+            })
+            for (const entry of asArray(response.viewers ?? response.users)) {
+                const viewer = asRecord(entry)
+                if (likersOnly && viewer.has_liked !== true) continue
+                const user = likersOnly ? asRecord(viewer.user) : viewer
+                const record = Object.keys(user).length > 0 ? user : viewer
+                const pk = String(record.pk ?? record.id ?? '')
+                if (pk && seen.has(pk)) continue
+                if (pk) seen.add(pk)
+                items.push(record)
+            }
+            const next = response.next_max_id
+            cursor = typeof next === 'string' && next ? next : undefined
+            if (!cursor || (maxAmount > 0 && items.length >= maxAmount)) break
+        }
+        return { items: sliceAmount(items, maxAmount || undefined), nextMaxId: cursor }
+    }
+
+    /**
+     * Story viewers as one deduplicated chunk (up to `maxAmount` when given)
+     * plus the cursor for the next chunk.
+     */
+    public viewersChunk(storyPk: string | number, maxAmount = 0, maxId = ''): Promise<ChunkPage> {
+        return this.viewersChunkInternal(storyPk, maxAmount, maxId, false)
+    }
+
+    /** Story likers as one deduplicated chunk plus its cursor. */
+    public likersChunk(storyPk: string | number, maxAmount = 0, maxId = ''): Promise<ChunkPage> {
+        return this.viewersChunkInternal(storyPk, maxAmount, maxId, true)
     }
 
     public async delete(storyPk: string | number): Promise<boolean> {
