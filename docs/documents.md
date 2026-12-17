@@ -36,6 +36,10 @@ A resolução local reconhece PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV e ZIP.
 
 ## Limitações
 
+- **Experimental:** o fluxo de documento/`sendFile` está implementado e testado offline
+  (payload, upload e broadcast), mas ainda não foi confirmado de ponta a ponta ao vivo
+  nesta versão; trate-o como experimental até essa confirmação.
+
 - Modos efêmeros (`viewOnce`/`viewMode`) valem apenas para imagem e vídeo; documentos geram
   `TypeError` se combinados com esses modos.
 - Efeitos de voz e `nativeVoiceEffect` continuam restritos a áudio.
