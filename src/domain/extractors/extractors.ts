@@ -883,9 +883,16 @@ export const extractTrack = (data: unknown): IGTrackModel => {
     record.cover_artwork_uri = record.cover_artwork_uri || null
     record.cover_artwork_thumbnail_uri = record.cover_artwork_thumbnail_uri || null
     const manifest = typeof record.dash_manifest === 'string' ? record.dash_manifest : ''
-    const match = manifest.match(/<BaseURL>(.+?)<\/BaseURL>/)
-    record.uri = match?.[1]
-        ? match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    const baseUrlStart = manifest.indexOf('<BaseURL>')
+    const baseUrlEnd = baseUrlStart >= 0 ? manifest.indexOf('</BaseURL>', baseUrlStart + 9) : -1
+    const baseUrl =
+        baseUrlStart >= 0 && baseUrlEnd > baseUrlStart + 9
+            ? manifest.slice(baseUrlStart + 9, baseUrlEnd)
+            : ''
+    record.uri = baseUrl
+        ? baseUrl.replace(/&(amp|lt|gt);/g, (_entity, name: string) =>
+              name === 'amp' ? '&' : name === 'lt' ? '<' : '>'
+          )
         : (record.uri ?? null)
     record.territory_validity_periods = record.territory_validity_periods ?? {}
     return normalize<IGTrackModel>('Track', record)

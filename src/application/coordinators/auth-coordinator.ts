@@ -1056,7 +1056,9 @@ export class AuthCoordinator {
 
     /** Set the `IG-U-RUR` region hint mirrored into session and context. */
     public setIgURur(value: string): boolean {
-        const clean = value.replace(/^"+|"+$/g, '')
+        let clean = value
+        while (clean.startsWith('"')) clean = clean.slice(1)
+        while (clean.endsWith('"')) clean = clean.slice(0, -1)
         this.deps.context.igURur = clean
         this.deps.session.igURur = clean
         this.persistSoon()

@@ -1,5 +1,5 @@
 import { access, mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { resolveMedia, safeFilename } from '@infra/media/media.js'
@@ -861,10 +861,18 @@ export class MediaExtrasCoordinator {
         const resolved = await resolveMedia(url, this.deps.context.fetchImpl, {
             allowLocalPaths: false
         })
-        const finalName = safeFilename(filename ?? resolved.filename ?? 'media.bin')
+        const finalName = basename(safeFilename(filename ?? resolved.filename ?? 'media.bin'))
+        if (!finalName || finalName === '.' || finalName === '..') {
+            throw new Error('Invalid download filename')
+        }
         const finalTarget = folder ? join(folder, finalName) : finalName
-        if (folder) await mkdir(folder, { recursive: true })
-        // `finalName` is reduced to a single segment by `safeFilename`.
+        if (folder) {
+            await mkdir(folder, { recursive: true })
+            const root = resolve(folder)
+            if (!resolve(finalTarget).startsWith(root + sep)) {
+                throw new Error('Invalid download filename')
+            }
+        }
         await writeFile(finalTarget, resolved.data)
         return finalTarget
     }

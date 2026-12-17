@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -199,8 +199,14 @@ describe('auth session helpers', () => {
             auth.setTimezoneName('America/Sao_Paulo')
             auth.setPushDisabled(true)
             assert.equal(await auth.dumpSettings(path), true)
-            assert.equal((await stat(path)).mode & 0o777, 0o600)
-            const dumped = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+            const handle = await open(path, 'r')
+            let dumped: Record<string, unknown>
+            try {
+                assert.equal((await handle.stat()).mode & 0o777, 0o600)
+                dumped = JSON.parse(await handle.readFile('utf8')) as Record<string, unknown>
+            } finally {
+                await handle.close()
+            }
             assert.equal(dumped.username, 'someone')
             assert.equal(dumped.timezoneName, 'America/Sao_Paulo')
             assert.equal(dumped.pushDisabled, true)
