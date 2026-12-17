@@ -1087,6 +1087,24 @@ export class MediaExtrasCoordinator {
         return { ...response, items: asJsonRecords(response.items).slice(0, Math.max(0, amount)) }
     }
 
+    /**
+     * Bookmark (save) or unbookmark a music track by audio asset id
+     * (`music/bookmark_music/`). Returns whether the server confirmed.
+     */
+    public async bookmarkMusic(audioAssetId: string | number, revert = false): Promise<boolean> {
+        const response = await postWithDefaults(this.deps, 'music/bookmark_music/', {
+            _uid: String(this.deps.session.userId ?? ''),
+            audio_asset_id: String(audioAssetId),
+            is_bookmarked: revert ? '0' : '1'
+        })
+        return boolFromStatus(response)
+    }
+
+    /** Remove a music bookmark; alias for `bookmarkMusic(id, true)`. */
+    public unbookmarkMusic(audioAssetId: string | number): Promise<boolean> {
+        return this.bookmarkMusic(audioAssetId, true)
+    }
+
     public async verifyOriginalAudioTitle(title: string): Promise<boolean> {
         const response = await post(
             this.deps.api,

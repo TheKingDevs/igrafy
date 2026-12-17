@@ -5,6 +5,7 @@ import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { createNoopLogger } from '@application/ports/logger.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { jpegBytes, mp4Bytes, pngBytes } from '../../../__tests__/factories.js'
 import {
     MusicUploadCoordinator,
     type MusicTrack,
@@ -123,9 +124,9 @@ const makeCoordinator = (
 ): MusicUploadCoordinator =>
     new MusicUploadCoordinator({ api, context: context(fetchImpl), session: session() }, timings)
 
-const photoBytes = (): Uint8Array => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
+const photoBytes = (): Uint8Array => jpegBytes(1080, 1080)
 
-const videoBytes = (): Uint8Array => Buffer.concat([Buffer.from('ftypmp42'), Buffer.alloc(8)])
+const videoBytes = (): Uint8Array => mp4Bytes({ width: 1080, height: 1920, durationMs: 12_000 })
 
 const track: MusicTrack = {
     id: 'track-1',
@@ -206,7 +207,10 @@ describe('MusicUploadCoordinator', () => {
         )
 
         await makeCoordinator(fetchImpl, api).albumUploadWithMusic(
-            [photoBytes(), { data: photoBytes(), mimeType: 'image/png', filename: 'second.png' }],
+            [
+                photoBytes(),
+                { data: pngBytes(720, 900), mimeType: 'image/png', filename: 'second.png' }
+            ],
             trackFile(false),
             { uploadId: 'sidecar-1', browseSessionId: 'browse-1' }
         )
@@ -262,7 +266,7 @@ describe('MusicUploadCoordinator', () => {
 
     it('probes and uploads a video before configuring a music Reel', async () => {
         const { fetchImpl, calls: http } = makeFetch(async (url, init) => {
-            assert.match(url, /^https:\/\/i\.instagram\.com\/rupload_igvideo\//)
+            assert.match(url, /^https:\/\/i\.instagram\.com\/rupload_ig(video|photo)\//)
             if (init.method === 'GET') return jsonResponse({ offset: 0 })
             return jsonResponse({})
         })
@@ -270,14 +274,14 @@ describe('MusicUploadCoordinator', () => {
 
         await makeCoordinator(fetchImpl, api).clipUploadWithMusic(videoBytes(), track, {
             uploadId: 'clip-1',
-            duration: 12,
             hideFromFeed: true
         })
 
         assert.deepEqual(
             http.map((call) => call.init.method),
-            ['GET', 'POST']
+            ['GET', 'POST', 'POST']
         )
+        assert.match(http[2]?.url ?? '', /\/rupload_igphoto\/clip-1_0_/)
         assert.match(http[0]?.url ?? '', /\/rupload_igvideo\/clip-1_0_/)
         assert.equal(ruploadParams(http[0]!).media_type, '2')
         assert.equal(ruploadParams(http[0]!).upload_media_duration_ms, '12000')

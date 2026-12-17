@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { jpegBytes, mp4Bytes, pngBytes, gifBytes, webpBytes } from '../../../__tests__/factories.js'
 import {
     computeWaveform,
     defaultWaveform,
     extensionForMime,
     mimeTypeFor,
     parseMp4CoverArt,
+    parseImageDimensions,
     parseMp4Metadata,
     resolveMedia,
     safeFilename,
@@ -175,7 +177,7 @@ describe('media helpers', () => {
             header.write(type, 4, 'latin1')
             return Buffer.concat([header, payload])
         }
-        const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9])
+        const jpeg = jpegBytes(320, 240)
         const data = box('data', Buffer.concat([Buffer.alloc(4), jpeg]))
         // `meta` is a full box: four version/flag bytes precede its children.
         const meta = box('meta', Buffer.concat([Buffer.alloc(4), box('ilst', box('covr', data))]))
@@ -183,6 +185,50 @@ describe('media helpers', () => {
         const cover = parseMp4CoverArt(mp4)
         assert.equal(cover?.mimeType, 'image/jpeg')
         assert.deepEqual([...(cover?.data ?? [])], [...jpeg])
+    })
+
+    it('reads real image dimensions from JPEG/PNG/WebP/GIF headers', () => {
+        assert.deepEqual(parseImageDimensions(jpegBytes(1080, 1350)), {
+            width: 1080,
+            height: 1350,
+            mimeType: 'image/jpeg'
+        })
+        assert.deepEqual(parseImageDimensions(pngBytes(720, 900)), {
+            width: 720,
+            height: 900,
+            mimeType: 'image/png'
+        })
+        assert.deepEqual(parseImageDimensions(webpBytes(640, 480)), {
+            width: 640,
+            height: 480,
+            mimeType: 'image/webp'
+        })
+        assert.deepEqual(parseImageDimensions(gifBytes(480, 270)), {
+            width: 480,
+            height: 270,
+            mimeType: 'image/gif'
+        })
+        assert.equal(parseImageDimensions(Buffer.from('not an image')), undefined)
+        assert.equal(sniffMimeType(gifBytes()), 'image/gif')
+    })
+
+    it('reads mvhd/tkhd v0 and v1 with fractional duration', () => {
+        for (const mvhdVersion of [0, 1] as const) {
+            for (const tkhdVersion of [0, 1] as const) {
+                const metadata = parseMp4Metadata(
+                    mp4Bytes({
+                        width: 720,
+                        height: 1280,
+                        durationMs: 12_500,
+                        mvhdVersion,
+                        tkhdVersion
+                    })
+                )
+                assert.equal(metadata.width, 720)
+                assert.equal(metadata.height, 1280)
+                assert.equal(metadata.durationMs, 12_500)
+            }
+        }
     })
 
     it('reads mp4 metadata and builds reference-style waveforms', () => {

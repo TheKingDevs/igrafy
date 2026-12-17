@@ -26,6 +26,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
     jpeg: 'image/jpeg',
     png: 'image/png',
     webp: 'image/webp',
+    gif: 'image/gif',
     heic: 'image/heic',
     mp4: 'video/mp4',
     mov: 'video/quicktime',
@@ -59,6 +60,7 @@ const EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.freeze({
     'image/jpeg': 'jpg',
     'image/png': 'png',
     'image/webp': 'webp',
+    'image/gif': 'gif',
     'video/mp4': 'mp4',
     'video/quicktime': 'mov',
     'audio/mp4': 'm4a',
@@ -119,6 +121,9 @@ export function sniffMimeType(data: Uint8Array): string | undefined {
     }
     if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
         return 'image/webp'
+    }
+    if (bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a') {
+        return 'image/gif'
     }
     if (bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4'
     if (bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf'
@@ -391,6 +396,110 @@ export interface MediaMetadata {
     durationMs?: number
 }
 
+/** Real pixel dimensions read from an image header, when the format is known. */
+export interface ImageDimensions {
+    readonly width: number
+    readonly height: number
+    readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
+}
+
+const positiveSize = (
+    width: number,
+    height: number,
+    mimeType: ImageDimensions['mimeType']
+): ImageDimensions | undefined =>
+    width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)
+        ? { width, height, mimeType }
+        : undefined
+
+/**
+ * Read the real dimensions of a JPEG, PNG, WebP or GIF image from its
+ * header bytes. Returns `undefined` for any other or truncated payload;
+ * no decoding (and no dependency) is involved.
+ */
+export function parseImageDimensions(data: Uint8Array): ImageDimensions | undefined {
+    const buffer = Buffer.from(data)
+    const mimeType = sniffMimeType(buffer)
+    if (mimeType === 'image/png') {
+        // IHDR is the first chunk: width/height are big-endian at 16/20.
+        if (buffer.length < 24 || buffer.toString('ascii', 12, 16) !== 'IHDR') return undefined
+        return positiveSize(buffer.readUInt32BE(16), buffer.readUInt32BE(20), mimeType)
+    }
+    if (mimeType === 'image/gif') {
+        // Logical screen descriptor: little-endian width/height at 6/8.
+        if (buffer.length < 10) return undefined
+        return positiveSize(buffer.readUInt16LE(6), buffer.readUInt16LE(8), mimeType)
+    }
+    if (mimeType === 'image/webp') {
+        if (buffer.length < 21) return undefined
+        const chunk = buffer.toString('ascii', 12, 16)
+        if (chunk === 'VP8X' && buffer.length >= 30) {
+            const width = 1 + buffer.readUIntLE(24, 3)
+            const height = 1 + buffer.readUIntLE(27, 3)
+            return positiveSize(width, height, mimeType)
+        }
+        if (chunk === 'VP8L' && buffer.length >= 25 && buffer[20] === 0x2f) {
+            const bits = buffer.readUInt32LE(21)
+            return positiveSize(1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff), mimeType)
+        }
+        if (chunk === 'VP8 ' && buffer.length >= 30) {
+            // Lossy key frame: 14-bit dimensions after the frame tag/scale.
+            const width = buffer.readUInt16LE(26) & 0x3fff
+            const height = buffer.readUInt16LE(28) & 0x3fff
+            return positiveSize(width, height, mimeType)
+        }
+        return undefined
+    }
+    if (mimeType === 'image/jpeg') {
+        // Walk marker segments until a start-of-frame carries the size.
+        let offset = 2
+        while (offset + 4 <= buffer.length) {
+            if (buffer[offset] !== 0xff) return undefined
+            let marker = buffer[offset + 1] ?? 0
+            while (marker === 0xff && offset + 2 < buffer.length) {
+                offset += 1
+                marker = buffer[offset + 1] ?? 0
+            }
+            // Standalone markers (SOI, EOI, RSTn, TEM) have no length.
+            if (
+                marker === 0xd8 ||
+                marker === 0xd9 ||
+                marker === 0x01 ||
+                (marker >= 0xd0 && marker <= 0xd7)
+            ) {
+                offset += 2
+                continue
+            }
+            const length = buffer.readUInt16BE(offset + 2)
+            if (length < 2 || offset + 2 + length > buffer.length) return undefined
+            const isSof =
+                marker >= 0xc0 &&
+                marker <= 0xcf &&
+                marker !== 0xc4 &&
+                marker !== 0xc8 &&
+                marker !== 0xcc
+            if (isSof && length >= 7) {
+                const height = buffer.readUInt16BE(offset + 5)
+                const width = buffer.readUInt16BE(offset + 7)
+                return positiveSize(width, height, mimeType)
+            }
+            if (marker === 0xda) return undefined // start of scan: no SOF seen
+            offset += 2 + length
+        }
+        return undefined
+    }
+    return undefined
+}
+
+/**
+ * Validate cover/thumbnail bytes by header: only JPEG, PNG, WebP and GIF
+ * with readable real dimensions are accepted. Returns the dimensions and
+ * detected mime type, or `undefined` when the payload is not such an image.
+ */
+export function validateCoverImage(data: Uint8Array): ImageDimensions | undefined {
+    return parseImageDimensions(data)
+}
+
 /**
  * Minimal MP4/M4A metadata reader (no ffmpeg required).
  * Walks top-level boxes and reads `tkhd`/`mvhd` fields.
@@ -418,19 +527,26 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
             if (type === 'mvhd' && size >= header + 20) {
                 const version = buffer[offset + header]
                 if (version === 1 && size >= header + 32) {
-                    result.durationMs = Number(buffer.readBigUInt64BE(offset + header + 20)) / 1000
-                } else {
-                    const timescale = buffer.readUInt32BE(offset + header + 16)
+                    // mvhd v1: version/flags, creation(8), modification(8),
+                    // timescale(4) at +20, duration(8) at +24.
+                    const timescale = buffer.readUInt32BE(offset + header + 20)
+                    const duration = Number(buffer.readBigUInt64BE(offset + header + 24))
+                    result.durationMs = timescale > 0 ? (duration / timescale) * 1000 : undefined
+                } else if (version === 0) {
+                    // mvhd v0: version/flags, creation(4), modification(4),
+                    // timescale(4) at +12, duration(4) at +16.
+                    const timescale = buffer.readUInt32BE(offset + header + 12)
                     result.durationMs =
                         timescale > 0
-                            ? (buffer.readUInt32BE(offset + header + 12) / timescale) * 1000
+                            ? (buffer.readUInt32BE(offset + header + 16) / timescale) * 1000
                             : undefined
                 }
             }
             if (type === 'tkhd' && size >= header + 60) {
                 const version = buffer[offset + header]
-                // tkhd v0: width/height at +76 from header; v1: +84.
-                const widthOffset = offset + header + (version === 1 ? 84 : 76)
+                // tkhd v0: width/height at +76; v1 widens creation,
+                // modification and duration to 8 bytes each, so +88.
+                const widthOffset = offset + header + (version === 1 ? 88 : 76)
                 if (widthOffset + 8 <= offset + size) {
                     const w = buffer.readUInt32BE(widthOffset) / 65536
                     const h = buffer.readUInt32BE(widthOffset + 4) / 65536
@@ -452,7 +568,7 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
 }
 
 export interface CoverArt {
-    readonly mimeType: 'image/jpeg' | 'image/png'
+    readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
     readonly data: Uint8Array
 }
 
@@ -479,12 +595,9 @@ export function parseMp4CoverArt(data: Uint8Array): CoverArt | undefined {
 
             if (type === 'data' && size > header + 4) {
                 const payload = buffer.subarray(offset + header + 4, offset + size)
-                if (payload.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
-                    result = { mimeType: 'image/jpeg', data: Uint8Array.from(payload) }
-                    return
-                }
-                if (sniffMimeType(payload) === 'image/png') {
-                    result = { mimeType: 'image/png', data: Uint8Array.from(payload) }
+                const cover = validateCoverImage(payload)
+                if (cover) {
+                    result = { mimeType: cover.mimeType, data: Uint8Array.from(payload) }
                     return
                 }
             }

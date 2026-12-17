@@ -8,6 +8,7 @@ import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { createNoopLogger } from '@application/ports/logger.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { jpegBytes, mp4Bytes, pngBytes } from '../../../__tests__/factories.js'
 import {
     MediaUploadCoordinator,
     type MediaUploadOptions
@@ -108,7 +109,7 @@ const makeCoordinator = (fetchImpl: typeof fetch, api: PrivateApiPort) =>
 
 describe('MediaUploadCoordinator', () => {
     it('uploads a photo with rupload headers and configures the feed post', async () => {
-        const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x01, 0x02])
+        const bytes = jpegBytes(1080, 1350)
         const { fetchImpl, calls: http } = makeFetch(async (url, init) => {
             assert.match(url, /^https:\/\/i\.instagram\.com\/rupload_igphoto\//)
             assert.equal(init.method, 'POST')
@@ -120,7 +121,7 @@ describe('MediaUploadCoordinator', () => {
             caption: 'hello',
             hideFromFeed: true,
             usertags: [{ userId: 7, x: 0.1, y: 0.2 }],
-            location: { pk: 9 }
+            location: { name: 'Praça', lat: -23.55, lng: -46.63, external_id: '123' }
         }
 
         const result = await makeCoordinator(fetchImpl, api).photoUpload(bytes, options)
@@ -152,18 +153,28 @@ describe('MediaUploadCoordinator', () => {
         assert.deepEqual(JSON.parse(String(data.usertags)), {
             in: [{ user_id: '7', position: [0.1, 0.2] }]
         })
+        assert.deepEqual(JSON.parse(String(data.location)), {
+            name: 'Praça',
+            lat: -23.55,
+            lng: -46.63,
+            external_id: '123'
+        })
+        assert.deepEqual(data.extra, { source_width: 1080, source_height: 1350 })
+        const device = data.device as Record<string, unknown>
+        assert.equal(device.android_version, IG_DEFAULT_DEVICE.androidVersion)
+        assert.equal(device.androidVersion, undefined)
     })
 
     it('probes and uploads a video from a URL, then configures with video fields', async () => {
         const sourceUrl = 'https://cdn.example.test/clip.mp4'
-        const bytes = Buffer.from('video-bytes')
+        const bytes = mp4Bytes({ width: 720, height: 1280, durationMs: 12_500 })
         const { fetchImpl, calls: http } = makeFetch(async (url, init) => {
             if (url === sourceUrl) {
                 return new Response(bytes as unknown as BodyInit, {
                     headers: { 'content-type': 'video/mp4' }
                 })
             }
-            assert.match(url, /^https:\/\/i\.instagram\.com\/rupload_igvideo\//)
+            assert.match(url, /^https:\/\/i\.instagram\.com\/rupload_ig(video|photo)\//)
             if (init.method === 'GET') return jsonResponse({ offset: 0 })
             return jsonResponse({})
         })
@@ -171,26 +182,31 @@ describe('MediaUploadCoordinator', () => {
 
         await makeCoordinator(fetchImpl, api).videoUpload(sourceUrl, {
             uploadId: '222',
-            duration: 7,
             hideFromFeed: true
         })
 
         assert.deepEqual(
             http.map((call) => call.init.method),
-            [undefined, 'GET', 'POST']
+            [undefined, 'GET', 'POST', 'POST']
         )
         assert.match(http[1]?.url ?? '', /\/rupload_igvideo\/222_0_/)
         const params = JSON.parse(
             headersOf(http[1]!)['X-Instagram-Rupload-Params'] ?? '{}'
         ) as Record<string, unknown>
         assert.equal(params.media_type, '2')
-        assert.equal(params.upload_media_duration_ms, '7000')
+        assert.equal(params.upload_media_duration_ms, '12500')
         assert.equal(headersOf(http[2]!)['X-Entity-Type'], 'video/mp4')
 
         assert.equal(calls[0]?.endpoint, 'media/configure/?video=1')
         const data = dataOf(calls[0]!)
         assert.equal(data.upload_id, '222')
-        assert.deepEqual(data.clips, [{ length: 7, source_type: '4' }])
+        assert.deepEqual(data.clips, [{ length: 12.5, source_type: '4' }])
+        assert.equal(data.length, 12.5)
+        assert.match(http[3]?.url ?? '', /\/rupload_igphoto\/222_0_/)
+        const coverParams = JSON.parse(
+            headersOf(http[3]!)['X-Instagram-Rupload-Params'] ?? '{}'
+        ) as Record<string, unknown>
+        assert.equal(coverParams.upload_id, '222')
         assert.equal(data.hide_from_feed, '1')
     })
 
@@ -203,7 +219,7 @@ describe('MediaUploadCoordinator', () => {
         const { api, calls } = makeApi()
 
         await makeCoordinator(fetchImpl, api).albumUpload(
-            [Buffer.from('first'), Buffer.from('second')],
+            [jpegBytes(1080, 1080), pngBytes(720, 900)],
             { caption: 'album' }
         )
 
@@ -221,6 +237,13 @@ describe('MediaUploadCoordinator', () => {
             uploadIds
         )
         assert.equal(data._uuid, 'uuid-1')
+        assert.deepEqual(
+            children.map((child) => JSON.parse(String(child.extra))),
+            [
+                { source_width: 1080, source_height: 1080 },
+                { source_width: 720, source_height: 900 }
+            ]
+        )
     })
 
     it('hits the configure endpoints for photo, video, album, story, igtv, and clip', async () => {
@@ -228,12 +251,13 @@ describe('MediaUploadCoordinator', () => {
         const { api, calls } = makeApi()
         const coordinator = makeCoordinator(fetchImpl, api)
 
-        await coordinator.photoConfigure('p1', { caption: 'one' })
-        await coordinator.videoConfigure('v1', { duration: 12 })
-        await coordinator.albumConfigure(['a1', 'a2'], {})
-        await coordinator.storyConfigure('s1', {})
-        await coordinator.igtvConfigure('i1', { title: 'Title' })
-        await coordinator.clipConfigure('c1', { hideFromFeed: true })
+        const size = { width: 1080, height: 1920 }
+        await coordinator.photoConfigure('p1', { caption: 'one', ...size })
+        await coordinator.videoConfigure('v1', { duration: 12.5, ...size })
+        await coordinator.albumConfigure(['a1', 'a2'], { ...size })
+        await coordinator.storyConfigure('s1', { ...size })
+        await coordinator.igtvConfigure('i1', { title: 'Title', duration: 30, ...size })
+        await coordinator.clipConfigure('c1', { hideFromFeed: true, duration: 9.5, ...size })
 
         assert.deepEqual(
             calls.map((call) => call.endpoint),
@@ -246,7 +270,7 @@ describe('MediaUploadCoordinator', () => {
                 'media/configure_to_clips/?video=1'
             ]
         )
-        assert.equal(dataOf(calls[1]!).length, 12)
+        assert.equal(dataOf(calls[1]!).length, 12.5)
         assert.equal(
             (dataOf(calls[2]!).children_metadata as Array<Record<string, unknown>>).length,
             2
@@ -269,11 +293,11 @@ describe('MediaUploadCoordinator', () => {
         const { api, calls } = makeApi()
         const coordinator = makeCoordinator(fetchImpl, api)
 
-        await coordinator.photoUploadToStory(Buffer.from('photo'), { uploadId: 'sp' })
-        await coordinator.videoUploadToStory(Buffer.from('video'), { uploadId: 'sv' })
-        await coordinator.photoConfigureToStory('s2', {})
+        await coordinator.photoUploadToStory(jpegBytes(1080, 1920), { uploadId: 'sp' })
+        await coordinator.videoUploadToStory(mp4Bytes(), { uploadId: 'sv' })
+        await coordinator.photoConfigureToStory('s2', { width: 1080, height: 1920 })
 
-        assert.equal(http.length, 3)
+        assert.equal(http.length, 4)
         assert.deepEqual(
             calls.map((call) => call.endpoint),
             [
