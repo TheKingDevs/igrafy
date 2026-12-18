@@ -289,6 +289,45 @@ export const sanitizeCaaOutcome = (
         ) {
             clean.action_kind = approvalPoll.action_kind
         }
+        if (
+            approvalPoll.action_suffix === 'approve_device_async' ||
+            approvalPoll.action_suffix === 'number_match_async' ||
+            approvalPoll.action_suffix === 'poll_async' ||
+            approvalPoll.action_suffix === 'check_async' ||
+            approvalPoll.action_suffix === 'status_async' ||
+            approvalPoll.action_suffix === 'wait_async' ||
+            approvalPoll.action_suffix === 'continue_async' ||
+            approvalPoll.action_suffix === 'timer_async' ||
+            approvalPoll.action_suffix === 'refresh_async' ||
+            approvalPoll.action_suffix === 'reload_async' ||
+            approvalPoll.action_suffix === 'fetch_async' ||
+            approvalPoll.action_suffix === 'update_async' ||
+            approvalPoll.action_suffix === 'navigation_async' ||
+            approvalPoll.action_suffix === 'generic_dot_async' ||
+            approvalPoll.action_suffix === 'generic_underscore_async' ||
+            approvalPoll.action_suffix === 'generic_async' ||
+            approvalPoll.action_suffix === 'none' ||
+            approvalPoll.action_suffix === 'ambiguous'
+        ) {
+            clean.action_suffix = approvalPoll.action_suffix
+        }
+        const paramPresence =
+            typeof approvalPoll.param_presence === 'object' && approvalPoll.param_presence !== null
+                ? (approvalPoll.param_presence as Record<string, unknown>)
+                : undefined
+        if (paramPresence) {
+            const flags: Record<string, boolean> = {}
+            for (const key of [
+                'context_data_present',
+                'screen_id_present',
+                'aac_present',
+                'device_id_present',
+                'expression_params_present'
+            ] as const) {
+                if (typeof paramPresence[key] === 'boolean') flags[key] = paramPresence[key]
+            }
+            if (Object.keys(flags).length > 0) clean.param_presence = flags
+        }
         const pollPresence =
             typeof approvalPoll.presence === 'object' && approvalPoll.presence !== null
                 ? (approvalPoll.presence as Record<string, unknown>)

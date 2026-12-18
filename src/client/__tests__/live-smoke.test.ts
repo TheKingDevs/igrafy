@@ -226,11 +226,20 @@ describe('live smoke client options', () => {
                 step: 'approve_from_another_device',
                 polls: 0,
                 action_present: false,
-                action_kind: 'none',
-                candidate_count: 0,
-                async_action_count: 2,
+                action_kind: 'two_step_async',
+                action_suffix: 'timer_async',
+                candidate_count: 1,
+                async_action_count: 1,
                 params_refreshed: false,
                 endpoint: 'bloks/async_action/segredo/',
+                param_presence: {
+                    context_data_present: true,
+                    screen_id_present: false,
+                    aac_present: true,
+                    device_id_present: false,
+                    expression_params_present: true,
+                    context_data: 'ctx-secreto'
+                },
                 presence: {
                     number_match_present: true,
                     async_action_present: true,
@@ -255,10 +264,18 @@ describe('live smoke client options', () => {
                 step: 'approve_from_another_device',
                 polls: 0,
                 action_present: false,
-                action_kind: 'none',
-                candidate_count: 0,
-                async_action_count: 2,
+                action_kind: 'two_step_async',
+                action_suffix: 'timer_async',
+                candidate_count: 1,
+                async_action_count: 1,
                 params_refreshed: false,
+                param_presence: {
+                    context_data_present: true,
+                    screen_id_present: false,
+                    aac_present: true,
+                    device_id_present: false,
+                    expression_params_present: true
+                },
                 presence: {
                     number_match_present: true,
                     async_action_present: true,
@@ -267,5 +284,10 @@ describe('live smoke client options', () => {
             }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))
+        // A free-form suffix is not a closed class and never survives.
+        const freeSuffix = sanitizeCaaOutcome({
+            approval_poll: { outcome: 'pending', action_suffix: 'segredo_async' }
+        })
+        assert.ok(!JSON.stringify(freeSuffix).includes('segredo'))
     })
 })

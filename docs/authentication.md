@@ -119,12 +119,22 @@ try {
 `TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
 `awaitTwoFactorApproval()` consulta a ação assíncrona embutida na própria tela
 de aprovação, com os parâmetros encadeados a ela e atualizados a cada
-resposta — a tela de aprovação nunca é reaberta como consulta. O resultado
-traz `approval_poll` sanitizado (desfecho fechado como `approved`, `denied`,
-`expired`, `poll_action_missing` ou `timeout`, número de consultas, tipo
-fechado da ação e flags de presença da tela, sem parâmetros nem contextos).
-Se a tela não embutir uma ação de consulta utilizável, a espera para de
-imediato com esse diagnóstico em vez de repetir pedidos às cegas.
+resposta — a tela de aprovação nunca é reaberta como consulta. Os parâmetros
+são montados como nas demais etapas do segundo fator: literais mantêm o tipo
+descrito pela tela, valores que a tela espera do cliente (como `aac` e
+identificadores do aparelho) são supridos da sessão e contexto/identificador
+da tela só completam o que a ação não encadeou. O resultado traz
+`approval_poll` sanitizado (desfecho fechado como `approved`, `denied`,
+`expired`, `poll_action_missing` ou `timeout`, número de consultas, tipo e
+sufixo fechados da ação, presença de parâmetros por chave conhecida e flags
+de presença da tela, sem valores de parâmetros nem contextos).
+Se a tela não embutir uma ação de consulta utilizável — inclusive quando os
+parâmetros encadeados a ela exigem avaliação de expressão no cliente que
+esta biblioteca não reproduz — a espera para de imediato com
+`poll_action_missing` em vez de invocar a ação incompleta ou repetir pedidos
+às cegas. Os parâmetros do seletor de método ficam retidos durante a espera,
+então outro canal, como `SMS`, continua selecionável na mesma tentativa
+depois de uma espera sem ação utilizável, rejeitada ou expirada.
 Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
 `client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
 `verificationCode`.

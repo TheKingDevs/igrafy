@@ -128,6 +128,50 @@ export type CaaApprovalPollActionKind =
     | 'ambiguous'
 
 /**
+ * Closed suffix class of the async action an approval screen embeds.
+ * Finer than {@link CaaApprovalPollActionKind}: it distinguishes a
+ * timer/refresh-style action and the two async naming shapes screens
+ * use (`name_async` versus `name.async`) from a generic async action,
+ * without ever retaining the action id itself. A stem outside the
+ * allow-list collapses to the generic class of its naming shape.
+ */
+export type CaaApprovalPollActionSuffix =
+    | 'approve_device_async'
+    | 'number_match_async'
+    | 'poll_async'
+    | 'check_async'
+    | 'status_async'
+    | 'wait_async'
+    | 'continue_async'
+    | 'timer_async'
+    | 'refresh_async'
+    | 'reload_async'
+    | 'fetch_async'
+    | 'update_async'
+    | 'navigation_async'
+    | 'generic_dot_async'
+    | 'generic_underscore_async'
+    | 'generic_async'
+    | 'none'
+    | 'ambiguous'
+
+/**
+ * Presence-only flags for the parameters chained to the approval
+ * screen's async action, by known key. Booleans only — no parameter
+ * value is retained. `expression_params_present` says at least one
+ * chained value was a client-side expression instead of a literal, so
+ * the request the real client would send cannot be reproduced from
+ * literals alone.
+ */
+export interface CaaApprovalPollParamPresence {
+    readonly context_data_present: boolean
+    readonly screen_id_present: boolean
+    readonly aac_present: boolean
+    readonly device_id_present: boolean
+    readonly expression_params_present: boolean
+}
+
+/**
  * Presence-only flags describing an approval screen: which anchors and
  * action shapes it carried. Booleans only — no payload value, context or
  * server text is retained.
@@ -160,10 +204,12 @@ export interface CaaApprovalPollDiagnostic {
     readonly polls: number
     readonly action_present: boolean
     readonly action_kind: CaaApprovalPollActionKind
+    readonly action_suffix: CaaApprovalPollActionSuffix
     readonly candidate_count: number
     readonly async_action_count: number
     readonly params_refreshed: boolean
     readonly presence: CaaApprovalScreenPresence
+    readonly param_presence: CaaApprovalPollParamPresence
 }
 
 /** Methods advertised by the challenge picker before a choice is made. */
@@ -413,6 +459,27 @@ const expressionItems = (value: string): string[] => {
     return items
 }
 
+/**
+ * Decode one bare atom of a static parameter map. Numbers, booleans and
+ * null keep their type: sending them as the strings `"1"`/`"true"`/
+ * `"null"` corrupts the request the screen described. Any other atom
+ * (a symbol the client would resolve) stays raw text.
+ */
+const decodeParamAtom = (raw: string): unknown => {
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    if (raw === 'null') return null
+    if (/^-?\d+$/.test(raw)) {
+        const value = Number(raw)
+        return Number.isSafeInteger(value) ? value : raw
+    }
+    if (/^-?\d+\.\d+$/.test(raw)) {
+        const value = Number(raw)
+        return Number.isFinite(value) ? value : raw
+    }
+    return raw
+}
+
 /** One static parameter map: literal values decoded, expressions kept raw. */
 const parseParamMap = (expression: string): JsonRecord | undefined => {
     const items = expressionItems(expression)
@@ -429,7 +496,7 @@ const parseParamMap = (expression: string): JsonRecord | undefined => {
         const key = parseJson(rawKey)
         if (typeof key !== 'string') continue
         const rawValue = values[index] ?? ''
-        map[key] = rawValue.startsWith('"') ? parseJson(rawValue) : rawValue
+        map[key] = rawValue.startsWith('"') ? parseJson(rawValue) : decodeParamAtom(rawValue)
     }
     return map
 }
@@ -716,12 +783,19 @@ interface ApprovalPollAction {
     readonly params: JsonRecord
     readonly clientParams: JsonRecord
     readonly kind: CaaApprovalPollActionKind
+    readonly suffix: CaaApprovalPollActionSuffix
+    readonly paramPresence: CaaApprovalPollParamPresence
+    /** False when a chained value is an expression this client cannot evaluate. */
+    readonly usable: boolean
     readonly score: number
 }
 
 /** Result of scanning one approval screen for a poll/continue action. */
 interface ApprovalPollExtraction {
+    /** The action to invoke; absent when missing, ambiguous or unusable. */
     readonly action?: ApprovalPollAction
+    /** Best candidate found, retained for the diagnostic even if unusable. */
+    readonly candidate?: ApprovalPollAction
     readonly ambiguous: boolean
     readonly candidateCount: number
     readonly asyncActionCount: number
@@ -741,30 +815,90 @@ const nestedRecordValue = (value: unknown): JsonRecord | undefined => {
     return undefined
 }
 
-/**
- * Keep only literal parameter values. A parenthesized value is a Bloks
- * expression the client would evaluate against its data store; sending
- * the expression text as a literal would corrupt the request, and this
- * client cannot evaluate it, so it is dropped instead.
- */
-const literalParams = (params: JsonRecord): JsonRecord => {
-    const out: JsonRecord = {}
-    for (const [key, value] of Object.entries(params)) {
-        if (key === 'client_input_params' || key === 'server_params') continue
-        if (typeof value === 'string' && value.trimStart().startsWith('(')) continue
-        out[key] = value
+/** Whether one chained parameter value is a client-side expression. */
+const isExpressionValue = (value: unknown): boolean =>
+    typeof value === 'string' && value.trimStart().startsWith('(')
+
+/** Whether a value carries a client-side expression anywhere inside it. */
+const containsExpression = (value: unknown, depth = 0): boolean => {
+    if (depth > 6) return false
+    if (isExpressionValue(value)) return true
+    if (Array.isArray(value)) return value.some((child) => containsExpression(child, depth + 1))
+    if (isRecord(value)) {
+        return Object.values(value).some((child) => containsExpression(child, depth + 1))
     }
-    return out
+    return false
 }
+
+/**
+ * Parameter keys whose expression value this client can supply itself
+ * from the session, mirroring the fields the hand-built second-factor
+ * requests already send. An expression under any other key — above
+ * all `context_data`, whose value only the screen's data store knows —
+ * cannot be evaluated offline: invoking the action without it sends a
+ * request the screen never described, which the server answers with a
+ * bare 404, so such an action is reported missing instead.
+ */
+const FILLABLE_CLIENT_PARAM_KEYS: ReadonlySet<string> = new Set([
+    'aac',
+    'device_id',
+    'family_device_id',
+    'machine_id',
+    'auth_secure_device_id',
+    'secure_family_device_id',
+    'block_store_machine_id',
+    'accounts_list',
+    'has_whatsapp_installed',
+    'is_whatsapp_installed',
+    'cloud_trust_token',
+    'network_bssid'
+])
+const FILLABLE_SERVER_PARAM_KEYS: ReadonlySet<string> = new Set([
+    'aac',
+    'device_id',
+    'family_device_id',
+    'machine_id',
+    'INTERNAL_INFRA_screen_id',
+    'screen_id'
+])
+
+/** Whether every expression in a parameter map sits under a fillable key. */
+const expressionsFillable = (params: JsonRecord, fillable: ReadonlySet<string>): boolean =>
+    Object.entries(params).every(
+        ([key, value]) =>
+            key === 'client_input_params' ||
+            key === 'server_params' ||
+            !containsExpression(value) ||
+            fillable.has(key)
+    )
 
 /** Whether a parameter map carries at least one literal scalar value. */
 const hasLiteralValue = (params: JsonRecord): boolean =>
-    Object.values(literalParams(params)).some(
-        (value) =>
-            (typeof value === 'string' && value.length > 0) ||
-            typeof value === 'number' ||
-            typeof value === 'boolean'
+    Object.entries(params).some(
+        ([key, value]) =>
+            key !== 'client_input_params' &&
+            key !== 'server_params' &&
+            ((typeof value === 'string' && value.length > 0 && !isExpressionValue(value)) ||
+                typeof value === 'number' ||
+                typeof value === 'boolean')
     )
+
+/** Presence-only flags for the params chained to one candidate action. */
+const approvalParamPresence = (
+    serverParams: JsonRecord,
+    clientParams: JsonRecord
+): CaaApprovalPollParamPresence => {
+    const has = (key: string): boolean => key in serverParams || key in clientParams
+    return {
+        context_data_present: has('context_data'),
+        screen_id_present: has('INTERNAL_INFRA_screen_id') || has('screen_id'),
+        aac_present: has('aac'),
+        device_id_present: has('device_id'),
+        expression_params_present:
+            Object.values(serverParams).some((value) => containsExpression(value)) ||
+            Object.values(clientParams).some((value) => containsExpression(value))
+    }
+}
 
 /** Every distinct Bloks app id a screen program references, in order. */
 const referencedAppIds = (result: JsonRecord): string[] => {
@@ -851,6 +985,48 @@ const approvalActionKind = (appId: string): CaaApprovalPollActionKind => {
     return 'two_step_async'
 }
 
+/** Allow-listed stem words for the closed suffix class of an action. */
+const APPROVAL_SUFFIX_STEMS: readonly (readonly [string, CaaApprovalPollActionSuffix])[] = [
+    ['poll', 'poll_async'],
+    ['check', 'check_async'],
+    ['status', 'status_async'],
+    ['wait', 'wait_async'],
+    ['continue', 'continue_async'],
+    ['timer', 'timer_async'],
+    ['refresh', 'refresh_async'],
+    ['reload', 'reload_async'],
+    ['fetch', 'fetch_async'],
+    ['update', 'update_async'],
+    ['navigation', 'navigation_async']
+]
+
+/**
+ * Closed suffix class of one candidate action id. Only allow-listed
+ * stem words are distinguished; anything else collapses to the generic
+ * class of its naming shape (`name.async` versus `name_async`), so the
+ * diagnostic separates a timer/refresh action from a plain async one
+ * without retaining the id.
+ */
+const approvalActionSuffix = (appId: string): CaaApprovalPollActionSuffix => {
+    if (appId.includes('approve_from_another_device')) return 'approve_device_async'
+    if (appId.includes('number_match')) return 'number_match_async'
+    const segments = appId.split('.')
+    const last = segments[segments.length - 1] ?? ''
+    const stem =
+        last === 'async'
+            ? (segments[segments.length - 2] ?? '')
+            : last.endsWith('_async')
+              ? last.slice(0, -'_async'.length)
+              : last
+    const words = stem.split('_')
+    for (const [word, suffix] of APPROVAL_SUFFIX_STEMS) {
+        if (words.includes(word)) return suffix
+    }
+    if (last === 'async') return 'generic_dot_async'
+    if (last.endsWith('_async')) return 'generic_underscore_async'
+    return 'generic_async'
+}
+
 /**
  * Score one candidate approval action, or reject it. A candidate must
  * belong to the approval/second-factor/login-continuation family and
@@ -873,28 +1049,41 @@ const approvalActionScore = (appId: string): number => {
     return score
 }
 
-/** Client input params chained to one action, from its own segment only. */
-const chainedClientParams = (result: JsonRecord, appId: string): JsonRecord => {
-    const merged: JsonRecord = {}
-    for (const map of chainedParamMaps(result, appId)) {
-        const nested = nestedRecordValue(map.client_input_params)
-        if (nested) Object.assign(merged, nested)
+/**
+ * Parameters of one candidate action: the first static map chained to
+ * its exact id, unwrapping a `server_params`/`client_input_params`
+ * wrapper when present. Only that first map belongs to the action —
+ * later maps in the segment describe other components of the screen,
+ * and borrowing one (for example the first later map that happens to
+ * carry a `context_data`) sends a foreign context the server rejects.
+ */
+const chainedActionParams = (
+    result: JsonRecord,
+    appId: string
+): { readonly serverParams: JsonRecord; readonly clientParams: JsonRecord } | undefined => {
+    const first = chainedParamMaps(result, appId)[0]
+    if (!first) return undefined
+    return {
+        serverParams: unwrapServerParams(first),
+        clientParams: nestedRecordValue(first.client_input_params) ?? {}
     }
-    return merged
 }
 
 /**
  * Extract the async poll/continue action an approval screen embeds.
  *
- * The action is read from the screen program itself: its app id plus the
- * parameter maps chained to that exact id (the segment up to the next
- * app reference), so no context is ever borrowed from another action.
- * The highest-scoring candidate wins; a tie between distinct actions is
- * reported as ambiguous instead of guessing, because invoking the wrong
- * action could cancel the pending approval. No endpoint is invented:
- * when the screen embeds no candidate, the extraction says so and the
- * caller stops with a named diagnostic rather than re-opening the
- * approval screen in a blind loop.
+ * The action is read from the screen program itself: its app id plus
+ * the first parameter map chained to that exact id, so no context is
+ * ever borrowed from another action or component. The highest-scoring
+ * candidate wins; a tie between distinct actions is reported as
+ * ambiguous instead of guessing, because invoking the wrong action
+ * could cancel the pending approval. A candidate whose chained values
+ * include an expression this client cannot evaluate (see
+ * {@link FILLABLE_CLIENT_PARAM_KEYS}) is retained for the diagnostic
+ * but never invoked: the caller stops with the named
+ * `poll_action_missing` outcome instead of sending a request missing
+ * the field the expression would have supplied. No endpoint is
+ * invented, and the approval screen is never re-opened as a poll.
  */
 const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
     const appIds = referencedAppIds(result)
@@ -904,11 +1093,20 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
     for (const appId of appIds) {
         const baseScore = approvalActionScore(appId)
         if (baseScore < 0) continue
-        const params = extractParamMap(result, appId)
-        const clientParams = chainedClientParams(result, appId)
-        if (!params && !hasLiteralValue(clientParams)) continue
-        const serverParams = params ?? {}
-        if (!hasLiteralValue(serverParams) && !hasLiteralValue(clientParams)) continue
+        const chained = chainedActionParams(result, appId)
+        if (!chained) continue
+        const { serverParams, clientParams } = chained
+        // A candidate whose values are all expressions still counts: it
+        // is reported missing with its param presence instead of
+        // vanishing from the diagnostic.
+        if (
+            !hasLiteralValue(serverParams) &&
+            !hasLiteralValue(clientParams) &&
+            Object.keys(serverParams).length === 0 &&
+            Object.keys(clientParams).length === 0
+        ) {
+            continue
+        }
         let score = baseScore
         if (contextInValue(serverParams) || contextInValue(clientParams)) score += 10
         const screenId = serverParams.INTERNAL_INFRA_screen_id
@@ -918,6 +1116,11 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
             params: serverParams,
             clientParams,
             kind: approvalActionKind(appId),
+            suffix: approvalActionSuffix(appId),
+            paramPresence: approvalParamPresence(serverParams, clientParams),
+            usable:
+                expressionsFillable(serverParams, FILLABLE_SERVER_PARAM_KEYS) &&
+                expressionsFillable(clientParams, FILLABLE_CLIENT_PARAM_KEYS),
             score
         })
     }
@@ -925,7 +1128,8 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
     const best = candidates[0]
     const ambiguous = Boolean(best && candidates[1] && candidates[1].score === best.score)
     return {
-        ...(best && !ambiguous ? { action: best } : {}),
+        ...(best && !ambiguous && best.usable ? { action: best } : {}),
+        ...(best ? { candidate: best } : {}),
         ambiguous,
         candidateCount: candidates.length,
         asyncActionCount,
@@ -1134,6 +1338,8 @@ export class AuthFlowCoordinator {
         submitContext: string
         approvalParams?: JsonRecord
         approvalPoll?: ApprovalPollAction
+        /** Best candidate seen, for the diagnostic when it is not invocable. */
+        approvalCandidate?: ApprovalPollAction
         approvalPollAmbiguous?: boolean
         approvalCandidateCount?: number
         approvalAsyncActionCount?: number
@@ -1695,9 +1901,15 @@ export class AuthFlowCoordinator {
     private rememberApprovalScreen(extraction: ApprovalPollExtraction): void {
         if (extraction.action) {
             this.twoFactorState.approvalPoll = extraction.action
+            this.twoFactorState.approvalCandidate = extraction.action
             this.twoFactorState.approvalPollAmbiguous = false
             this.twoFactorState.approvalParamsRefreshed = true
         } else if (!this.twoFactorState.approvalPoll) {
+            // No invocable action: keep the best candidate for the
+            // diagnostic (closed kind/suffix, param presence) so a
+            // screen whose action needs client-side expression
+            // evaluation is distinguishable from one with no action.
+            this.twoFactorState.approvalCandidate = extraction.candidate
             this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
             this.twoFactorState.approvalParamsRefreshed = false
         } else {
@@ -1727,10 +1939,22 @@ export class AuthFlowCoordinator {
                 ? state.approvalPoll.kind
                 : state.approvalPollAmbiguous
                   ? 'ambiguous'
-                  : 'none',
+                  : (state.approvalCandidate?.kind ?? 'none'),
+            action_suffix: state.approvalPoll
+                ? state.approvalPoll.suffix
+                : state.approvalPollAmbiguous
+                  ? 'ambiguous'
+                  : (state.approvalCandidate?.suffix ?? 'none'),
             candidate_count: state.approvalCandidateCount ?? 0,
             async_action_count: state.approvalAsyncActionCount ?? 0,
             params_refreshed: state.approvalParamsRefreshed === true,
+            param_presence: (state.approvalPoll ?? state.approvalCandidate)?.paramPresence ?? {
+                context_data_present: false,
+                screen_id_present: false,
+                aac_present: false,
+                device_id_present: false,
+                expression_params_present: false
+            },
             presence: state.approvalPresence ?? {
                 approve_anchor_present: false,
                 number_match_present: false,
@@ -2075,8 +2299,14 @@ export class AuthFlowCoordinator {
             const loggedIn = this.applyLoginResponse(screen)
             this.twoFactorState.approvalParams = omitAac(approvalParams)
             this.twoFactorState.approvalPoll = undefined
+            this.twoFactorState.approvalCandidate = undefined
             this.twoFactorState.approvalPollAmbiguous = false
             this.twoFactorState.numberMatch = extractNumberMatch(screen)
+            // The picker parameters stay retained on purpose: if the
+            // approval wait cannot run (no invocable poll action, a
+            // rejected poll, a timeout), another channel such as SMS
+            // can still be selected in this same attempt instead of
+            // restarting the login.
             // The approval wait polls the async action this screen itself
             // embeds; retain it (with its own chained parameters) now,
             // while the screen that issued it is in hand.
@@ -2107,6 +2337,14 @@ export class AuthFlowCoordinator {
             }
         }
 
+        // A coded channel replaces any pending approval wait from an
+        // earlier AFAD selection in this attempt; the picker parameters
+        // remain retained so the choice can still be changed again.
+        this.twoFactorState.approvalParams = undefined
+        this.twoFactorState.approvalPoll = undefined
+        this.twoFactorState.approvalCandidate = undefined
+        this.twoFactorState.approvalPollAmbiguous = false
+        this.twoFactorState.numberMatch = ''
         const codedContext =
             extractContextData(selection, AP_2SV_CODE_ENTRY_ASYNC) ||
             extractContextData(selection, AP_2SV_CODE_ENTRY)
@@ -2191,6 +2429,79 @@ export class AuthFlowCoordinator {
     }
 
     /**
+     * Build the request parameters for one approval poll, mirroring how
+     * the second-factor requests that already work are assembled: the
+     * parameters chained to the action itself (typed literals kept as
+     * the screen described them, a chained server-side `aac` retained
+     * exactly as the picker selection retains it), expression values
+     * under known keys supplied from the session the way the hand-built
+     * entrypoint/code-entry requests supply them, and the screen's own
+     * context, screen id and device id filled in only when the action
+     * did not chain them. No expression text is ever sent.
+     */
+    private approvalPollParams(action: ApprovalPollAction): JsonRecord {
+        const { session, context } = this.deps
+        const approvalParams = this.twoFactorState.approvalParams ?? {}
+        const clientFill: JsonRecord = {
+            aac: this.aac(),
+            device_id: session.uuids.androidDeviceId,
+            family_device_id: session.uuids.phoneId,
+            machine_id: context.mid ?? '',
+            auth_secure_device_id: '',
+            secure_family_device_id: '',
+            block_store_machine_id: '',
+            accounts_list: [],
+            has_whatsapp_installed: 0,
+            is_whatsapp_installed: 0,
+            cloud_trust_token: null,
+            network_bssid: null
+        }
+        const serverFill: JsonRecord = {
+            aac: this.aac(),
+            device_id: session.uuids.uuid,
+            family_device_id: session.uuids.phoneId,
+            machine_id: context.mid ?? '',
+            INTERNAL_INFRA_screen_id:
+                typeof approvalParams.INTERNAL_INFRA_screen_id === 'string'
+                    ? approvalParams.INTERNAL_INFRA_screen_id
+                    : 'approve_from_another_device',
+            screen_id:
+                typeof approvalParams.INTERNAL_INFRA_screen_id === 'string'
+                    ? approvalParams.INTERNAL_INFRA_screen_id
+                    : 'approve_from_another_device'
+        }
+        const resolve = (params: JsonRecord, fill: JsonRecord): JsonRecord => {
+            const out: JsonRecord = {}
+            for (const [key, value] of Object.entries(params)) {
+                if (key === 'client_input_params' || key === 'server_params') continue
+                if (containsExpression(value)) {
+                    if (key in fill) out[key] = fill[key]
+                    continue
+                }
+                out[key] = value
+            }
+            return out
+        }
+        const clientParams = resolve(action.clientParams, clientFill)
+        const serverParams = resolve(action.params, serverFill)
+        if (!('device_id' in serverParams)) serverParams.device_id = session.uuids.uuid
+        if (!('INTERNAL_INFRA_screen_id' in serverParams) && !('screen_id' in serverParams)) {
+            serverParams.INTERNAL_INFRA_screen_id = serverFill.INTERNAL_INFRA_screen_id
+        }
+        if (
+            !('context_data' in serverParams) &&
+            typeof approvalParams.context_data === 'string' &&
+            approvalParams.context_data
+        ) {
+            serverParams.context_data = approvalParams.context_data
+        }
+        return {
+            client_input_params: { ...clientParams, aac: this.aac() },
+            server_params: serverParams
+        }
+    }
+
+    /**
      * Wait for a number-matching approval by polling the async action the
      * approval screen itself embedded, with the parameters chained to
      * that action. Each waiting response may embed the action again with
@@ -2201,10 +2512,14 @@ export class AuthFlowCoordinator {
      * showed re-rendering it for minutes never reflected an approval made
      * on the other device, and re-opening may replace the pending
      * challenge. When the screen embeds no usable action (or several
-     * equally ranked ones), this stops immediately with a named
-     * diagnostic describing what the screen carried, instead of looping
-     * blindly. Denial, expiry, a follow-up challenge and a changed
-     * screen are likewise named outcomes, never a bare timeout.
+     * equally ranked ones, or one whose chained values need client-side
+     * expression evaluation this client cannot reproduce), this stops
+     * immediately with a named diagnostic describing what the screen
+     * carried, instead of invoking it and taking a bare 404 or looping
+     * blindly. The picker parameters stay retained, so another channel
+     * such as SMS can still be selected in the same attempt. Denial,
+     * expiry, a follow-up challenge and a changed screen are likewise
+     * named outcomes, never a bare timeout.
      */
     public async caaWaitForTwoFactorApproval(
         options: CaaTwoFactorApprovalOptions = {}
@@ -2218,6 +2533,7 @@ export class AuthFlowCoordinator {
             return {
                 logged_in: false,
                 screen: 'approve_from_another_device',
+                methods: [...this.twoFactorState.methods],
                 number_match: numberMatch(),
                 step: 'approve_from_another_device',
                 gate: 'approval_poll_action',
@@ -2251,18 +2567,13 @@ export class AuthFlowCoordinator {
                 screen = await this.twoFactorRequest(
                     'approve_poll',
                     `bloks/async_action/${action.appId}/`,
-                    {
-                        client_input_params: {
-                            ...literalParams(action.clientParams),
-                            aac: this.aac()
-                        },
-                        server_params: omitAac(literalParams(action.params))
-                    }
+                    this.approvalPollParams(action)
                 )
             } catch (error) {
                 if (this.recordTwoFactorFailure(error)) {
                     return {
                         ...this.twoFactorFailureOutcome(),
+                        methods: [...this.twoFactorState.methods],
                         number_match: numberMatch(),
                         approval_poll: this.approvalPollDiagnostic(
                             'rejected',
@@ -2282,6 +2593,7 @@ export class AuthFlowCoordinator {
                 return {
                     logged_in: true,
                     screen: 'approve_from_another_device',
+                    methods: [...this.twoFactorState.methods],
                     number_match: numberMatch(),
                     step: 'approve_poll',
                     approval_poll: this.approvalPollDiagnostic('approved', 'approve_poll', polls),
@@ -2305,6 +2617,7 @@ export class AuthFlowCoordinator {
                 return {
                     logged_in: false,
                     screen: screens[classified] ?? 'approval_screen_changed',
+                    methods: [...this.twoFactorState.methods],
                     number_match: numberMatch(),
                     step: 'approve_poll',
                     approval_poll: this.approvalPollDiagnostic(classified, 'approve_poll', polls),
@@ -2317,6 +2630,7 @@ export class AuthFlowCoordinator {
         return {
             logged_in: false,
             screen: 'approve_from_another_device',
+            methods: [...this.twoFactorState.methods],
             number_match: numberMatch(),
             step: 'approve_poll',
             approval_poll: this.approvalPollDiagnostic('timeout', 'approve_poll', polls),

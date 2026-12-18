@@ -1649,6 +1649,43 @@ const sanitizeApprovalPoll = (value: unknown): Record<string, unknown> | undefin
     ) {
         out.action_kind = value.action_kind
     }
+    if (
+        value.action_suffix === 'approve_device_async' ||
+        value.action_suffix === 'number_match_async' ||
+        value.action_suffix === 'poll_async' ||
+        value.action_suffix === 'check_async' ||
+        value.action_suffix === 'status_async' ||
+        value.action_suffix === 'wait_async' ||
+        value.action_suffix === 'continue_async' ||
+        value.action_suffix === 'timer_async' ||
+        value.action_suffix === 'refresh_async' ||
+        value.action_suffix === 'reload_async' ||
+        value.action_suffix === 'fetch_async' ||
+        value.action_suffix === 'update_async' ||
+        value.action_suffix === 'navigation_async' ||
+        value.action_suffix === 'generic_dot_async' ||
+        value.action_suffix === 'generic_underscore_async' ||
+        value.action_suffix === 'generic_async' ||
+        value.action_suffix === 'none' ||
+        value.action_suffix === 'ambiguous'
+    ) {
+        out.action_suffix = value.action_suffix
+    }
+    if (isRecord(value.param_presence)) {
+        const paramPresence: Record<string, boolean> = {}
+        for (const key of [
+            'context_data_present',
+            'screen_id_present',
+            'aac_present',
+            'device_id_present',
+            'expression_params_present'
+        ] as const) {
+            if (typeof value.param_presence[key] === 'boolean') {
+                paramPresence[key] = value.param_presence[key]
+            }
+        }
+        if (Object.keys(paramPresence).length > 0) out.param_presence = paramPresence
+    }
     if (isRecord(value.presence)) {
         const presence: Record<string, boolean> = {}
         for (const key of [

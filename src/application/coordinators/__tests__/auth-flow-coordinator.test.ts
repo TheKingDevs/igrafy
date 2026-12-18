@@ -1092,6 +1092,14 @@ describe('AuthFlowCoordinator number-matching approval poll', () => {
         assert.equal(selection.approval_poll?.outcome, 'pending')
         assert.equal(selection.approval_poll?.action_present, true)
         assert.equal(selection.approval_poll?.action_kind, 'approve_async')
+        assert.equal(selection.approval_poll?.action_suffix, 'approve_device_async')
+        assert.deepEqual(selection.approval_poll?.param_presence, {
+            context_data_present: true,
+            screen_id_present: false,
+            aac_present: false,
+            device_id_present: true,
+            expression_params_present: false
+        })
         assert.equal(selection.approval_poll?.candidate_count, 1)
         assert.equal(selection.approval_poll?.presence.number_match_present, true)
         assert.ok(!JSON.stringify(selection.approval_poll).includes('poll-ctx'))
@@ -1171,6 +1179,7 @@ describe('AuthFlowCoordinator number-matching approval poll', () => {
         assert.equal(selection.approval_poll?.outcome, 'poll_action_missing')
         assert.equal(selection.approval_poll?.action_present, false)
         assert.equal(selection.approval_poll?.action_kind, 'none')
+        assert.equal(selection.approval_poll?.action_suffix, 'none')
         assert.equal(selection.approval_poll?.candidate_count, 0)
         assert.equal(selection.approval_poll?.async_action_count, 2)
         assert.equal(selection.approval_poll?.presence.async_action_present, true)
@@ -1200,6 +1209,7 @@ describe('AuthFlowCoordinator number-matching approval poll', () => {
         const selection = await selectAfad(harness)
         assert.equal(selection.approval_poll?.outcome, 'poll_action_ambiguous')
         assert.equal(selection.approval_poll?.action_kind, 'ambiguous')
+        assert.equal(selection.approval_poll?.action_suffix, 'ambiguous')
         assert.equal(selection.approval_poll?.candidate_count, 2)
 
         const callsBefore = harness.calls.length
@@ -1256,6 +1266,233 @@ describe('AuthFlowCoordinator number-matching approval poll', () => {
         assert.equal(result.http_status, 404)
         assert.equal((result.approval_poll as JsonRecord).outcome, 'rejected')
         assert.equal((result.approval_poll as JsonRecord).polls, 1)
+    })
+
+    it('does not invoke a poll action whose context is a client expression', async () => {
+        const AP_TIMER = 'com.bloks.www.ap.two_step_verification.timer_async'
+        const harness = afadHarness(
+            approveScreen(
+                `"${AP_TIMER}" (f4i (dkc "server_params" "client_input_params") ` +
+                    '(dkc (f4i (dkc "context_data") ' +
+                    '(dkc (bk.data.Get "ctx"))) ' +
+                    '(f4i (dkc "aac") (dkc (bk.data.Get "aac")))))'
+            ),
+            {
+                responseQueue: {
+                    [`bloks/async_action/${AP_PICKER_ASYNC}/`]: [
+                        {
+                            status: 'ok',
+                            layout: {
+                                bloks_payload: {
+                                    action: chainedMap(AP_APPROVE, {
+                                        context_data: 'approve-ctx',
+                                        INTERNAL_INFRA_screen_id: 'approve_from_another_device'
+                                    })
+                                }
+                            }
+                        },
+                        {
+                            status: 'ok',
+                            layout: {
+                                bloks_payload: {
+                                    action: chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-code-ctx')
+                                }
+                            }
+                        }
+                    ]
+                },
+                responses: {
+                    [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                        status: 'ok',
+                        layout: {
+                            bloks_payload: {
+                                action: chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-submit-ctx')
+                            }
+                        }
+                    }
+                }
+            }
+        )
+
+        const selection = await selectAfad(harness)
+        assert.equal(selection.screen, 'approve_from_another_device')
+        assert.equal(selection.approval_poll?.outcome, 'poll_action_missing')
+        assert.equal(selection.approval_poll?.action_present, false)
+        assert.equal(selection.approval_poll?.action_kind, 'two_step_async')
+        assert.equal(selection.approval_poll?.action_suffix, 'timer_async')
+        assert.equal(selection.approval_poll?.candidate_count, 1)
+        assert.equal(selection.approval_poll?.async_action_count, 1)
+        assert.deepEqual(selection.approval_poll?.param_presence, {
+            context_data_present: true,
+            screen_id_present: false,
+            aac_present: true,
+            device_id_present: false,
+            expression_params_present: true
+        })
+        assert.equal(selection.approval_poll?.presence.timer_present, true)
+        assert.ok(!JSON.stringify(selection.approval_poll).includes('approve-ctx'))
+
+        // The action is never invoked without the field its expression
+        // would have supplied: no request, no bare 404.
+        const callsBefore = harness.calls.length
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, false)
+        assert.equal(result.gate, 'approval_poll_action')
+        assert.deepEqual(result.methods, ['SMS', 'AFAD'])
+        assert.equal(harness.calls.length, callsBefore)
+        assert.equal(
+            harness.calls.filter((call) => call.endpoint === `bloks/async_action/${AP_TIMER}/`)
+                .length,
+            0
+        )
+
+        // SMS remains selectable in the same attempt from the retained
+        // picker parameters, and its code can be submitted.
+        const sms = await harness.coordinator.caaSelectTwoFactor('SMS')
+        assert.equal(sms.screen, 'code_entry')
+        assert.equal(sms.context, 'sms-submit-ctx')
+        const pickerCalls = harness.calls.filter(
+            (call) => call.endpoint === `bloks/async_action/${AP_PICKER_ASYNC}/`
+        )
+        assert.equal(pickerCalls.length, 2)
+        const smsSelection = parseParams(pickerCalls[1]!)
+        assert.equal(asRecord(smsSelection.server_params).selected_challenge, 'SMS')
+        assert.equal(asRecord(smsSelection.server_params).context_data, 'async-ctx')
+        await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        const submit = parseParams(harness.calls.at(-1)!)
+        assert.equal(asRecord(submit.server_params).context_data, 'sms-submit-ctx')
+        assert.equal(asRecord(submit.client_input_params).code, '123456')
+    })
+
+    it('fills known client expressions and keeps typed literals on the poll', async () => {
+        const AP_REFRESH = 'com.bloks.www.bloks.ap.two_step_verification.refresh.async'
+        const harness = afadHarness(
+            approveScreen(
+                `"${AP_REFRESH}" (f4i (dkc "server_params" "client_input_params") ` +
+                    '(dkc (f4i (dkc "aac" "is_poll" "interval" "note") ' +
+                    '(dkc "server-aac" true 5 null)) ' +
+                    '(f4i (dkc "device_id" "family_device_id" "machine_id" "aac") ' +
+                    '(dkc (bk.data.Get "d") (bk.data.Get "f") ' +
+                    '(bk.data.Get "m") (bk.data.Get "a"))))) ' +
+                    // A later map in the same segment belongs to another
+                    // component; its context must never be borrowed.
+                    '(f4i (dkc "context_data") (dkc "foreign-ctx"))'
+            ),
+            {
+                responseQueue: {
+                    [`bloks/async_action/${AP_REFRESH}/`]: [
+                        {
+                            status: 'ok',
+                            layout: {
+                                bloks_payload: { action: embeddedLoginAction(authorization) }
+                            }
+                        }
+                    ]
+                }
+            }
+        )
+
+        const selection = await selectAfad(harness)
+        assert.equal(selection.approval_poll?.outcome, 'pending')
+        assert.equal(selection.approval_poll?.action_kind, 'two_step_async')
+        assert.equal(selection.approval_poll?.action_suffix, 'refresh_async')
+        assert.deepEqual(selection.approval_poll?.param_presence, {
+            context_data_present: false,
+            screen_id_present: false,
+            aac_present: true,
+            device_id_present: true,
+            expression_params_present: true
+        })
+
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, true)
+        const pollCalls = harness.calls.filter(
+            (call) => call.endpoint === `bloks/async_action/${AP_REFRESH}/`
+        )
+        assert.equal(pollCalls.length, 1)
+        const poll = parseParams(pollCalls[0]!)
+        const server = asRecord(poll.server_params)
+        // Chained server params keep their types and their own aac, as
+        // the picker selection keeps them; missing screen fields come
+        // from the approval screen itself, never from a foreign map.
+        assert.equal(server.aac, 'server-aac')
+        assert.equal(server.is_poll, true)
+        assert.equal(server.interval, 5)
+        assert.equal(server.note, null)
+        assert.equal(server.context_data, 'approve-ctx')
+        assert.equal(server.INTERNAL_INFRA_screen_id, 'approve_from_another_device')
+        assert.equal(server.device_id, 'uuid-1')
+        const client = asRecord(poll.client_input_params)
+        assert.equal(client.device_id, 'android-1')
+        assert.equal(client.family_device_id, 'phone-1')
+        assert.equal(client.machine_id, 'mid-1')
+        assert.equal(client.aac, 'aac-1')
+        assert.ok(!JSON.stringify(poll).includes('(bk.data'))
+        assert.ok(!JSON.stringify(poll).includes('foreign-ctx'))
+    })
+
+    it('keeps SMS selectable after a rejected poll', async () => {
+        const harness = afadHarness(approveScreen(pollAction('poll-ctx-1')), {
+            throwErrorOn: {
+                [`bloks/async_action/${AP_POLL}/`]: new ClientStatusFail('status fail', {}, 404)
+            },
+            responseQueue: {
+                [`bloks/async_action/${AP_PICKER_ASYNC}/`]: [
+                    {
+                        status: 'ok',
+                        layout: {
+                            bloks_payload: {
+                                action: chainedMap(AP_APPROVE, {
+                                    context_data: 'approve-ctx',
+                                    INTERNAL_INFRA_screen_id: 'approve_from_another_device'
+                                })
+                            }
+                        }
+                    },
+                    {
+                        status: 'ok',
+                        layout: {
+                            bloks_payload: {
+                                action: chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-code-ctx')
+                            }
+                        }
+                    }
+                ]
+            },
+            responses: {
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-submit-ctx')
+                        }
+                    }
+                }
+            }
+        })
+        await selectAfad(harness)
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, false)
+        assert.equal((result.approval_poll as JsonRecord).outcome, 'rejected')
+        assert.deepEqual(result.methods, ['SMS', 'AFAD'])
+
+        const sms = await harness.coordinator.caaSelectTwoFactor('SMS')
+        assert.equal(sms.screen, 'code_entry')
+        assert.equal(sms.context, 'sms-submit-ctx')
+        // The stale approval wait no longer polls after switching.
+        assert.deepEqual(await harness.coordinator.caaWaitForTwoFactorApproval(), {
+            logged_in: false,
+            reason: 'no pending number-matching approval'
+        })
     })
 
     it('reports no pending approval before any AFAD selection', async () => {
