@@ -102,6 +102,13 @@ describe('live smoke client options', () => {
             methods: ['sms'],
             preflight_stage: 'aac',
             caa_stage: 'process',
+            gate: 'code_entry_context',
+            presence: {
+                code_entry_anchor_present: false,
+                challenge_picker_anchor_present: true,
+                approve_anchor_present: true,
+                context_data_literal_present: 'segredo'
+            },
             aac_present: false,
             attestation_nonce_present: true,
             bloks_versioning_id_present: true,
@@ -111,12 +118,19 @@ describe('live smoke client options', () => {
             logged_in: false,
             preflight_stage: 'aac',
             caa_stage: 'process',
+            gate: 'code_entry_context',
+            presence: {
+                code_entry_anchor_present: false,
+                challenge_picker_anchor_present: true,
+                approve_anchor_present: true
+            },
             aac_present: false,
             attestation_nonce_present: true,
             bloks_versioning_id_present: true,
             usdid: { attempted: true, registered: false }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))
+        assert.ok(!JSON.stringify(clean).includes('segredo'))
     })
 
     it('labels requests with closed names and drops free-form paths', () => {

@@ -238,6 +238,56 @@ describe('AuthCoordinator CAA login', () => {
         assert.ok(!calls.includes('accounts/login/'))
     })
 
+    it('names the gate and preserves methods when the entrypoint screen stops navigation', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        const entrypoint = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+        const approve = 'com.bloks.www.ap.two_step_verification.approve_from_another_device'
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    action:
+                        `"${entrypoint}" (f4i (dkc "server_params") ` +
+                        '(dkc (f4i (dkc "context_data") (dkc "entry-ctx"))))'
+                }
+            }
+        }
+        responses[`bloks/async_action/${entrypoint}/`] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    action: `(dqa "channel" "EMAIL") "${approve}"`
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                assert.ok(error instanceof TwoFactorRequired)
+                assert.equal(error.data.gate, 'code_entry_context')
+                assert.deepEqual(error.data.methods, ['EMAIL', 'AFAD'])
+                assert.equal(error.caaInitialOutcome?.gate, 'code_entry_context')
+                assert.deepEqual(error.caaInitialOutcome?.methods, ['EMAIL', 'AFAD'])
+                assert.deepEqual(error.caaInitialOutcome?.presence, {
+                    code_entry_anchor_present: false,
+                    code_entry_async_anchor_present: false,
+                    challenge_picker_anchor_present: false,
+                    approve_anchor_present: true,
+                    param_map_present: false,
+                    context_data_literal_present: false
+                })
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('entry-ctx'))
+                return true
+            }
+        )
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
     it('propagates CAA failures without an unconditional legacy fallback', async () => {
         const session = makeSession()
         const context = makeContext(session, encryptionHeaders())

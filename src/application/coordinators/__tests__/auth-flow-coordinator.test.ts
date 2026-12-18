@@ -151,6 +151,7 @@ const AP_CODE_ENTRY = 'com.bloks.www.ap.two_step_verification.code_entry'
 const AP_CODE_ENTRY_ASYNC = 'com.bloks.www.ap.two_step_verification.code_entry_async'
 const AP_PICKER = 'com.bloks.www.ap.two_step_verification.challenge_picker'
 const AP_PICKER_ASYNC = 'com.bloks.www.bloks.ap.two_step_verification.challenge_picker.async'
+const AP_APPROVE = 'com.bloks.www.ap.two_step_verification.approve_from_another_device'
 
 /** Static parameter map chained to an exact app id, as screens embed it. */
 const chainedMap = (appId: string, entries: Readonly<Record<string, string>>): string => {
@@ -430,7 +431,39 @@ describe('AuthFlowCoordinator CAA flows', () => {
         const { coordinator, calls } = makeHarness()
         assert.deepEqual(await coordinator.caaResolveTwoFactor('123456'), {
             logged_in: false,
-            reason: 'missing entrypoint context_data'
+            screen: 'unavailable',
+            methods: [],
+            number_match: '',
+            context_present: false,
+            gate: 'entry_context',
+            presence: {
+                code_entry_anchor_present: false,
+                code_entry_async_anchor_present: false,
+                challenge_picker_anchor_present: false,
+                approve_anchor_present: false,
+                param_map_present: false,
+                context_data_literal_present: false
+            },
+            reason: 'two-factor navigation stopped at entry_context'
+        })
+        assert.equal(calls.length, 0)
+    })
+
+    it('names the entry_context gate when the entrypoint screen is empty', async () => {
+        const { coordinator, calls } = makeHarness()
+
+        const options = await coordinator.caaTwoFactorOptions()
+
+        assert.equal(options.screen, 'unavailable')
+        assert.equal(options.gate, 'entry_context')
+        assert.deepEqual(options.methods, [])
+        assert.deepEqual(options.presence, {
+            code_entry_anchor_present: false,
+            code_entry_async_anchor_present: false,
+            challenge_picker_anchor_present: false,
+            approve_anchor_present: false,
+            param_map_present: false,
+            context_data_literal_present: false
         })
         assert.equal(calls.length, 0)
     })
@@ -630,6 +663,253 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.equal(twoStep.http_status, 404)
         assert.equal(twoStep.context_present, true)
         assert.match(String(outcome.reason), /challenge_picker_async/)
+    })
+
+    it('opens the challenge picker directly from the entrypoint screen', async () => {
+        const pickerServerParams = JSON.stringify({ context_data: 'picker-ctx', aac: 'aac-1' })
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                `"${AP_PICKER}" (f4i (dkc "server_params") ` +
+                                `(dkc ${JSON.stringify(pickerServerParams)}))` +
+                                ' (dqa "channel" "EMAIL") (dqa "channel" "SMS")' +
+                                ` "${AP_APPROVE}"`
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_PICKER}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedMap(AP_PICKER_ASYNC, { context_data: 'async-ctx' })
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_PICKER_ASYNC}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: { action: chainedContext(AP_CODE_ENTRY_ASYNC, 'coded-ctx') }
+                    }
+                },
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+                        }
+                    }
+                }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        const options = await coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        assert.equal(options.screen, 'challenge_picker')
+        assert.deepEqual(options.methods, ['EMAIL', 'SMS', 'AFAD'])
+        assert.deepEqual(
+            calls.map((call) => call.endpoint),
+            [`bloks/async_action/${AP_ENTRYPOINT}/`, `bloks/apps/${AP_PICKER}/`]
+        )
+        const pickerCall = parseParams(calls[1]!)
+        assert.equal(asRecord(pickerCall.server_params).context_data, 'picker-ctx')
+        assert.equal(asRecord(pickerCall.server_params).aac, undefined)
+        assert.equal(asRecord(pickerCall.client_input_params).aac, 'aac-1')
+
+        const selection = await coordinator.caaSelectTwoFactor('EMAIL')
+        assert.equal(selection.screen, 'code_entry')
+        assert.equal(selection.context, 'submit-ctx')
+        assert.deepEqual(selection.methods, ['EMAIL', 'SMS', 'AFAD'])
+    })
+
+    it('reads the context from a later map in the same action segment', async () => {
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                `"${AP_CODE_ENTRY}" (f4i (dkc "screen") (dkc "generic"))` +
+                                ' (f4i (dkc "context_data") (dkc "code-ctx")) ' +
+                                chainedContext('com.bloks.www.unrelated.action', 'foreign-ctx')
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_CODE_ENTRY_ASYNC}/`]: { status: 'ok' }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        await coordinator.caaResolveTwoFactor('123456', { entry: 'entry-ctx' })
+
+        assert.equal(calls.length, 3)
+        assert.equal(asRecord(parseParams(calls[1]!).server_params).context_data, 'code-ctx')
+        assert.equal(asRecord(parseParams(calls[2]!).server_params).context_data, 'submit-ctx')
+    })
+
+    it('reads the context from JSON-encoded server_params', async () => {
+        const serverParams = JSON.stringify({ context_data: 'code-json-ctx' })
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                `"${AP_CODE_ENTRY}" (f4i (dkc "server_params") ` +
+                                `(dkc ${JSON.stringify(serverParams)}))`
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_CODE_ENTRY_ASYNC}/`]: { status: 'ok' }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        await coordinator.caaResolveTwoFactor('123456', { entry: 'entry-ctx' })
+
+        assert.equal(calls.length, 3)
+        assert.equal(asRecord(parseParams(calls[1]!).server_params).context_data, 'code-json-ctx')
+    })
+
+    it('preserves advertised methods and names the gate without borrowing a context', async () => {
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                chainedMap(AP_CODE_ENTRY, { screen: 'generic' }) +
+                                ' ' +
+                                chainedContext('com.bloks.www.unrelated.action', 'foreign-ctx') +
+                                ' (dqa "channel" "EMAIL")' +
+                                ` "${AP_APPROVE}"`
+                        }
+                    }
+                }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        const options = await coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        assert.equal(options.screen, 'unavailable')
+        assert.equal(options.gate, 'code_entry_context')
+        assert.deepEqual(options.methods, ['EMAIL', 'AFAD'])
+        assert.deepEqual(options.presence, {
+            code_entry_anchor_present: true,
+            code_entry_async_anchor_present: false,
+            challenge_picker_anchor_present: false,
+            approve_anchor_present: true,
+            param_map_present: true,
+            context_data_literal_present: true
+        })
+        assert.ok(!JSON.stringify(options).includes('foreign-ctx'))
+        assert.equal(calls.length, 1)
+    })
+
+    it('preserves methods when the picker screen carries no async parameters', async () => {
+        const { coordinator, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                chainedMap(AP_PICKER, { context_data: 'picker-ctx' }) +
+                                ' (dqa "channel" "EMAIL")' +
+                                ` "${AP_APPROVE}"`
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_PICKER}/`]: {
+                    status: 'ok',
+                    layout: { bloks_payload: { action: '(dqa "channel" "SMS")' } }
+                }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        const options = await coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        assert.equal(options.screen, 'unavailable')
+        assert.equal(options.gate, 'picker_async_params')
+        assert.deepEqual(options.methods, ['EMAIL', 'SMS', 'AFAD'])
+        assert.equal(options.presence?.param_map_present, false)
+        assert.equal(options.presence?.context_data_literal_present, false)
+    })
+
+    it('names the submit_context and picker_params gates with methods preserved', async () => {
+        const entrypoint = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    action: chainedContext(AP_CODE_ENTRY, 'code-ctx') + ' (dqa "channel" "EMAIL")'
+                }
+            }
+        }
+        const submitGate = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: entrypoint,
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: { status: 'ok' }
+            }
+        })
+        submitGate.session.caaAac = 'aac-1'
+        const submitOptions = await submitGate.coordinator.caaTwoFactorOptions({
+            entry: 'entry-ctx'
+        })
+        assert.equal(submitOptions.screen, 'unavailable')
+        assert.equal(submitOptions.gate, 'submit_context')
+        assert.deepEqual(submitOptions.methods, ['EMAIL'])
+        assert.equal(submitOptions.presence?.code_entry_async_anchor_present, false)
+
+        const pickerGate = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: entrypoint,
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_CODE_ENTRY_ASYNC}/`]: {
+                    status: 'ok',
+                    layout: { bloks_payload: { action: '(dqa "channel" "SMS")' } }
+                }
+            }
+        })
+        pickerGate.session.caaAac = 'aac-1'
+        const pickerOptions = await pickerGate.coordinator.caaTwoFactorOptions({
+            entry: 'entry-ctx'
+        })
+        assert.equal(pickerOptions.screen, 'unavailable')
+        assert.equal(pickerOptions.gate, 'picker_params')
+        assert.deepEqual(pickerOptions.methods, ['EMAIL', 'SMS'])
+        assert.equal(pickerOptions.presence?.challenge_picker_anchor_present, false)
     })
 
     it('auto-prepares the access context when caaLoginSendRequest has none', async () => {

@@ -212,6 +212,35 @@ export const sanitizeCaaOutcome = (
     if (typeof value.context_present === 'boolean') {
         out.context_present = value.context_present
     }
+    if (
+        value.gate === 'entry_context' ||
+        value.gate === 'code_entry_context' ||
+        value.gate === 'submit_context' ||
+        value.gate === 'picker_params' ||
+        value.gate === 'picker_async_params'
+    ) {
+        out.gate = value.gate
+    }
+    // Flags de presença da tela onde a navegação parou: só booleanos,
+    // reconstruídos um a um para nenhum valor do payload acompanhar.
+    const presence =
+        typeof value.presence === 'object' && value.presence !== null
+            ? (value.presence as Record<string, unknown>)
+            : undefined
+    if (presence) {
+        const clean: Record<string, boolean> = {}
+        for (const key of [
+            'code_entry_anchor_present',
+            'code_entry_async_anchor_present',
+            'challenge_picker_anchor_present',
+            'approve_anchor_present',
+            'param_map_present',
+            'context_data_literal_present'
+        ] as const) {
+            if (typeof presence[key] === 'boolean') clean[key] = presence[key]
+        }
+        if (Object.keys(clean).length > 0) out.presence = clean
+    }
     for (const key of [
         'aac_present',
         'attestation_nonce_present',

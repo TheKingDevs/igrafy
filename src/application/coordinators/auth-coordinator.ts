@@ -492,7 +492,9 @@ export class AuthCoordinator {
                         : {}),
                     ...(typeof twoStep.context_present === 'boolean'
                         ? { context_present: twoStep.context_present }
-                        : {})
+                        : {}),
+                    ...(typeof twoStep.gate === 'string' ? { gate: twoStep.gate } : {}),
+                    ...(isRecord(twoStep.presence) ? { presence: twoStep.presence } : {})
                 },
                 undefined,
                 undefined,
@@ -1641,6 +1643,33 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
     }
     if (typeof twoStep.context_present === 'boolean') {
         summary.context_present = twoStep.context_present
+    }
+    if (
+        twoStep.gate === 'entry_context' ||
+        twoStep.gate === 'code_entry_context' ||
+        twoStep.gate === 'submit_context' ||
+        twoStep.gate === 'picker_params' ||
+        twoStep.gate === 'picker_async_params'
+    ) {
+        summary.gate = twoStep.gate
+    }
+    // Presence flags of the screen where navigation stopped: rebuilt
+    // boolean by boolean so no payload value can ride along.
+    if (isRecord(twoStep.presence)) {
+        const presence: Record<string, boolean> = {}
+        for (const key of [
+            'code_entry_anchor_present',
+            'code_entry_async_anchor_present',
+            'challenge_picker_anchor_present',
+            'approve_anchor_present',
+            'param_map_present',
+            'context_data_literal_present'
+        ] as const) {
+            if (typeof twoStep.presence[key] === 'boolean') {
+                presence[key] = twoStep.presence[key]
+            }
+        }
+        if (Object.keys(presence).length > 0) summary.presence = presence
     }
     // Device-registration diagnostic: rebuilt field by field from the
     // allow-list so injected extras never ride along into the error.

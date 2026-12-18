@@ -63,6 +63,34 @@ export type CaaTwoFactorStep =
     | 'approve_from_another_device'
     | 'code_entry_async'
 
+/**
+ * Closed name of the navigation gate that stopped the second-factor flow
+ * because the screen that should carry the next context or parameter map
+ * did not. Diagnostic only: it names what was missing, never a value.
+ */
+export type CaaTwoFactorGate =
+    | 'entry_context'
+    | 'code_entry_context'
+    | 'submit_context'
+    | 'picker_params'
+    | 'picker_async_params'
+
+/**
+ * Presence-only flags describing the screen where navigation stopped:
+ * which second-factor anchors, parameter maps and `context_data`
+ * literals it carried. Booleans only — no anchor payload, context value
+ * or server text is retained, so the flags are safe to surface in login
+ * diagnostics.
+ */
+export interface CaaTwoFactorPresence {
+    readonly code_entry_anchor_present: boolean
+    readonly code_entry_async_anchor_present: boolean
+    readonly challenge_picker_anchor_present: boolean
+    readonly approve_anchor_present: boolean
+    readonly param_map_present: boolean
+    readonly context_data_literal_present: boolean
+}
+
 /** Methods advertised by the challenge picker before a choice is made. */
 export interface CaaTwoFactorOptions {
     readonly screen: CaaTwoFactorScreen
@@ -74,6 +102,10 @@ export interface CaaTwoFactorOptions {
     readonly http_status?: number
     /** Whether a second-factor context was issued; never its value. */
     readonly context_present?: boolean
+    /** Gate that stopped navigation for missing context/params, when any. */
+    readonly gate?: CaaTwoFactorGate
+    /** Presence flags of the screen where navigation stopped, when any. */
+    readonly presence?: CaaTwoFactorPresence
 }
 
 /**
@@ -331,11 +363,13 @@ const APP_REFERENCE = /(?<![_a-zA-Z0-9])com\.bloks\.[_a-zA-Z0-9.]+/g
 /**
  * Static parameter-map expressions chained to an exact Bloks app id.
  *
- * The app id must appear as an exact quoted literal and its map must start
- * before any other app reference: a screen program carries many actions,
- * and the first map after a loose mention usually belongs to a different
- * action. Borrowing it sends a foreign context to the next screen, which
- * the server answers with a bare 404.
+ * The app id must appear as an exact quoted literal and every map is
+ * read from the segment between that anchor and the next app reference:
+ * a screen program carries many actions, and a map past another app
+ * reference belongs to a different action. Borrowing it sends a foreign
+ * context to the next screen, which the server answers with a bare 404.
+ * All maps in the segment count, not only the first: the action's own
+ * parameters may sit in a later map of the same segment.
  */
 const chainedParamMaps = (result: JsonRecord, appId: string): JsonRecord[] => {
     const maps: JsonRecord[] = []
@@ -346,41 +380,83 @@ const chainedParamMaps = (result: JsonRecord, appId: string): JsonRecord[] => {
             const found = text.indexOf(anchor, cursor)
             if (found < 0) break
             cursor = found + anchor.length
-            const mapStart = text.indexOf('(f4i', cursor)
-            if (mapStart < 0) continue
             APP_REFERENCE.lastIndex = cursor
             const nextApp = APP_REFERENCE.exec(text)
-            if (nextApp && nextApp.index < mapStart) continue
-            const expression = parenthesizedExpression(text, mapStart)
-            const map = expression ? parseParamMap(expression) : undefined
-            if (map) maps.push(map)
+            const segmentEnd = nextApp ? nextApp.index : text.length
+            let mapCursor = cursor
+            for (;;) {
+                const mapStart = text.indexOf('(f4i', mapCursor)
+                if (mapStart < 0 || mapStart >= segmentEnd) break
+                const expression = parenthesizedExpression(text, mapStart)
+                const map = expression ? parseParamMap(expression) : undefined
+                if (map) maps.push(map)
+                mapCursor = mapStart + '(f4i'.length
+            }
         }
     }
     return maps
 }
 
 /**
+ * Find a literal `context_data` inside one chained parameter map,
+ * descending recursively through nested maps and through string values
+ * that carry a nested map or a JSON object (a `server_params` may arrive
+ * in either encoding). Only structure inside the map is followed — free
+ * text is never scanned — so a context belonging to another action can
+ * never be borrowed from here.
+ */
+const contextInValue = (value: unknown, depth = 0): string => {
+    if (depth > 6) return ''
+    if (isRecord(value)) {
+        const direct = value.context_data
+        if (typeof direct === 'string' && direct) return direct
+        const nested = contextInValue(value.server_params, depth + 1)
+        if (nested) return nested
+        for (const [key, child] of Object.entries(value)) {
+            if (key === 'context_data' || key === 'server_params') continue
+            const found = contextInValue(child, depth + 1)
+            if (found) return found
+        }
+        return ''
+    }
+    if (Array.isArray(value)) {
+        for (const child of value) {
+            const found = contextInValue(child, depth + 1)
+            if (found) return found
+        }
+        return ''
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim()
+        if (trimmed.startsWith('(f4i')) {
+            const map = parseParamMap(trimmed)
+            return map ? contextInValue(map, depth + 1) : ''
+        }
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            const parsed = parseJson(trimmed)
+            return isRecord(parsed) || Array.isArray(parsed)
+                ? contextInValue(parsed, depth + 1)
+                : ''
+        }
+    }
+    return ''
+}
+
+/**
  * Read a context value chained to an exact Bloks app id.
  *
- * Only the target app's own static parameter map counts, descending into
- * its `server_params` when present, and only a literal string value is a
- * context. A `context_data` found anywhere else in the payload belongs to
- * another action and must never be sent to this screen. Structured JSON
- * that pairs the exact app id with a sibling `context_data` is accepted
- * as a fallback for non-program payloads.
+ * Only the target app's own static parameter maps count — every map in
+ * the segment after the exact anchor, searched recursively through
+ * nested maps and JSON-encoded `server_params` — and only a literal
+ * string value is a context. A `context_data` found anywhere else in
+ * the payload belongs to another action and must never be sent to this
+ * screen. Structured JSON that pairs the exact app id with a sibling
+ * `context_data` is accepted as a fallback for non-program payloads.
  */
 const extractContextData = (result: JsonRecord, appId: string): string => {
     for (const map of chainedParamMaps(result, appId)) {
-        let current: JsonRecord | undefined = map
-        while (current) {
-            const direct = current.context_data
-            if (typeof direct === 'string' && direct) return direct
-            const serverParams: unknown = current.server_params
-            current =
-                typeof serverParams === 'string' && serverParams.startsWith('(f4i')
-                    ? parseParamMap(serverParams)
-                    : undefined
-        }
+        const context = contextInValue(map)
+        if (context) return context
     }
     return chainedJsonContext(result, appId)
 }
@@ -426,30 +502,56 @@ const chainedJsonContext = (value: unknown, appId: string): string => {
 }
 
 /**
+ * Unwrap a nested `server_params` value — a nested static map, a JSON
+ * string or an already-structured record — into the outer parameter map.
+ */
+const unwrapServerParams = (map: JsonRecord, depth = 0): JsonRecord => {
+    if (depth > 6) return map
+    const serverParams: unknown = map.server_params
+    let inner: JsonRecord | undefined
+    if (isRecord(serverParams)) {
+        inner = serverParams
+    } else if (typeof serverParams === 'string') {
+        const trimmed = serverParams.trim()
+        if (trimmed.startsWith('(f4i')) inner = parseParamMap(trimmed)
+        else if (trimmed.startsWith('{')) {
+            const parsed = parseJson(trimmed)
+            if (isRecord(parsed)) inner = parsed
+        }
+    }
+    if (!inner) return map
+    const rest: JsonRecord = { ...map }
+    delete rest.server_params
+    delete rest.client_input_params
+    const merged = { ...rest, ...inner }
+    return 'server_params' in merged ? unwrapServerParams(merged, depth + 1) : merged
+}
+
+/**
  * Read the static parameter maps a screen embeds for a target Bloks app,
  * unwrapping a nested `server_params` map when the outer map carries one.
  */
 const extractParamMaps = (result: JsonRecord, appId: string): JsonRecord[] =>
-    chainedParamMaps(result, appId).map((map) => {
-        const serverParams = map.server_params
-        if (typeof serverParams !== 'string' || !serverParams.startsWith('(f4i')) return map
-        const inner = parseParamMap(serverParams)
-        if (!inner) return map
-        const rest: JsonRecord = { ...map }
-        delete rest.server_params
-        delete rest.client_input_params
-        return { ...rest, ...inner }
-    })
+    chainedParamMaps(result, appId).map(unwrapServerParams)
 
-/** Pick the parameter map matching a screen id, falling back to the first one. */
+/**
+ * Pick the parameter map for a target app: the one matching a screen id
+ * when asked, otherwise the first map in the segment that actually
+ * carries a `context_data`, falling back to the first map. A segment may
+ * hold several maps and the action's own parameters are not always in
+ * the first one.
+ */
 const extractParamMap = (
     result: JsonRecord,
     appId: string,
     screenId?: string
 ): JsonRecord | undefined => {
     const maps = extractParamMaps(result, appId)
-    if (!screenId) return maps[0]
-    return maps.find((map) => map.INTERNAL_INFRA_screen_id === screenId) ?? maps[0]
+    if (screenId) {
+        const byScreen = maps.find((map) => map.INTERNAL_INFRA_screen_id === screenId)
+        if (byScreen) return byScreen
+    }
+    return maps.find((map) => contextInValue(map)) ?? maps[0]
 }
 
 /** Read the number the login device must show for number-matching approval. */
@@ -472,6 +574,50 @@ const extractTwoFactorMethods = (result: JsonRecord): CaaTwoFactorMethod[] => {
     for (const method of CAA_TWO_FACTOR_METHODS) {
         if (new RegExp(`"initial":\\s*"${method}"`).test(text)) found.add(method)
     }
+    return CAA_TWO_FACTOR_METHODS.filter((method) => found.has(method))
+}
+
+/**
+ * Whether an exact app id appears in a screen program. The character
+ * after the id must not extend it, so `code_entry_async` never counts
+ * as a `code_entry` anchor.
+ */
+const anchorPresent = (text: string, appId: string): boolean => {
+    let index = text.indexOf(appId)
+    while (index >= 0) {
+        const after = text[index + appId.length] ?? ''
+        if (!/[_a-zA-Z0-9.]/.test(after)) return true
+        index = text.indexOf(appId, index + 1)
+    }
+    return false
+}
+
+/** Presence-only flags describing one second-factor screen; no values. */
+const twoFactorPresence = (result: JsonRecord): CaaTwoFactorPresence => {
+    const text = collectStrings(result).join('\n')
+    return {
+        code_entry_anchor_present: anchorPresent(text, AP_2SV_CODE_ENTRY),
+        code_entry_async_anchor_present: anchorPresent(text, AP_2SV_CODE_ENTRY_ASYNC),
+        challenge_picker_anchor_present: anchorPresent(text, AP_2SV_CHALLENGE_PICKER),
+        approve_anchor_present: anchorPresent(text, AP_2SV_APPROVE_DEVICE),
+        param_map_present: text.includes('(f4i'),
+        context_data_literal_present: text.includes('"context_data"')
+    }
+}
+
+/**
+ * Methods a screen advertises, merged with the ones already known from
+ * earlier screens of the same attempt so a later gate never discards
+ * them. An approve-from-another-device action on the screen exposes
+ * AFAD even when the picker list itself was never reached.
+ */
+const methodsFrom = (
+    result: JsonRecord,
+    prior: readonly CaaTwoFactorMethod[] = []
+): CaaTwoFactorMethod[] => {
+    const found = new Set<CaaTwoFactorMethod>([...prior, ...extractTwoFactorMethods(result)])
+    const text = collectStrings(result).join('\n')
+    if (anchorPresent(text, AP_2SV_APPROVE_DEVICE)) found.add('AFAD')
     return CAA_TWO_FACTOR_METHODS.filter((method) => found.has(method))
 }
 
@@ -635,6 +781,10 @@ export class AuthFlowCoordinator {
     private lastStage?: CaaStage
     private lastTwoFactorStep?: CaaTwoFactorStep
     private twoFactorFailure?: { readonly step: CaaTwoFactorStep; readonly httpStatus: number }
+    private twoFactorGate?: {
+        readonly gate: CaaTwoFactorGate
+        readonly presence: CaaTwoFactorPresence
+    }
     private twoFactorState: {
         entryContext: string
         pickerParams?: JsonRecord
@@ -880,6 +1030,7 @@ export class AuthFlowCoordinator {
         this.lastStage = undefined
         this.lastTwoFactorStep = undefined
         this.twoFactorFailure = undefined
+        this.twoFactorGate = undefined
         let usdidOk = true
         if (this.registered()) {
             this.lastUsdidOutcome = {
@@ -1093,6 +1244,7 @@ export class AuthFlowCoordinator {
                 numberMatch: ''
             }
             this.twoFactorFailure = undefined
+            this.twoFactorGate = undefined
             const code =
                 typeof clientData.verification_code === 'string' ? clientData.verification_code : ''
             const requestedMethod =
@@ -1118,6 +1270,8 @@ export class AuthFlowCoordinator {
                         ...(options.http_status !== undefined
                             ? { http_status: options.http_status }
                             : {}),
+                        ...(options.gate ? { gate: options.gate } : {}),
+                        ...(options.presence ? { presence: options.presence } : {}),
                         reason: options.reason ?? 'two-factor method required'
                     }
                 }
@@ -1162,6 +1316,47 @@ export class AuthFlowCoordinator {
         this.lastStage = 'two_factor'
         this.lastTwoFactorStep = step
         return this.bloksRequest(endpoint, params)
+    }
+
+    /**
+     * Stop navigation at a named gate: record which context or parameter
+     * map was missing plus presence flags of the screen that should have
+     * carried it, and keep the methods already advertised so the outcome
+     * still reports what the account offers.
+     */
+    private closeTwoFactorGate(
+        gate: CaaTwoFactorGate,
+        screen: JsonRecord,
+        methods: readonly CaaTwoFactorMethod[]
+    ): false {
+        this.twoFactorGate = { gate, presence: twoFactorPresence(screen) }
+        this.twoFactorState.methods = [...methods]
+        return false
+    }
+
+    /** Gate diagnostic for an unavailable outcome; empty when none closed. */
+    private twoFactorGateDiagnostic(): {
+        readonly gate?: CaaTwoFactorGate
+        readonly presence?: CaaTwoFactorPresence
+    } {
+        return this.twoFactorGate
+            ? { gate: this.twoFactorGate.gate, presence: { ...this.twoFactorGate.presence } }
+            : {}
+    }
+
+    /** Sanitized unavailable outcome for a closed navigation gate. */
+    private twoFactorGateOutcome(): JsonRecord {
+        return {
+            logged_in: false,
+            screen: 'unavailable',
+            methods: [...this.twoFactorState.methods],
+            number_match: '',
+            context_present: this.twoFactorContextPresent(),
+            ...this.twoFactorGateDiagnostic(),
+            reason: this.twoFactorGate
+                ? `two-factor navigation stopped at ${this.twoFactorGate.gate}`
+                : 'missing two-step verification contexts'
+        }
     }
 
     /** Whether a second-factor context exists; presence only, never value. */
@@ -1210,6 +1405,7 @@ export class AuthFlowCoordinator {
             step: failure.step,
             http_status: failure.httpStatus,
             context_present: this.twoFactorContextPresent(),
+            ...this.twoFactorGateDiagnostic(),
             reason: `two-factor navigation failed at ${failure.step} (HTTP ${failure.httpStatus})`
         }
     }
@@ -1224,21 +1420,76 @@ export class AuthFlowCoordinator {
         }
     }
 
+    /**
+     * Open the challenge picker from its parameter map and retain the
+     * async parameters a selection is submitted with. Reached either
+     * through the code-entry screen's "try another way" navigation or
+     * directly from the entrypoint when it routes straight to the picker.
+     */
+    private async openChallengePicker(
+        entryContext: string,
+        pickerParams: JsonRecord,
+        priorMethods: readonly CaaTwoFactorMethod[]
+    ): Promise<boolean> {
+        const pickerResult = await this.twoFactorRequest(
+            'challenge_picker',
+            `bloks/apps/${AP_2SV_CHALLENGE_PICKER}/`,
+            {
+                client_input_params: { aac: this.aac() },
+                server_params: omitAac(pickerParams)
+            }
+        )
+        const methods = methodsFrom(pickerResult, priorMethods)
+        const asyncParams = extractParamMap(pickerResult, AP_2SV_CHALLENGE_PICKER_ASYNC)
+        if (!asyncParams) {
+            return this.closeTwoFactorGate('picker_async_params', pickerResult, methods)
+        }
+
+        this.twoFactorState = {
+            entryContext,
+            pickerParams: asyncParams,
+            methods,
+            selectedMethod: '',
+            submitContext: '',
+            numberMatch: ''
+        }
+        this.twoFactorGate = undefined
+        return true
+    }
+
     private async caaPrepareTwoFactorSteps(contexts: CaaTwoFactorContexts = {}): Promise<boolean> {
         const { session, context } = this.deps
+        this.twoFactorGate = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
             extractContextData(this.lastCaaResult, AP_2SV_ENTRYPOINT)
-        if (!entryContext) return false
+        if (!entryContext) {
+            return this.closeTwoFactorGate(
+                'entry_context',
+                this.lastCaaResult,
+                methodsFrom(this.lastCaaResult)
+            )
+        }
 
         const entryResult = await this.twoFactorRequest(
             'entrypoint',
             `bloks/async_action/${AP_2SV_ENTRYPOINT}/`,
             entrypointParams(entryContext, session, context)
         )
+        // Methods the entrypoint already advertises (including an
+        // approve-from-another-device action) survive every later gate.
+        const entryMethods = methodsFrom(entryResult)
         const codeContext = contexts.codeEntry || extractContextData(entryResult, AP_2SV_CODE_ENTRY)
-        if (!codeContext) return false
+        if (!codeContext) {
+            // Some accounts route straight from the entrypoint to the
+            // challenge picker, with no code-entry screen in between.
+            const directPickerParams = extractParamMap(entryResult, AP_2SV_CHALLENGE_PICKER)
+            if (directPickerParams) {
+                return this.openChallengePicker(entryContext, directPickerParams, entryMethods)
+            }
+            return this.closeTwoFactorGate('code_entry_context', entryResult, entryMethods)
+        }
 
         const codeEntryResult = await this.twoFactorRequest(
             'code_entry',
@@ -1254,9 +1505,12 @@ export class AuthFlowCoordinator {
                 }
             }
         )
+        const codeEntryMethods = methodsFrom(codeEntryResult, entryMethods)
         const submitContext =
             contexts.submit || extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
-        if (!submitContext) return false
+        if (!submitContext) {
+            return this.closeTwoFactorGate('submit_context', codeEntryResult, codeEntryMethods)
+        }
 
         const navigation = await this.twoFactorRequest(
             'try_another_way',
@@ -1270,29 +1524,13 @@ export class AuthFlowCoordinator {
                 }
             }
         )
+        const navigationMethods = methodsFrom(navigation, codeEntryMethods)
         const pickerParams = extractParamMap(navigation, AP_2SV_CHALLENGE_PICKER)
-        if (!pickerParams) return false
-
-        const pickerResult = await this.twoFactorRequest(
-            'challenge_picker',
-            `bloks/apps/${AP_2SV_CHALLENGE_PICKER}/`,
-            {
-                client_input_params: { aac: this.aac() },
-                server_params: omitAac(pickerParams)
-            }
-        )
-        const asyncParams = extractParamMap(pickerResult, AP_2SV_CHALLENGE_PICKER_ASYNC)
-        if (!asyncParams) return false
-
-        this.twoFactorState = {
-            entryContext,
-            pickerParams: asyncParams,
-            methods: extractTwoFactorMethods(pickerResult),
-            selectedMethod: '',
-            submitContext: '',
-            numberMatch: ''
+        if (!pickerParams) {
+            return this.closeTwoFactorGate('picker_params', navigation, navigationMethods)
         }
-        return true
+
+        return this.openChallengePicker(entryContext, pickerParams, navigationMethods)
     }
 
     /** List the second-factor channels offered for the pending CAA login. */
@@ -1308,14 +1546,18 @@ export class AuthFlowCoordinator {
                     step: this.twoFactorFailure.step,
                     http_status: this.twoFactorFailure.httpStatus,
                     context_present: this.twoFactorContextPresent(),
+                    ...this.twoFactorGateDiagnostic(),
                     reason: String(outcome.reason)
                 }
             }
             return {
                 screen: 'unavailable',
-                methods: [],
+                methods: [...this.twoFactorState.methods],
                 context_present: this.twoFactorContextPresent(),
-                reason: 'missing two-step verification contexts'
+                ...this.twoFactorGateDiagnostic(),
+                reason: this.twoFactorGate
+                    ? `two-factor navigation stopped at ${this.twoFactorGate.gate}`
+                    : 'missing two-step verification contexts'
             }
         }
         return {
@@ -1351,6 +1593,7 @@ export class AuthFlowCoordinator {
                 step: this.twoFactorFailure?.step,
                 http_status: this.twoFactorFailure?.httpStatus,
                 context_present: this.twoFactorContextPresent(),
+                ...this.twoFactorGateDiagnostic(),
                 reason: String(outcome.reason)
             }
         }
@@ -1383,9 +1626,12 @@ export class AuthFlowCoordinator {
                 logged_in: false,
                 ...(failure ? { step: failure.step, http_status: failure.httpStatus } : {}),
                 context_present: this.twoFactorContextPresent(),
+                ...this.twoFactorGateDiagnostic(),
                 reason: failure
                     ? String(this.twoFactorFailureOutcome().reason)
-                    : 'missing two-step verification contexts'
+                    : this.twoFactorGate
+                      ? `two-factor navigation stopped at ${this.twoFactorGate.gate}`
+                      : 'missing two-step verification contexts'
             }
         }
 
@@ -1603,19 +1849,34 @@ export class AuthFlowCoordinator {
         contexts: CaaTwoFactorContexts = {}
     ): Promise<JsonRecord> {
         const { session, context } = this.deps
+        this.twoFactorGate = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
             extractContextData(this.lastCaaResult, AP_2SV_ENTRYPOINT)
-        if (!entryContext) return { logged_in: false, reason: 'missing entrypoint context_data' }
+        if (!entryContext) {
+            this.closeTwoFactorGate(
+                'entry_context',
+                this.lastCaaResult,
+                methodsFrom(this.lastCaaResult)
+            )
+            return this.twoFactorGateOutcome()
+        }
 
         const entryResult = await this.twoFactorRequest(
             'entrypoint',
             `bloks/async_action/${AP_2SV_ENTRYPOINT}/`,
             entrypointParams(entryContext, session, context)
         )
+        const entryMethods = methodsFrom(entryResult)
         const codeContext = contexts.codeEntry || extractContextData(entryResult, AP_2SV_CODE_ENTRY)
-        if (!codeContext) return { logged_in: false, reason: 'missing code_entry context_data' }
+        if (!codeContext) {
+            // A picker-direct entrypoint needs a method choice before a
+            // code can be submitted; report the gate with the methods
+            // and presence flags instead of inventing a submission.
+            this.closeTwoFactorGate('code_entry_context', entryResult, entryMethods)
+            return this.twoFactorGateOutcome()
+        }
 
         const codeEntryResult = await this.twoFactorRequest(
             'code_entry',
@@ -1633,8 +1894,14 @@ export class AuthFlowCoordinator {
         )
         const submitContext =
             contexts.submit || extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
-        if (!submitContext)
-            return { logged_in: false, reason: 'missing code_entry_async context_data' }
+        if (!submitContext) {
+            this.closeTwoFactorGate(
+                'submit_context',
+                codeEntryResult,
+                methodsFrom(codeEntryResult, entryMethods)
+            )
+            return this.twoFactorGateOutcome()
+        }
 
         const result = await this.twoFactorRequest(
             'code_entry_async',
@@ -1986,6 +2253,7 @@ export class AuthFlowCoordinator {
         this.lastStage = undefined
         this.lastTwoFactorStep = undefined
         this.twoFactorFailure = undefined
+        this.twoFactorGate = undefined
         this.twoFactorState = {
             entryContext: '',
             methods: [],
