@@ -7,6 +7,17 @@ import type { IGCaptchaHandler, IGChallengeCodeHandler } from './auth.js'
 /** HTTP transport used for private API requests. */
 export type IGHttpTransport = 'fetch' | 'native-http2'
 
+/**
+ * Injectable clock/random/sleep used by login and post-login pacing.
+ * Production defaults are `Date.now`, `Math.random` and a timer sleep;
+ * tests can pin all three so pacing assertions never depend on wall time.
+ */
+export interface IGLoginPacingOptions {
+    readonly now?: () => number
+    readonly random?: () => number
+    readonly sleep?: (ms: number) => Promise<void>
+}
+
 export interface IGRealtimeOptions {
     /** Connect MQTT automatically in `client.connect()`. Defaults to true. */
     readonly autoConnect?: boolean
@@ -29,6 +40,17 @@ export interface IGRealtimeOptions {
     readonly reconnectJitter?: number
     /** Upper bound for a single reconnect delay. Defaults to 30000. */
     readonly reconnectMaxDelayMs?: number
+    /**
+     * Run a background read loop dispatching incoming packets (with QoS 1
+     * acks) after connect. Opt-in: defaults to false, so connecting alone
+     * never starts consuming packets the caller did not ask for.
+     */
+    readonly readLoop?: boolean
+    /**
+     * Send MQTT PINGREQ on this interval while the read loop runs.
+     * Only applies with `readLoop`; `0`/omitted disables pinging.
+     */
+    readonly pingIntervalMs?: number
 }
 
 export interface IGClientOptions {
@@ -38,8 +60,14 @@ export interface IGClientOptions {
     readonly sessionStore?: SessionStoreKind | SessionStore
     readonly device?: Partial<DeviceSettings>
     readonly locale?: string
+    /** Country sent as the app-startup country; derived from `locale` when omitted. */
     readonly country?: string
     readonly countryCode?: number
+    /**
+     * Timezone offset in seconds east of UTC (for example `-14400` for
+     * UTC-4). Defaults to `-14400`, matching the default `en_US` profile;
+     * it is not derived from the host clock, whose sign convention differs.
+     */
     readonly timezoneOffset?: number
     readonly domain?: string
     /**
@@ -62,8 +90,11 @@ export interface IGClientOptions {
     readonly allowPrivateHosts?: boolean
     /**
      * HTTP transport for private API requests. `'fetch'` (default) uses the
-     * injected `fetchImpl`; `'native-http2'` uses the Node `http2` adapter
-     * with ALPN `h2` and TLS 1.3 minimum. No new runtime dependency either way.
+     * injected `fetchImpl` or the built-in pinned transport; `'native-http2'`
+     * uses the Node `http2` adapter with ALPN `h2` and TLS 1.3 minimum and
+     * is the recommended transport for password login. The default stays
+     * `'fetch'` because media/streaming paths are not proven on HTTP/2 yet.
+     * No new runtime dependency either way.
      *
      * @deprecated Use `retryConfig.transport.httpTransport` instead.
      */
@@ -77,20 +108,35 @@ export interface IGClientOptions {
      */
     readonly retries?: number
     /**
-     * Jitter range in seconds applied between transport retries of idempotent
-     * requests. This is retry jitter, not login pacing: login steps are
-     * spaced by `loginRequestIntervalMs` instead.
+     * Random delay range in seconds. It paces login requests that would
+     * otherwise follow the previous response by less than
+     * `loginRequestIntervalMs`, the post-login warm-up (unless
+     * `postLoginDelayRange` is set), and retries of idempotent requests.
+     * Defaults to `[0.75, 3.75]` for login/post-login pacing.
      *
      * @deprecated Use `retryConfig.timing.delayRange` instead.
      */
     readonly delayRange?: readonly [number, number]
     /**
-     * Minimum spacing in milliseconds between login (`login: true`) requests.
-     * Defaults to 1000. Set `0` to disable the spacing.
+     * Post-response threshold in milliseconds for login pacing: when the
+     * previous response finished less than this long ago, the next login
+     * request waits a random delay from `delayRange`. Defaults to 1000.
+     * Set `0` to disable login pacing.
      *
      * @deprecated Use `retryConfig.timing.loginRequestIntervalMs` instead.
      */
     readonly loginRequestIntervalMs?: number
+    /**
+     * Random delay range in seconds before the post-login warm-up.
+     * Defaults to `delayRange`, then `[0.75, 3.75]`. `[0, 0]` disables it.
+     */
+    readonly postLoginDelayRange?: readonly [number, number]
+    /** Injectable pacing clock/random/sleep, mainly for deterministic tests. */
+    readonly loginPacing?: IGLoginPacingOptions
+    /** Run the post-login warm-up after password login. Defaults to true. */
+    readonly postLoginFlow?: boolean
+    /** Default handler for a challenge raised by the post-login warm-up. */
+    readonly postLoginChallengeHandler?: IGChallengeCodeHandler
     /** Default challenge-code handler for password logins (see `IGPasswordLoginOptions`). */
     readonly challengeCodeHandler?: IGChallengeCodeHandler
     /** Default captcha handler for password logins (see `IGPasswordLoginOptions`). */
@@ -123,12 +169,23 @@ export interface IGClientOptions {
 
 /** Pacing between requests (seconds) and the HTTP request timeout. */
 export interface RetryTimingOptions {
-    /** Delay range in seconds between requests. Defaults to `[0.75, 3.75]`. */
+    /**
+     * Random delay range in seconds for login pacing, post-login pacing
+     * (unless `postLoginDelayRange` is set) and idempotent retries.
+     * Defaults to `[0.75, 3.75]` for login/post-login pacing.
+     */
     readonly delayRange?: readonly [number, number]
-    /** Request timeout in milliseconds; 0 means no timeout. */
+    /** Request timeout in milliseconds per attempt; 0 means no timeout. */
     readonly requestTimeout?: number
-    /** Minimum spacing in milliseconds between login requests. Defaults to 1000. */
+    /**
+     * Post-response threshold in milliseconds for login pacing. Defaults
+     * to 1000; `0` disables login pacing.
+     */
     readonly loginRequestIntervalMs?: number
+    /** Random delay range in seconds before the post-login warm-up. */
+    readonly postLoginDelayRange?: readonly [number, number]
+    /** Injectable pacing clock/random/sleep, mainly for deterministic tests. */
+    readonly loginPacing?: IGLoginPacingOptions
 }
 
 /** Retry policy for failed requests. */
@@ -145,9 +202,18 @@ export interface RetryPolicyOptions {
 
 /** Transport tuning. */
 export interface RetryTransportOptions {
-    /** HTTP proxy URL. */
+    /**
+     * HTTP(S) proxy URL (`http://` or `https://`). An explicit proxy wins
+     * over environment proxy variables and `NO_PROXY`; the proxy resolves
+     * the destination, so proxied requests are outside the DNS-pinning
+     * guarantee. SOCKS proxies are not supported.
+     */
     readonly proxy?: string
-    /** HTTP transport for private API requests (`'fetch'` or `'native-http2'`). */
+    /**
+     * HTTP transport for private API requests (`'fetch'` or
+     * `'native-http2'`). `'native-http2'` is recommended for login; the
+     * default remains `'fetch'`.
+     */
     readonly httpTransport?: IGHttpTransport
 }
 
@@ -176,6 +242,8 @@ export interface ResolvedRetryConfig {
     readonly delayRange: readonly [number, number] | undefined
     readonly requestTimeout: number | undefined
     readonly loginRequestIntervalMs: number | undefined
+    readonly postLoginDelayRange: readonly [number, number] | undefined
+    readonly loginPacing: IGLoginPacingOptions | undefined
     readonly retries: number
     readonly maxAttempts: number | undefined
     readonly retryDelayMs: number | undefined
@@ -189,17 +257,23 @@ export interface ResolvedRetryConfig {
  * whenever it sets a slot; legacy options fill the gaps. Pure function, no
  * I/O, so the client factory and tests share the same resolution.
  */
+const normalizeRange = (
+    range: readonly [number, number] | undefined
+): readonly [number, number] | undefined =>
+    range === undefined ? undefined : [Math.min(range[0], range[1]), Math.max(range[0], range[1])]
+
 export const resolveRetryConfig = (options: IGClientOptions): ResolvedRetryConfig => {
     const config = options.retryConfig ?? {}
-    const delayRange = config.timing?.delayRange ?? options.delayRange
+    const delayRange = normalizeRange(config.timing?.delayRange ?? options.delayRange)
     return {
-        delayRange:
-            delayRange === undefined
-                ? undefined
-                : [Math.min(delayRange[0], delayRange[1]), Math.max(delayRange[0], delayRange[1])],
+        delayRange,
         requestTimeout: config.timing?.requestTimeout ?? options.requestTimeout,
         loginRequestIntervalMs:
             config.timing?.loginRequestIntervalMs ?? options.loginRequestIntervalMs,
+        postLoginDelayRange:
+            normalizeRange(config.timing?.postLoginDelayRange ?? options.postLoginDelayRange) ??
+            delayRange,
+        loginPacing: config.timing?.loginPacing ?? options.loginPacing,
         retries: config.retry?.retries ?? options.retries ?? 2,
         maxAttempts: config.retry?.maxAttempts ?? options.maxAttempts,
         retryDelayMs: config.retry?.retryDelayMs ?? options.retryDelayMs,

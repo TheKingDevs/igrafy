@@ -57,6 +57,8 @@ export interface LoginDiagnoseOutcome {
     readonly kind: LoginDiagnoseOutcomeKind
     readonly twoStepScreen?: string
     readonly twoStepMethods?: readonly string[]
+    readonly twoStepStep?: string
+    readonly httpStatus?: number
     readonly errorName?: string
     readonly errorMessage?: string
     readonly caaInitialOutcome?: Readonly<Record<string, unknown>>
@@ -85,6 +87,10 @@ export const classifyLoginError = (error: unknown): LoginDiagnoseOutcome => {
                 ? { twoStepScreen: twoStep.screen }
                 : {}),
             ...(methods.length > 0 ? { twoStepMethods: methods } : {}),
+            ...(typeof twoStep.step === 'string' && twoStep.step
+                ? { twoStepStep: twoStep.step }
+                : {}),
+            ...(typeof twoStep.http_status === 'number' ? { httpStatus: twoStep.http_status } : {}),
             errorName: error.name,
             ...(error instanceof InstagramError && error.caaInitialOutcome
                 ? { caaInitialOutcome: error.caaInitialOutcome }

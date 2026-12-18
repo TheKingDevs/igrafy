@@ -201,7 +201,7 @@ describe('content coordinators', () => {
 
         const result = await coordinator.add(555, 'hello')
 
-        assert.equal(result.status, 'ok')
+        assert.deepEqual(result, { pk: 1 })
         assert.equal(calls[0]?.endpoint, 'media/555/comment/')
         const data = calls[0]?.options.data as Record<string, unknown>
         assert.equal(data.comment_text, 'hello')
@@ -598,18 +598,25 @@ describe('content coordinators', () => {
         assert.equal(data.setting_value, 'off')
     })
 
-    it('InsightsCoordinator.account posts graphql request', async () => {
-        const { api, calls } = makeApi({ data: { user: {} } })
+    it('InsightsCoordinator.account posts signed graphql and unwraps the node', async () => {
+        const business = { activity: { reach: 10 } }
+        const { api, calls } = makeApi({
+            data: { shadow_instagram_user: { business_manager: business } }
+        })
         const coordinator = new InsightsCoordinator({ api: api as never, session: makeSession() })
 
         const result = await coordinator.account()
 
-        assert.deepEqual(result, { data: { user: {} } })
+        assert.deepEqual(result, business)
         assert.equal(calls[0]?.endpoint, 'ads/graphql/')
         assert.equal(calls[0]?.options.method, 'POST')
         const data = calls[0]?.options.data as Record<string, unknown>
         assert.equal(data.surface, 'account')
-        assert.equal(calls[0]?.options.signed, false)
+        assert.equal(data.doc_id, '2449243051851783')
+        assert.notEqual(calls[0]?.options.signed, false)
+        const queryParams = JSON.parse(String(data.query_params)) as Record<string, unknown>
+        assert.deepEqual(queryParams.query_params, { access_token: '', id: '42' })
+        assert.equal(queryParams.activityTab, true)
     })
     it('UsersCoordinator exposes friendship, bulk notifications and follow batches', async () => {
         const calls: RecordedCall[] = []

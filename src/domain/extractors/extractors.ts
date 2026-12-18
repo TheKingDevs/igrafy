@@ -50,7 +50,14 @@ const parseDate = (value: unknown): Date => {
     if (value instanceof Date) return value
     if (typeof value === 'number' && Number.isFinite(value)) {
         const magnitude = Math.abs(value)
-        const ms = magnitude >= 1e15 ? value / 1000 : magnitude >= 1e12 ? value : value * 1000
+        const ms =
+            magnitude >= 1e18
+                ? value / 1e6
+                : magnitude >= 1e15
+                  ? value / 1000
+                  : magnitude >= 1e12
+                    ? value
+                    : value * 1000
         return new Date(ms)
     }
     if (typeof value === 'string' && value.trim().length > 0) {
@@ -66,8 +73,14 @@ const toNumber = (value: unknown): number => {
     return Number.isFinite(parsed) ? parsed : 0
 }
 
-const toBoolean = (value: unknown): boolean =>
-    value === true || value === 1 || value === '1' || value === 'true'
+const toBoolean = (value: unknown): boolean => {
+    if (value === true || value === 1) return true
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase()
+        return normalized === '1' || normalized === 'true' || normalized === 'yes'
+    }
+    return false
+}
 
 const toText = (value: unknown): string =>
     typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)

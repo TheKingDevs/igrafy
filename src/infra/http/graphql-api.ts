@@ -1,7 +1,7 @@
 import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
 import type { RequestContext } from './private-api.js'
 import { PrivateApi } from './private-api.js'
-import { errorFromResponse, InstagramError } from '@domain/errors.js'
+import { ClientGraphqlError, errorFromResponse } from '@domain/errors.js'
 import { asArray, asRecord, compactJson } from '@utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord } from '@shared/url-guard.js'
 import {
@@ -15,6 +15,7 @@ import {
     fetchJsonRecord,
     graphQlErrorMessage,
     throwOnStatusFail,
+    webUserAgent,
     type PublicQueryValue
 } from './public-api.js'
 
@@ -116,7 +117,7 @@ const assertGraphQlResult = (
 ): Record<string, unknown> => {
     throwOnStatusFail(json, status, response)
     if (asArray(json.errors).length) {
-        throw new InstagramError(
+        throw new ClientGraphqlError(
             graphQlErrorMessage(json, 'GraphQL request failed'),
             json,
             status,
@@ -125,6 +126,21 @@ const assertGraphQlResult = (
     }
     return json
 }
+
+/** Headers that belong to the private Android surface, never to www. */
+const PRIVATE_ONLY_HEADER =
+    /^(?:authorization|x-ig-android-id|x-ig-device-id|x-ig-family-device-id|x-bloks-.*|ig-u-.*|ig-intended-user-id|x-pigeon-.*|x-ig-capabilities|x-ig-app-locale|x-ig-device-locale|x-ig-mapped-locale|x-ig-bandwidth-.*|x-ig-connection-type|x-ig-timezone-offset|x-ig-www-claim|x-mid|x-fb-http-engine|x-tigon-.*|x-zero-.*|zero-.*)$/i
+
+/** Drop private-surface headers from caller overrides for www requests. */
+export const stripPrivateHeaders = (
+    headers: Readonly<Record<string, unknown>>
+): Record<string, string> =>
+    Object.fromEntries(
+        Object.entries(headers).filter(
+            (entry): entry is [string, string] =>
+                typeof entry[1] === 'string' && !PRIVATE_ONLY_HEADER.test(entry[0])
+        )
+    )
 
 /** GraphQL adapters for Instagram's signed private and anonymous www surfaces. */
 export class GraphQlApi {
@@ -215,11 +231,16 @@ export class GraphQlApi {
             Origin: instagramOrigin(domain),
             Referer: `${instagramOrigin(domain)}/`,
             ...(docId ? { 'X-Client-Doc-Id': String(docId) } : {}),
-            ...(lsd ? { 'X-FB-LSD': lsd } : {})
+            ...(lsd ? { 'X-FB-LSD': lsd } : {}),
+            'User-Agent': webUserAgent(this.context)
         }
-        safeMerge(headers, sanitizeRecord(options.headers ?? {}))
-        safeMerge(headers, sanitizeRecord(options.extraHeaders ?? {}))
-        const cookie = cookieHeader(this.context.cookies)
+        // The www surface is a browser surface: private-session
+        // Authorization and Android identity headers never ride along,
+        // even when a caller passes them as overrides.
+        safeMerge(headers, stripPrivateHeaders(sanitizeRecord(options.headers ?? {})))
+        safeMerge(headers, stripPrivateHeaders(sanitizeRecord(options.extraHeaders ?? {})))
+        headers['User-Agent'] = webUserAgent(this.context)
+        const cookie = cookieHeader(this.context.cookies, this.context.cookieScopes, url)
         if (cookie) headers.Cookie = cookie
         const csrfToken = this.context.cookies.csrftoken
         if (csrfToken) headers['X-CSRFToken'] = csrfToken

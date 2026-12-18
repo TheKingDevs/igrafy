@@ -99,11 +99,10 @@ Arquivos arbitrários vão como anexo de documento via
 `media_type: 26`. Veja [Documentos no Direct](./documents.md) para o contrato completo e limitações.
 
 ```ts
-const anexo = await client.sendDocumentFromFile(
-    threadId,
-    './contrato.pdf',
-    { fileName: 'contrato.pdf', mimetype: 'application/pdf' }
-)
+const anexo = await client.sendDocumentFromFile(threadId, './contrato.pdf', {
+    fileName: 'contrato.pdf',
+    mimetype: 'application/pdf'
+})
 console.log(anexo.id, anexo.status)
 ```
 
@@ -339,3 +338,9 @@ passar diretamente o id do cluster de áudio.
 ```ts
 // Exemplo completo: examples/mensagens/exemplos/card-de-musica.ts
 ```
+
+`directExtra.shareProfile()` compartilha um perfil pela rota de broadcast
+de perfil. `directExtra.threadMedia(threadId, amount)` pagina em blocos de
+20 quando `amount` é maior que 20. Vídeos do Direct exigem dimensões e
+duração reais (cabeçalho MP4 ou opções explícitas); ids de anexo ausentes ou
+zero são rejeitados em vez de transmitidos.

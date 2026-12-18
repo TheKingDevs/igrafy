@@ -14,5 +14,5 @@ const server = new IgrafyMcpServer(client, createStdioMcpTransport())
 
 process.once('SIGINT', () => {
     server.close()
-    void client.disconnect()
+    void client.close()
 })

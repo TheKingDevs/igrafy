@@ -28,6 +28,16 @@ export interface IGPasswordLoginOptions {
      * Captcha handling stays off unless this handler is provided.
      */
     readonly captchaHandler?: IGCaptchaHandler
+    /**
+     * Optional handler for a challenge raised by the post-login warm-up.
+     * Returning a code submits it once and retries the warm-up; returning
+     * `null`/`undefined` leaves the challenge unresolved. It stays off
+     * unless this handler (or the client-level default) is provided, and
+     * no code is ever fabricated by the library.
+     */
+    readonly postLoginChallengeHandler?: IGChallengeCodeHandler
+    /** Run the post-login warm-up after password login. Defaults to true. */
+    readonly postLoginFlow?: boolean
 }
 
 /** Details handed to a challenge-code handler. Carries no secrets. */

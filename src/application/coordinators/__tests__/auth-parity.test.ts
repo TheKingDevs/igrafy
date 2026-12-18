@@ -146,6 +146,33 @@ describe('USDID registration diagnostic', () => {
         assert.equal(auth.lastUsdidRegistrationOutcome()?.graphqlErrorCode, 4789001)
     })
 
+    it('names the exact CAA step that answered a bare 404', async () => {
+        const session = makeSession()
+        session.userId = undefined
+        ;(session as Record<string, unknown>).usdidRegistered = true
+        const { auth } = makeAuth(async (call) => {
+            if (call.endpoint.includes('process_client_data_and_redirect')) {
+                throw new InstagramError('Not Found', { status: 'fail' }, 404)
+            }
+            return { status: 'ok' }
+        }, session)
+        const error = await auth.login('someone', 'password').then(
+            () => null,
+            (caught: unknown) => caught
+        )
+        assert.ok(error instanceof InstagramError)
+        assert.equal(error.status, 404)
+        assert.equal(error.caaInitialOutcome?.status, 404)
+        assert.equal(error.caaInitialOutcome?.caa_stage, 'process')
+        assert.equal(error.caaInitialOutcome?.aac_present, false)
+        assert.equal(error.caaInitialOutcome?.bloks_versioning_id_present, true)
+        assert.deepEqual(error.caaInitialOutcome?.usdid, {
+            attempted: false,
+            registered: true,
+            alreadyRegistered: true
+        })
+    })
+
     it('round-trips USDID settings and clears the cached header', () => {
         const { flow, context, session } = makeFlow(async () => ({ status: 'ok' }))
         assert.deepEqual(flow.getUsdidSettings(), {})
@@ -318,7 +345,9 @@ describe('auth session helpers', () => {
             true
         )
         assert.equal(context.requestTimeout, 5000)
-        assert.equal(context.retries, 3)
+        assert.equal(context.publicRetries, 3)
+        assert.notEqual(context.retries, 3)
+        assert.deepEqual(context.sessionRetry?.statuses, [429, 503])
         assert.throws(() => auth.setRetryConfig({ publicTransport: 'curl' }), /pinned/)
         assert.throws(
             () => auth.setRetryConfig({ publicTransportImpersonate: 'chrome' }),

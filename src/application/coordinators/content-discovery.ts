@@ -848,7 +848,7 @@ export class DiscoveryCoordinator {
     /**
      * @deprecated Use {@link ExploreCoordinator.reportExploreMedia} instead.
      */
-    public reportExploreMedia(pk: string | number): Promise<JsonRecord> {
+    public reportExploreMedia(pk: string | number): Promise<boolean> {
         return this.exploreCoordinator.reportExploreMedia(pk)
     }
 
@@ -856,7 +856,7 @@ export class DiscoveryCoordinator {
         return get(this.deps.api, 'fbsearch/topsearch_flat/', {
             search_surface: 'top_search_page',
             context: 'blended',
-            timezone_offset: 0,
+            timezone_offset: this.deps.session.timezoneOffset ?? 0,
             count: 30,
             query
         })
@@ -866,7 +866,7 @@ export class DiscoveryCoordinator {
         const response = await postWithDefaults(this.deps, 'fbsearch/top_serp/', {
             query,
             search_surface: 'top_serp',
-            timezone_offset: 0
+            timezone_offset: this.deps.session.timezoneOffset ?? 0
         })
         const mediaGrid = asRecord(response.media_grid)
         const items = asArray(mediaGrid.sections ?? response.items).map((item) => asRecord(item))

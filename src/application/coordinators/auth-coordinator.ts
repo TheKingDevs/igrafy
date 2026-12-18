@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto'
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import type { Logger } from '@application/ports/logger.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
-import type { RequestContext } from '@infra/http/private-api.js'
+import { waitPacingDelay, type RequestContext } from '@infra/http/private-api.js'
 import type { SessionData } from '@domain/types/session.js'
 import type {
     IGAuthResult,
     IGCaptchaChallenge,
     IGCaptchaHandler,
+    IGChallengeCodeHandler,
     IGChallengeRequest,
     IGLoginLink,
     IGLoginLinkCompletion,
@@ -39,7 +40,6 @@ import {
     IG_DEFAULT_APP_VERSION,
     IG_SUPPORTED_CAPABILITIES
 } from '@infra/config/constants.js'
-import { INSTAGRAM_WWW_ORIGIN, INSTAGRAM_WWW_URL } from '@shared/instagram-links.js'
 import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 import type {
     CaaTwoFactorApprovalOptions,
@@ -47,14 +47,6 @@ import type {
     UsdidRegistrationOutcome
 } from './auth-flow-coordinator.js'
 import { LoginLinkService } from './login-link-service.js'
-
-const BROWSER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-    Origin: INSTAGRAM_WWW_ORIGIN,
-    Referer: INSTAGRAM_WWW_URL,
-    'Sec-Fetch-Site': 'same-site',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Dest': 'empty'
-})
 
 export interface AuthCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -100,8 +92,10 @@ export interface SetAppOptions {
 export interface SetRetryConfigOptions {
     /** Per-request abort deadline in milliseconds; `0` disables it. */
     readonly requestTimeout?: number
-    /** Retry budget for public web requests (also the private idempotent budget). */
+    /** Retry budget for public web requests only. */
     readonly publicRequestRetriesCount?: number
+    /** Retry budget for private idempotent requests only. */
+    readonly privateRequestRetriesCount?: number
     /** Recorded for settings round-trips; pacing stays caller-controlled. */
     readonly publicRequestRetriesTimeout?: number
     readonly sessionRetryTotal?: number
@@ -207,11 +201,22 @@ export class AuthCoordinator {
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         const { session } = this.deps
-        if (session.userId && session.cookies.sessionid) {
-            const existing = await this.validateStoredSession()
-            if (existing) return existing
-        }
         if (!username || !password) throw new InstagramError('Username and password are required')
+        if (session.userId && session.cookies.sessionid) {
+            if (session.username && !sameUsername(session.username, username)) {
+                // A different account must never inherit the previous
+                // identity's cookies, user id or IG-U-* header state.
+                this.clearIdentity()
+            } else {
+                const existing = await this.validateStoredSession()
+                if (existing && (!existing.username || sameUsername(existing.username, username))) {
+                    return existing
+                }
+                if (existing) this.clearIdentity()
+            }
+        } else if (session.userId || session.cookies.sessionid) {
+            this.clearIdentity()
+        }
 
         const clientData: Record<string, unknown> = {}
         if (verificationCode) clientData.verification_code = verificationCode
@@ -264,6 +269,14 @@ export class AuthCoordinator {
         options: IGPasswordLoginOptions = {}
     ): Promise<IGAuthResult> {
         if (!username || !password) throw new InstagramError('Username and password are required')
+        const { session } = this.deps
+        if (
+            (session.userId || session.cookies.sessionid) &&
+            session.username &&
+            !sameUsername(session.username, username)
+        ) {
+            this.clearIdentity()
+        }
         return this.legacyLoginWithChallenge(username, password, verificationCode, options)
     }
 
@@ -288,10 +301,13 @@ export class AuthCoordinator {
             // HTTP) still carries its sanitized outcome into the summary.
             const usdid = sanitizeUsdidOutcome(flow.lastUsdidRegistrationOutcome())
             const stage = flow.lastCaaPreflightStage()
-            if (usdid || stage) {
+            const caaStage = flow.lastCaaStage()
+            if (usdid || stage || caaStage) {
                 caaOutcome = {
                     ...(caaOutcome ?? {}),
                     ...(stage ? { preflight_stage: stage } : {}),
+                    ...(caaStage ? { caa_stage: caaStage } : {}),
+                    ...flow.caaDiagnosticFlags(),
                     ...(usdid ? { usdid } : {})
                 }
             }
@@ -307,7 +323,7 @@ export class AuthCoordinator {
         if (success) return success
 
         if (caaResult && !verificationCode) {
-            this.throwIfTwoFactorRequired(caaResult)
+            this.throwIfTwoFactorRequired(caaResult, caaOutcome)
         }
 
         if (fallbackRequested || (caaResult && this.hasCaaFallback(caaResult))) {
@@ -374,7 +390,7 @@ export class AuthCoordinator {
                 }
                 const success = retry ? await this.finishCaaLogin(username, retry) : null
                 if (success) return success
-                if (retry) this.throwIfTwoFactorRequired(retry)
+                if (retry) this.throwIfTwoFactorRequired(retry, caaOutcome)
                 throw error
             }
             throw error
@@ -435,22 +451,58 @@ export class AuthCoordinator {
         return null
     }
 
-    /** Raise `TwoFactorRequired` when the CAA result carries a second factor. */
-    private throwIfTwoFactorRequired(caaResult: Record<string, unknown>): void {
+    /**
+     * Raise `TwoFactorRequired` when the CAA result carries a second
+     * factor. A navigation step rejected with a bare 404 after the
+     * credentials request asked for a second factor still counts: the
+     * error names the step and carries only sanitized markers (methods,
+     * screen, HTTP status, context presence) in its diagnostic outcome.
+     */
+    private throwIfTwoFactorRequired(
+        caaResult: Record<string, unknown>,
+        caaOutcome?: Record<string, unknown>
+    ): void {
         const twoStepContext = caaResult.two_step_verification_context
         const twoStep = isRecord(caaResult.two_step) ? caaResult.two_step : {}
-        const methods = Array.isArray(twoStep.methods) ? twoStep.methods : []
-        if ((typeof twoStepContext === 'string' && twoStepContext) || methods.length > 0) {
-            throw new TwoFactorRequired('Two-factor authentication code required', {
-                message: 'two_factor_required',
-                two_step_verification_context:
-                    typeof twoStepContext === 'string' ? twoStepContext : '',
-                reason: caaResult.reason ?? '',
-                two_step: twoStep,
-                screen: twoStep.screen ?? '',
-                methods,
-                number_match: twoStep.number_match ?? ''
-            })
+        const methods = Array.isArray(twoStep.methods)
+            ? twoStep.methods.filter(
+                  (method): method is string =>
+                      method === 'EMAIL' || method === 'SMS' || method === 'AFAD'
+              )
+            : []
+        const required =
+            twoStep.required === true ||
+            (typeof twoStepContext === 'string' && twoStepContext) ||
+            methods.length > 0
+        if (required) {
+            throw new TwoFactorRequired(
+                'Two-factor authentication code required',
+                {
+                    message: 'two_factor_required',
+                    two_step_verification_context:
+                        typeof twoStepContext === 'string' ? twoStepContext : '',
+                    reason: caaResult.reason ?? '',
+                    two_step: twoStep,
+                    screen: twoStep.screen ?? '',
+                    methods,
+                    number_match: twoStep.number_match ?? '',
+                    ...(typeof twoStep.step === 'string' ? { step: twoStep.step } : {}),
+                    ...(typeof twoStep.http_status === 'number'
+                        ? { http_status: twoStep.http_status }
+                        : {}),
+                    ...(typeof twoStep.context_present === 'boolean'
+                        ? { context_present: twoStep.context_present }
+                        : {}),
+                    ...(typeof twoStep.gate === 'string' ? { gate: twoStep.gate } : {}),
+                    ...(isRecord(twoStep.presence) ? { presence: twoStep.presence } : {}),
+                    ...(isRecord(twoStep.approval_poll)
+                        ? { approval_poll: twoStep.approval_poll }
+                        : {})
+                },
+                undefined,
+                undefined,
+                { caaInitialOutcome: caaOutcome }
+            )
         }
     }
 
@@ -484,10 +536,7 @@ export class AuthCoordinator {
             login_attempt_count: '0'
         }
 
-        let response = await api.request('accounts/login/', payload, {
-            login: true,
-            headers: BROWSER_HEADERS
-        })
+        let response = await api.request('accounts/login/', payload, { login: true })
         if (response.two_factor_required === true) {
             const info = isRecord(response.two_factor_info) ? response.two_factor_info : {}
             if (!verificationCode) {
@@ -510,7 +559,7 @@ export class AuthCoordinator {
                     waterfall_id: generateUuid(),
                     verification_method: '3'
                 },
-                { login: true, headers: BROWSER_HEADERS }
+                { login: true }
             )
         }
 
@@ -608,6 +657,11 @@ export class AuthCoordinator {
     public getSettings(): Record<string, unknown> {
         const { context, session } = this.deps
         const snapshot = JSON.parse(JSON.stringify(session)) as Record<string, unknown>
+        // Ephemeral login-attempt state is never exported or persisted.
+        delete snapshot.caaAac
+        delete snapshot.caa_aac
+        delete snapshot.caaWaterfallId
+        delete snapshot.caa_waterfall_id
         snapshot.country = context.country
         snapshot.countryCode = context.countryCode
         snapshot.locale = context.locale
@@ -737,8 +791,51 @@ export class AuthCoordinator {
     /**
      * Post-login warm-up the Android app performs: reels tray, then the
      * timeline feed. Returns `true` only when both calls succeed.
+     *
+     * A random post-login pacing delay (`postLoginDelayRange`, falling
+     * back to `delayRange`) runs before the warm-up. When the warm-up
+     * raises a challenge and `options.challengeCodeHandler` is configured,
+     * the handler's code is submitted once and the warm-up is retried;
+     * without a handler (or when it declines) the challenge propagates.
+     * No challenge code is ever fabricated.
      */
-    public async loginFlow(): Promise<boolean> {
+    public async loginFlow(
+        options: { readonly challengeCodeHandler?: IGChallengeCodeHandler } = {}
+    ): Promise<boolean> {
+        await waitPacingDelay(
+            this.deps.context,
+            this.deps.context.postLoginDelayRange ?? this.deps.context.delayRange
+        )
+        try {
+            return await this.loginFlowOnce()
+        } catch (error) {
+            if (
+                error instanceof ChallengeRequired &&
+                options.challengeCodeHandler !== undefined &&
+                this.deps.resolveChallenge !== undefined
+            ) {
+                const challengeUrl = challengeUrlFrom(error)
+                if (challengeUrl) {
+                    const code = await options.challengeCodeHandler(
+                        challengeRequestFrom(error, this.deps.session.username ?? '')
+                    )
+                    if (code) {
+                        const response = await this.deps.resolveChallenge(challengeUrl, {
+                            security_code: code
+                        })
+                        if (isRecord(response.logged_in_user)) {
+                            this.applyLoginResponse(response, this.deps.session.username ?? '')
+                        }
+                        await this.deps.persist()
+                        return this.loginFlowOnce()
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    private async loginFlowOnce(): Promise<boolean> {
         const { api, context, session } = this.deps
         const tray = await api.request('feed/reels_tray/', {
             supported_capabilities_new: IG_SUPPORTED_CAPABILITIES,
@@ -901,10 +998,20 @@ export class AuthCoordinator {
             chosen = matched
         } else if (app && typeof app === 'object') {
             const current = this.deps.session.deviceSettings
+            const appVersion = app.appVersion ?? current.appVersion
+            const known = (IG_APP_SETTINGS as Record<string, typeof chosen>)[appVersion]
+            const versionChanged = appVersion !== current.appVersion
             chosen = {
-                appVersion: app.appVersion ?? current.appVersion,
-                versionCode: app.versionCode ?? current.versionCode,
-                bloksVersioningId: app.bloksVersioningId ?? current.bloksVersioningId
+                appVersion,
+                // A changed version brings its coherent pair when known;
+                // an unknown version clears the pair rather than keeping
+                // values minted for a different app version.
+                versionCode:
+                    app.versionCode ??
+                    (versionChanged ? (known?.versionCode ?? '') : current.versionCode),
+                bloksVersioningId:
+                    app.bloksVersioningId ??
+                    (versionChanged ? (known?.bloksVersioningId ?? '') : current.bloksVersioningId)
             }
         } else if (options.seed) {
             const digest = createHash('sha256').update(options.seed).digest('hex')
@@ -953,6 +1060,8 @@ export class AuthCoordinator {
                 traySessionId: `UFS-${generateUuid()}-1`
             }
             context.uuids = session.uuids
+            // The device identity was registered for the old phone id.
+            this.clearUsdidIdentity()
         }
         this.persistSoon()
         return true
@@ -994,20 +1103,76 @@ export class AuthCoordinator {
             ) {
                 throw new TypeError('publicRequestRetriesCount must be an integer between 0 and 10')
             }
-            context.retries = options.publicRequestRetriesCount
-            record.retries = options.publicRequestRetriesCount
+            context.publicRetries = options.publicRequestRetriesCount
+            record.publicRetries = options.publicRequestRetriesCount
+        }
+        if (options.privateRequestRetriesCount !== undefined) {
+            if (
+                !Number.isInteger(options.privateRequestRetriesCount) ||
+                options.privateRequestRetriesCount < 0 ||
+                options.privateRequestRetriesCount > 10
+            ) {
+                throw new TypeError(
+                    'privateRequestRetriesCount must be an integer between 0 and 10'
+                )
+            }
+            context.retries = options.privateRequestRetriesCount
+            record.retries = options.privateRequestRetriesCount
         }
         if (options.publicRequestRetriesTimeout !== undefined) {
             record.publicRequestRetriesTimeout = options.publicRequestRetriesTimeout
         }
-        if (options.sessionRetryTotal !== undefined) {
-            record.sessionRetryTotal = options.sessionRetryTotal
-        }
-        if (options.sessionRetryBackoffFactor !== undefined) {
-            record.sessionRetryBackoffFactor = options.sessionRetryBackoffFactor
-        }
-        if (options.sessionRetryStatuses !== undefined) {
-            record.sessionRetryStatuses = [...options.sessionRetryStatuses]
+        if (
+            options.sessionRetryTotal !== undefined ||
+            options.sessionRetryBackoffFactor !== undefined ||
+            options.sessionRetryStatuses !== undefined
+        ) {
+            if (
+                options.sessionRetryTotal !== undefined &&
+                (!Number.isInteger(options.sessionRetryTotal) || options.sessionRetryTotal < 0)
+            ) {
+                throw new TypeError('sessionRetryTotal must be a non-negative integer')
+            }
+            if (
+                options.sessionRetryBackoffFactor !== undefined &&
+                (!Number.isFinite(options.sessionRetryBackoffFactor) ||
+                    options.sessionRetryBackoffFactor < 0)
+            ) {
+                throw new TypeError('sessionRetryBackoffFactor must be a non-negative number')
+            }
+            if (
+                options.sessionRetryStatuses !== undefined &&
+                options.sessionRetryStatuses.some(
+                    (status) => !Number.isInteger(status) || status < 100 || status > 599
+                )
+            ) {
+                throw new TypeError('sessionRetryStatuses must contain HTTP status codes')
+            }
+            // Honored by the private transport, not just recorded: total
+            // caps the private budget, statuses replace the retryable set
+            // and the backoff factor scales the base delay. The public
+            // budget is a separate knob and is never conflated with these.
+            context.sessionRetry = {
+                ...context.sessionRetry,
+                ...(options.sessionRetryTotal !== undefined
+                    ? { total: options.sessionRetryTotal }
+                    : {}),
+                ...(options.sessionRetryBackoffFactor !== undefined
+                    ? { backoffFactor: options.sessionRetryBackoffFactor }
+                    : {}),
+                ...(options.sessionRetryStatuses !== undefined
+                    ? { statuses: [...options.sessionRetryStatuses] }
+                    : {})
+            }
+            if (options.sessionRetryTotal !== undefined) {
+                record.sessionRetryTotal = options.sessionRetryTotal
+            }
+            if (options.sessionRetryBackoffFactor !== undefined) {
+                record.sessionRetryBackoffFactor = options.sessionRetryBackoffFactor
+            }
+            if (options.sessionRetryStatuses !== undefined) {
+                record.sessionRetryStatuses = [...options.sessionRetryStatuses]
+            }
         }
         this.persistSoon()
         return true
@@ -1135,7 +1300,10 @@ export class AuthCoordinator {
         if (!match) throw new InstagramError('Invalid sessionid')
 
         const { api, context, session } = this.deps
+        this.clearIdentity()
         session.cookies = { sessionid: sessionId }
+        session.cookieScopes = {}
+        context.cookieScopes = session.cookieScopes
         session.authorizationData = {
             ds_user_id: match[0],
             sessionid: sessionId,
@@ -1174,7 +1342,7 @@ export class AuthCoordinator {
     }
 
     public async logout(): Promise<void> {
-        const { api, context, session } = this.deps
+        const { api, session } = this.deps
         try {
             await api.request(
                 'accounts/logout/',
@@ -1189,19 +1357,47 @@ export class AuthCoordinator {
             this.deps.logger.warn('logout request failed', { error: (error as Error).message })
         }
 
+        this.clearIdentity()
+        // Device identity and second-factor state must not survive logout.
+        this.clearUsdidIdentity()
+        session.attestationChallengeNonce = undefined
+        session.attestationKeyNonce = undefined
+        session.twoStepVerificationContext = undefined
+        await this.deps.clearPersistence()
+    }
+
+    /**
+     * Drop every trace of the current account identity: cookies and their
+     * scopes, user id/username, authorization, token, mid, region hint and
+     * www-claim (the state behind the `IG-U-*` headers). Device identity
+     * is kept; it belongs to the device, not the account.
+     */
+    private clearIdentity(): void {
+        const { context, session } = this.deps
         session.cookies = {}
+        session.cookieScopes = {}
         session.userId = undefined
         session.username = undefined
         session.fbnsAuth = undefined
-        // Device identity and second-factor state must not survive logout.
-        session.usdidPrivateKey = undefined
-        session.usdid = undefined
-        session.caaAac = undefined
         session.twoStepVerificationContext = undefined
         this.clearAuthorization()
         context.cookies = session.cookies
+        context.cookieScopes = session.cookieScopes
         context.userId = undefined
-        await this.deps.clearPersistence()
+        this.flow?.clearEphemeralState()
+    }
+
+    /** Drop the registered device identity and its signed header. */
+    private clearUsdidIdentity(): void {
+        const { context, session } = this.deps
+        session.usdidPrivateKey = undefined
+        session.usdid = undefined
+        session.usdidKid = undefined
+        session.usdidRegistered = undefined
+        session.usdidHeader = undefined
+        session.usdidHeaderExpiresAt = undefined
+        context.usdidHeader = undefined
+        context.usdidHeaderExpiresAt = undefined
     }
 
     /**
@@ -1350,9 +1546,9 @@ export class AuthCoordinator {
             return this.credentials()
         } catch (error) {
             // A stored session that no longer validates must not keep
-            // sending its authorization headers: clear them instead of
-            // only logging, so the password login below starts clean.
-            this.clearAuthorization()
+            // sending its cookies or identity headers: discard the whole
+            // identity so the password login below starts clean.
+            this.clearIdentity()
             this.deps.logger.warn('stored session is invalid', { error: (error as Error).message })
             return null
         }
@@ -1362,6 +1558,14 @@ export class AuthCoordinator {
         const { context, session } = this.deps
         const user = isRecord(response.logged_in_user) ? response.logged_in_user : {}
         const userId = user.pk ?? response.userId ?? session.cookies.ds_user_id
+        if (userId !== undefined && session.userId && String(userId) !== session.userId) {
+            session.mid = undefined
+            session.igURur = undefined
+            session.igWwwClaim = undefined
+            context.mid = undefined
+            context.igURur = undefined
+            context.igWwwClaim = undefined
+        }
         session.userId = userId === undefined ? session.userId : String(userId)
         session.username = typeof user.username === 'string' ? user.username : fallbackUsername
         session.token = session.cookies.csrftoken ?? context.token
@@ -1379,6 +1583,11 @@ export class AuthCoordinator {
     }
 }
 
+const normalizeUsername = (value: string): string => value.trim().replace(/^@/, '').toLowerCase()
+
+const sameUsername = (left: string, right: string): boolean =>
+    normalizeUsername(left) === normalizeUsername(right)
+
 const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
 const stringRecord = (value: Record<string, unknown>): Record<string, string> => {
@@ -1395,6 +1604,111 @@ const stringRecord = (value: Record<string, unknown>): Record<string, string> =>
  * cookies, passwords or response bodies. Used to retain the initial CAA
  * evidence on the error a later fallback raises.
  */
+/**
+ * Rebuild the approval-wait diagnostic from allow-listed scalars only:
+ * closed outcome/step/action kind, counts and presence booleans. Any
+ * endpoint, parameter or context value injected into the object is
+ * dropped instead of riding along into the error.
+ */
+const sanitizeApprovalPoll = (value: unknown): Record<string, unknown> | undefined => {
+    if (!isRecord(value)) return undefined
+    const out: Record<string, unknown> = {}
+    if (
+        value.outcome === 'pending' ||
+        value.outcome === 'approved' ||
+        value.outcome === 'denied' ||
+        value.outcome === 'expired' ||
+        value.outcome === 'challenge' ||
+        value.outcome === 'screen_changed' ||
+        value.outcome === 'poll_action_missing' ||
+        value.outcome === 'poll_action_ambiguous' ||
+        value.outcome === 'timeout' ||
+        value.outcome === 'rejected'
+    ) {
+        out.outcome = value.outcome
+    }
+    if (value.step === 'approve_from_another_device' || value.step === 'approve_poll') {
+        out.step = value.step
+    }
+    for (const key of ['polls', 'candidate_count', 'async_action_count'] as const) {
+        if (typeof value[key] === 'number' && Number.isFinite(value[key])) {
+            out[key] = value[key]
+        }
+    }
+    for (const key of ['action_present', 'params_refreshed'] as const) {
+        if (typeof value[key] === 'boolean') out[key] = value[key]
+    }
+    if (
+        value.action_kind === 'approve_async' ||
+        value.action_kind === 'approve_poll' ||
+        value.action_kind === 'approve_continue' ||
+        value.action_kind === 'two_step_async' ||
+        value.action_kind === 'continue_async' ||
+        value.action_kind === 'none' ||
+        value.action_kind === 'ambiguous'
+    ) {
+        out.action_kind = value.action_kind
+    }
+    if (
+        value.action_suffix === 'approve_device_async' ||
+        value.action_suffix === 'number_match_async' ||
+        value.action_suffix === 'poll_async' ||
+        value.action_suffix === 'check_async' ||
+        value.action_suffix === 'status_async' ||
+        value.action_suffix === 'wait_async' ||
+        value.action_suffix === 'continue_async' ||
+        value.action_suffix === 'timer_async' ||
+        value.action_suffix === 'refresh_async' ||
+        value.action_suffix === 'reload_async' ||
+        value.action_suffix === 'fetch_async' ||
+        value.action_suffix === 'update_async' ||
+        value.action_suffix === 'navigation_async' ||
+        value.action_suffix === 'generic_dot_async' ||
+        value.action_suffix === 'generic_underscore_async' ||
+        value.action_suffix === 'generic_async' ||
+        value.action_suffix === 'none' ||
+        value.action_suffix === 'ambiguous'
+    ) {
+        out.action_suffix = value.action_suffix
+    }
+    if (isRecord(value.param_presence)) {
+        const paramPresence: Record<string, boolean> = {}
+        for (const key of [
+            'context_data_present',
+            'screen_id_present',
+            'aac_present',
+            'device_id_present',
+            'expression_params_present'
+        ] as const) {
+            if (typeof value.param_presence[key] === 'boolean') {
+                paramPresence[key] = value.param_presence[key]
+            }
+        }
+        if (Object.keys(paramPresence).length > 0) out.param_presence = paramPresence
+    }
+    if (isRecord(value.presence)) {
+        const presence: Record<string, boolean> = {}
+        for (const key of [
+            'approve_anchor_present',
+            'number_match_present',
+            'async_action_present',
+            'poll_action_present',
+            'continue_action_present',
+            'timer_present',
+            'challenge_anchor_present',
+            'login_payload_present',
+            'param_map_present',
+            'context_data_literal_present'
+        ] as const) {
+            if (typeof value.presence[key] === 'boolean') {
+                presence[key] = value.presence[key]
+            }
+        }
+        if (Object.keys(presence).length > 0) out.presence = presence
+    }
+    return Object.keys(out).length > 0 ? out : undefined
+}
+
 const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined => {
     if (value instanceof InstagramError) {
         const summary: Record<string, unknown> = {}
@@ -1407,11 +1721,71 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
     if (typeof value.logged_in === 'boolean') summary.logged_in = value.logged_in
     if (typeof value.reason === 'string' && value.reason) summary.reason = value.reason
     const twoStep = isRecord(value.two_step) ? value.two_step : {}
-    if (typeof twoStep.screen === 'string' && twoStep.screen) summary.screen = twoStep.screen
+    if (
+        twoStep.screen === 'challenge_picker' ||
+        twoStep.screen === 'code_entry' ||
+        twoStep.screen === 'approve_from_another_device' ||
+        twoStep.screen === 'approval_denied' ||
+        twoStep.screen === 'approval_expired' ||
+        twoStep.screen === 'approval_challenge' ||
+        twoStep.screen === 'approval_screen_changed' ||
+        twoStep.screen === 'unavailable'
+    ) {
+        summary.screen = twoStep.screen
+    }
     if (Array.isArray(twoStep.methods)) {
         summary.methods = twoStep.methods.filter(
-            (method): method is string => typeof method === 'string'
+            (method): method is string =>
+                method === 'EMAIL' || method === 'SMS' || method === 'AFAD'
         )
+    }
+    if (
+        twoStep.step === 'entrypoint' ||
+        twoStep.step === 'code_entry' ||
+        twoStep.step === 'try_another_way' ||
+        twoStep.step === 'challenge_picker' ||
+        twoStep.step === 'challenge_picker_async' ||
+        twoStep.step === 'approve_from_another_device' ||
+        twoStep.step === 'approve_poll' ||
+        twoStep.step === 'code_entry_async'
+    ) {
+        summary.step = twoStep.step
+    }
+    if (typeof twoStep.http_status === 'number' && Number.isFinite(twoStep.http_status)) {
+        summary.http_status = twoStep.http_status
+    }
+    if (typeof twoStep.context_present === 'boolean') {
+        summary.context_present = twoStep.context_present
+    }
+    if (
+        twoStep.gate === 'entry_context' ||
+        twoStep.gate === 'code_entry_context' ||
+        twoStep.gate === 'submit_context' ||
+        twoStep.gate === 'picker_params' ||
+        twoStep.gate === 'picker_async_params' ||
+        twoStep.gate === 'approval_poll_action'
+    ) {
+        summary.gate = twoStep.gate
+    }
+    const approvalPoll = sanitizeApprovalPoll(twoStep.approval_poll)
+    if (approvalPoll) summary.approval_poll = approvalPoll
+    // Presence flags of the screen where navigation stopped: rebuilt
+    // boolean by boolean so no payload value can ride along.
+    if (isRecord(twoStep.presence)) {
+        const presence: Record<string, boolean> = {}
+        for (const key of [
+            'code_entry_anchor_present',
+            'code_entry_async_anchor_present',
+            'challenge_picker_anchor_present',
+            'approve_anchor_present',
+            'param_map_present',
+            'context_data_literal_present'
+        ] as const) {
+            if (typeof twoStep.presence[key] === 'boolean') {
+                presence[key] = twoStep.presence[key]
+            }
+        }
+        if (Object.keys(presence).length > 0) summary.presence = presence
     }
     // Device-registration diagnostic: rebuilt field by field from the
     // allow-list so injected extras never ride along into the error.
@@ -1421,6 +1795,23 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         value.preflight_stage === 'attestation'
     ) {
         summary.preflight_stage = value.preflight_stage
+    }
+    if (
+        value.caa_stage === 'usdid' ||
+        value.caa_stage === 'process' ||
+        value.caa_stage === 'attestation' ||
+        value.caa_stage === 'oauth' ||
+        value.caa_stage === 'send' ||
+        value.caa_stage === 'two_factor'
+    ) {
+        summary.caa_stage = value.caa_stage
+    }
+    for (const key of [
+        'aac_present',
+        'attestation_nonce_present',
+        'bloks_versioning_id_present'
+    ] as const) {
+        if (typeof value[key] === 'boolean') summary[key] = value[key]
     }
     const usdid = sanitizeUsdidOutcome(value.usdid)
     if (usdid) summary.usdid = usdid

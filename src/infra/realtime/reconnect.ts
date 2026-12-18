@@ -61,8 +61,23 @@ export class ReconnectPolicy {
 }
 
 /** Timer that does not keep a Node process alive solely for a reconnect. */
-export const reconnectDelay = (ms: number): Promise<void> =>
-    new Promise((resolve) => {
+export const reconnectDelay = (ms: number): Promise<void> => reconnectWait(ms).promise
+
+/** A reconnect backoff wait that shutdown can cut short instead of awaiting. */
+export interface ReconnectWait {
+    readonly promise: Promise<void>
+    wake(): void
+}
+
+export const reconnectWait = (ms: number): ReconnectWait => {
+    let wake: () => void = () => undefined
+    const promise = new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, ms)
         timer.unref?.()
+        wake = () => {
+            clearTimeout(timer)
+            resolve()
+        }
     })
+    return { promise, wake: () => wake() }
+}

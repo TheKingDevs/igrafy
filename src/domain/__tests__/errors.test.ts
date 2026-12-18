@@ -10,6 +10,7 @@ import {
     ClientForbiddenError,
     ClientLoginRequired,
     ClientNotFoundError,
+    ClientStatusFail,
     ClientRequestTimeout,
     ClientThrottledError,
     ClientUnauthorizedError,
@@ -232,11 +233,11 @@ const mappingCases: readonly ErrorMappingCase[] = [
         expected: MediaUnavailable
     },
     {
-        name: 'username entered (blocked IP) rewrites the message',
+        name: 'username entered keeps the credential message',
         status: 400,
         data: { message: 'The username you entered does not appear to belong to an account.' },
         expected: BadCredentials,
-        expectedMessage: 'Instagram blocked this IP address; use a quality proxy'
+        expectedMessage: 'The username you entered does not appear to belong to an account.'
     },
     {
         name: '401 login_required',
@@ -297,7 +298,7 @@ const mappingCases: readonly ErrorMappingCase[] = [
         name: '400 generic fallback',
         status: 400,
         data: { message: 'random failure', status: 'fail' },
-        expected: UnknownError
+        expected: ClientStatusFail
     }
 ]
 

@@ -38,10 +38,10 @@ console.log(threads[0].title, messages.length)
 ## 4. Feche a conexão
 
 ```ts
-await client.disconnect()
+await client.close()
 ```
 
-Com `realtime.autoConnect: false`, `disconnect()` apenas limpa recursos locais. Para usar tempo real, veja [Realtime](./realtime.md).
+`close()` (alias `dispose()`) encerra realtime/FBNS e libera os sockets do transporte HTTP embutido — pools, sessões HTTP/2 e túneis de proxy — para o processo terminar sem `process.exit` forçado. É idempotente, não faz logout e o cliente continua utilizável depois (novas requisições reabrem o que precisam). `disconnect()` encerra só o realtime. Para usar tempo real, veja [Realtime](./realtime.md).
 
 ## Próximos passos
 

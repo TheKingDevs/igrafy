@@ -80,3 +80,9 @@ e `extraData`.
 ## Exemplo completo
 
 Veja [`examples/musica/exemplos/upload-com-musica.ts`](../examples/musica/exemplos/upload-com-musica.ts).
+
+`client.mediaExtras.bookmarkMusic(audioAssetId)` marca uma faixa e
+`unbookmarkMusic(audioAssetId)` remove a marcação; ambos retornam `boolean`.
+O seletor de música das notas (`notes.musicBrowser()`) usa POST não assinado.
+Uploads com música seguem as mesmas exigências de capa e metadados reais dos
+uploads comuns.

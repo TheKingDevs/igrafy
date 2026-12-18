@@ -15,6 +15,7 @@ import {
     mediaIdToPk,
     paginate,
     post,
+    postWithAction,
     postWithDefaults,
     type ContentCoordinatorDependencies,
     type JsonRecord
@@ -274,10 +275,9 @@ export class PostsCoordinator {
         const id = mediaIdToPk(mediaId)
         const endpoint = revert ? `media/${id}/unlike/` : `media/${id}/like/`
         return boolFromStatus(
-            await postWithDefaults(this.deps, endpoint, {
+            await postWithAction(this.deps, endpoint, {
                 media_id: id,
                 module_name: 'feed_timeline',
-                radio_type: 'wifi-none',
                 container_module: 'feed_timeline'
             })
         )
@@ -400,7 +400,7 @@ export class PostsCoordinator {
         const action = revert ? 'unsave' : 'save'
         const data: Record<string, unknown> = { media_id: id }
         if (collectionPk !== undefined) data.added_collection_ids = `[${String(collectionPk)}]`
-        return boolFromStatus(await postWithDefaults(this.deps, `media/${id}/${action}/`, data))
+        return boolFromStatus(await postWithAction(this.deps, `media/${id}/${action}/`, data))
     }
 
     public async unsave(
@@ -976,15 +976,54 @@ export class PostsCoordinator {
         )
     }
 
+    /** Reels from accounts the viewer follows (`clips/connected/`). */
     public friendsReels(amount?: number): Promise<JsonRecord[]> {
+        return this.clipsConnected(amount)
+    }
+
+    /** Connected (following) clips feed, paginated by `max_id`. */
+    public clipsConnected(amount?: number): Promise<JsonRecord[]> {
         return paginate(
             async (maxId) =>
-                postWithDefaults(this.deps, 'clips/friendships_feed/', {
+                postWithDefaults(this.deps, 'clips/connected/', {
                     max_id: maxId
                 }),
             amount,
             ['items']
         )
+    }
+
+    /** Discover clips feed, paginated by `max_id`. */
+    public clipsDiscover(amount?: number): Promise<JsonRecord[]> {
+        return paginate(
+            async (maxId) =>
+                postWithDefaults(this.deps, 'clips/discover/', {
+                    max_id: maxId
+                }),
+            amount,
+            ['items']
+        )
+    }
+
+    /** Social discover clips feed, paginated by `max_id`. */
+    public clipsDiscoverSocial(amount?: number): Promise<JsonRecord[]> {
+        return paginate(
+            async (maxId) =>
+                postWithDefaults(this.deps, 'clips/discover/social/', {
+                    max_id: maxId
+                }),
+            amount,
+            ['items']
+        )
+    }
+
+    /** Validate a Reel/story link URL before attaching it. */
+    public validateReelUrl(url: string): Promise<JsonRecord> {
+        if (!url.trim()) throw new TypeError('url must not be blank')
+        return postWithDefaults(this.deps, 'media/validate_reel_url/', {
+            url,
+            _uid: String(this.deps.session.userId ?? '')
+        })
     }
 
     public oembed(url: string): Promise<JsonRecord> {

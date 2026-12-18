@@ -16,11 +16,21 @@ const numberValue = (args: McpJsonObject, key: string): number | undefined => {
     return undefined
 }
 
+const idValue = (args: McpJsonObject, key: string): string => {
+    const value = args[key]
+    // Ids stay strings end to end: a numeric JSON value above 2^53 has
+    // already lost precision before it reaches us, and converting a
+    // string id through Number would lose it here.
+    if (typeof value === 'string') return value.trim()
+    if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value)
+    return ''
+}
+
 const recipientFrom = (args: McpJsonObject): IGRecipient => {
-    const threadId = numberValue(args, 'threadId') ?? stringValue(args, 'threadId')
-    const userId = numberValue(args, 'userId') ?? stringValue(args, 'userId')
-    if (threadId !== undefined && threadId !== '') return { threadId }
-    if (userId !== undefined && userId !== '') return { userId }
+    const threadId = idValue(args, 'threadId')
+    const userId = idValue(args, 'userId')
+    if (threadId) return { threadId }
+    if (userId) return { userId }
     throw new Error('Provide threadId or userId')
 }
 

@@ -1,5 +1,5 @@
 import type { DeviceSettings } from './device.js'
-import type { SessionUuids } from './session.js'
+import type { CookieScope, SessionUuids } from './session.js'
 
 /**
  * Pure session/request data shared by the HTTP layer and the coordinators.
@@ -20,6 +20,7 @@ export interface SessionContext {
     device: DeviceSettings
     uuids: SessionUuids
     cookies: Record<string, string>
+    cookieScopes?: Record<string, CookieScope>
     token: string
     userId?: string
     authorization?: string
@@ -27,6 +28,8 @@ export interface SessionContext {
     mid?: string
     /** Signed device identity sent as `X-Meta-Usdid` once USDID is registered. */
     usdidHeader?: string
+    /** Unix seconds when `usdidHeader` expires; expired values are never sent. */
+    usdidHeaderExpiresAt?: number
     igURur?: string
     igWwwClaim?: string
 }

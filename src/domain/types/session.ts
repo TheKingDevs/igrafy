@@ -1,5 +1,14 @@
 import type { DeviceSettings } from './device.js'
 
+/** Scope attributes retained for a cookie set by the platform. */
+export interface CookieScope {
+    readonly domain?: string
+    readonly path?: string
+    readonly secure?: boolean
+    readonly expiresAt?: number
+    readonly hostOnly?: boolean
+}
+
 export interface SessionUuids {
     readonly phoneId: string
     readonly uuid: string
@@ -16,6 +25,8 @@ export interface SessionData {
     username?: string
     userId?: string
     cookies: Record<string, string>
+    /** Per-cookie scope metadata; absent for cookies restored from older files. */
+    cookieScopes?: Record<string, CookieScope>
     token?: string
     deviceSettings: DeviceSettings
     uuids: SessionUuids
@@ -41,6 +52,16 @@ export interface SessionData {
     publicGraphqlUserAgent?: string
     requestTimeout?: number
     retries?: number
+    /** Persisted device-identity material; treat like session credentials. */
+    usdid?: string
+    usdidKid?: string
+    usdidPrivateKey?: string
+    usdidRegistered?: boolean
+    usdidHeader?: string
+    usdidHeaderExpiresAt?: number
+    attestationChallengeNonce?: string
+    attestationKeyNonce?: string
+    twoStepVerificationContext?: string
     [key: string]: unknown
 }
 
@@ -52,4 +73,9 @@ export interface SessionStore {
     load(): Promise<SessionData | null>
     save(session: SessionData): Promise<void>
     clear(): Promise<void>
+    /**
+     * Release any held handle (e.g. a database connection). Optional and
+     * idempotent; the store may reopen lazily on the next operation.
+     */
+    close?(): Promise<void>
 }

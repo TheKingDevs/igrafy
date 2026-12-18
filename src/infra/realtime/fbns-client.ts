@@ -18,7 +18,12 @@ import {
     type DecodedMQTToTPacket
 } from './packets.js'
 import { SocketMqttTransport, type MqttTransport } from './transport.js'
-import { ReconnectPolicy, reconnectDelay, resolveReconnectOptions } from './reconnect.js'
+import {
+    ReconnectPolicy,
+    reconnectWait,
+    resolveReconnectOptions,
+    type ReconnectWait
+} from './reconnect.js'
 
 export interface FbnsClientOptions {
     readonly reconnect?: IGRealtimeOptions
@@ -126,6 +131,7 @@ export class FbnsClient extends EventEmitter {
     private isConnected = false
     private intentionalDisconnect = false
     private reconnecting: Promise<void> | null = null
+    private reconnectBackoff: ReconnectWait | null = null
     private register = true
     private packetId = 0
 
@@ -166,6 +172,7 @@ export class FbnsClient extends EventEmitter {
 
     public async disconnect(): Promise<void> {
         this.intentionalDisconnect = true
+        this.reconnectBackoff?.wake()
         if (this.reconnecting) await this.reconnecting.catch(() => undefined)
         try {
             if (this.isConnected) {
@@ -264,7 +271,11 @@ export class FbnsClient extends EventEmitter {
                 error: lastError.message
             })
             const wait = this.reconnectPolicy.delayForNext()
-            if (wait) await reconnectDelay(wait)
+            if (wait) {
+                this.reconnectBackoff = reconnectWait(wait)
+                await this.reconnectBackoff.promise
+                this.reconnectBackoff = null
+            }
             if (this.intentionalDisconnect) return
             try {
                 await this.establishConnection()

@@ -1,6 +1,7 @@
+import { createWriteStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import type { Readable } from 'node:stream'
+import type { Readable, Writable } from 'node:stream'
 import type { DnsResolver } from '@shared/dns.js'
 import { toStreamBuffer } from '@shared/utils.js'
 import { assertSafeHttpUrl, UrlGuardError } from '@shared/url-guard.js'
@@ -26,6 +27,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
     jpeg: 'image/jpeg',
     png: 'image/png',
     webp: 'image/webp',
+    gif: 'image/gif',
     heic: 'image/heic',
     mp4: 'video/mp4',
     mov: 'video/quicktime',
@@ -59,6 +61,7 @@ const EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.freeze({
     'image/jpeg': 'jpg',
     'image/png': 'png',
     'image/webp': 'webp',
+    'image/gif': 'gif',
     'video/mp4': 'mp4',
     'video/quicktime': 'mov',
     'audio/mp4': 'm4a',
@@ -119,6 +122,9 @@ export function sniffMimeType(data: Uint8Array): string | undefined {
     }
     if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
         return 'image/webp'
+    }
+    if (bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a') {
+        return 'image/gif'
     }
     if (bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4'
     if (bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf'
@@ -220,6 +226,144 @@ const readResponseBytes = async (
     return Buffer.concat(chunks, total)
 }
 
+interface OpenMediaUrl {
+    readonly response: Response
+    readonly current: URL
+    readonly mimeTypeFromHeader?: string
+    readonly armIdleTimer: () => void
+    readonly signal: AbortSignal
+    readonly dispose: () => void
+}
+
+/** Open a media URL with guard, redirect and idle-timeout policy applied. */
+const openMediaUrl = async (
+    source: string,
+    fetchImpl: typeof fetch,
+    options: ResolveMediaOptions
+): Promise<OpenMediaUrl> => {
+    const allowPrivateHosts = options.allowPrivateHosts ?? false
+    let current = assertSafeHttpUrl(source, {
+        requireHttps: false,
+        allowPrivateHosts
+    })
+    // The built-in transport resolves and validates DNS, then connects
+    // only to the validated addresses. An injected custom fetch is a
+    // trusted override outside that guarantee; redirect destinations
+    // are still validated below either way.
+    const ownedTransport =
+        fetchImpl === fetch || isPinnedFetch(fetchImpl)
+            ? createPinnedFetch({
+                  allowPrivateHosts,
+                  resolver: options.resolver ?? pinnedFetchOptions(fetchImpl)?.resolver,
+                  allowHttpDowngrade: options.allowHttpDowngrade,
+                  keepAlive: false
+              })
+            : undefined
+    const transport = ownedTransport ?? fetchImpl
+    const timeoutMs = options.timeoutMs ?? 30_000
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const armIdleTimer = (): void => {
+        if (timer) clearTimeout(timer)
+        if (timeoutMs > 0) {
+            timer = setTimeout(() => {
+                controller.abort(
+                    new Error(`Media download timed out after ${timeoutMs}ms without data`)
+                )
+            }, timeoutMs)
+        }
+    }
+    const onCallerAbort = (): void => controller.abort(options.signal?.reason)
+    if (options.signal?.aborted) onCallerAbort()
+    else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
+    const dispose = (): void => {
+        if (timer) clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onCallerAbort)
+        // The per-download pinned transport is ours: release its sockets
+        // (proxy tunnels included) instead of leaving them to the caller,
+        // who never sees this transport.
+        ownedTransport?.close()
+    }
+    try {
+        let redirects = 0
+        let response: Response
+        for (;;) {
+            armIdleTimer()
+            response = await transport(current.toString(), {
+                redirect: 'manual',
+                signal: controller.signal
+            })
+            armIdleTimer()
+            if (
+                response.status >= 300 &&
+                response.status < 400 &&
+                response.headers.has('location')
+            ) {
+                if (redirects >= (options.maxRedirects ?? 3)) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw new Error(
+                        `Media download exceeded ${options.maxRedirects ?? 3} redirects`
+                    )
+                }
+                let next: URL
+                try {
+                    next = assertSafeHttpUrl(
+                        new URL(response.headers.get('location') ?? '', current).toString(),
+                        { requireHttps: false, allowPrivateHosts }
+                    )
+                } catch (error) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw error
+                }
+                if (
+                    current.protocol === 'https:' &&
+                    next.protocol === 'http:' &&
+                    !options.allowHttpDowngrade &&
+                    !allowPrivateHosts
+                ) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw new UrlGuardError(
+                        `HTTPS downgrade redirect is not allowed: ${next.hostname}`
+                    )
+                }
+                await response.body?.cancel().catch(() => undefined)
+                current = next
+                redirects += 1
+                continue
+            }
+            break
+        }
+        if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined)
+            throw new Error(`Failed to download media: ${response.status} ${current.host}`)
+        }
+        const mimeTypeFromHeader = response.headers
+            .get('content-type')
+            ?.split(';')[0]
+            ?.toLowerCase()
+        if (
+            mimeTypeFromHeader &&
+            !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+            !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
+            mimeTypeFromHeader !== 'application/octet-stream'
+        ) {
+            await response.body?.cancel().catch(() => undefined)
+            throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
+        }
+        return {
+            response,
+            current,
+            mimeTypeFromHeader,
+            armIdleTimer,
+            signal: controller.signal,
+            dispose
+        }
+    } catch (error) {
+        dispose()
+        throw error
+    }
+}
+
 /** Read media from a local path, an http(s) URL, or memory. */
 export async function resolveMedia(
     source: MediaSource,
@@ -250,127 +394,28 @@ export async function resolveMedia(
     }
 
     if (/^https?:\/\//i.test(source)) {
-        const allowPrivateHosts = options.allowPrivateHosts ?? false
-        let current = assertSafeHttpUrl(source, {
-            requireHttps: false,
-            allowPrivateHosts
-        })
-        // The built-in transport resolves and validates DNS, then connects
-        // only to the validated addresses. An injected custom fetch is a
-        // trusted override outside that guarantee; redirect destinations
-        // are still validated below either way.
-        const transport =
-            fetchImpl === fetch || isPinnedFetch(fetchImpl)
-                ? createPinnedFetch({
-                      allowPrivateHosts,
-                      resolver: options.resolver ?? pinnedFetchOptions(fetchImpl)?.resolver,
-                      allowHttpDowngrade: options.allowHttpDowngrade,
-                      keepAlive: false
-                  })
-                : fetchImpl
-        const timeoutMs = options.timeoutMs ?? 30_000
-        const controller = new AbortController()
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const armIdleTimer = (): void => {
-            if (timer) clearTimeout(timer)
-            if (timeoutMs > 0) {
-                timer = setTimeout(() => {
-                    controller.abort(
-                        new Error(`Media download timed out after ${timeoutMs}ms without data`)
-                    )
-                }, timeoutMs)
-            }
-        }
-        const onCallerAbort = (): void => controller.abort(options.signal?.reason)
-        if (options.signal?.aborted) onCallerAbort()
-        else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
+        const opened = await openMediaUrl(source, fetchImpl, options)
         try {
-            let redirects = 0
-            let response: Response
-            for (;;) {
-                armIdleTimer()
-                response = await transport(current.toString(), {
-                    redirect: 'manual',
-                    signal: controller.signal
-                })
-                armIdleTimer()
-                if (
-                    response.status >= 300 &&
-                    response.status < 400 &&
-                    response.headers.has('location')
-                ) {
-                    if (redirects >= (options.maxRedirects ?? 3)) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw new Error(
-                            `Media download exceeded ${options.maxRedirects ?? 3} redirects`
-                        )
-                    }
-                    let next: URL
-                    try {
-                        next = assertSafeHttpUrl(
-                            new URL(response.headers.get('location') ?? '', current).toString(),
-                            { requireHttps: false, allowPrivateHosts }
-                        )
-                    } catch (error) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw error
-                    }
-                    if (
-                        current.protocol === 'https:' &&
-                        next.protocol === 'http:' &&
-                        !options.allowHttpDowngrade &&
-                        !allowPrivateHosts
-                    ) {
-                        await response.body?.cancel().catch(() => undefined)
-                        throw new UrlGuardError(
-                            `HTTPS downgrade redirect is not allowed: ${next.hostname}`
-                        )
-                    }
-                    await response.body?.cancel().catch(() => undefined)
-                    current = next
-                    redirects += 1
-                    continue
-                }
-                break
-            }
-            if (!response.ok) {
-                await response.body?.cancel().catch(() => undefined)
-                throw new Error(`Failed to download media: ${response.status} ${current.host}`)
-            }
-            const mimeTypeFromHeader = response.headers
-                .get('content-type')
-                ?.split(';')[0]
-                ?.toLowerCase()
-            if (
-                mimeTypeFromHeader &&
-                !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
-                !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
-                mimeTypeFromHeader !== 'application/octet-stream'
-            ) {
-                await response.body?.cancel().catch(() => undefined)
-                throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
-            }
             const data = await readResponseBytes(
-                response,
+                opened.response,
                 maxBytes,
-                armIdleTimer,
-                controller.signal
+                opened.armIdleTimer,
+                opened.signal
             )
             const urlFilename = safeFilename(
-                decodeURIComponent(current.pathname.split('/').pop() || 'media.bin')
+                decodeURIComponent(opened.current.pathname.split('/').pop() || 'media.bin')
             )
             return {
                 data,
                 mimeType:
-                    mimeTypeFromHeader ??
+                    opened.mimeTypeFromHeader ??
                     sniffMimeType(data) ??
                     mimeTypeFor(urlFilename) ??
                     'application/octet-stream',
                 filename: urlFilename
             }
         } finally {
-            if (timer) clearTimeout(timer)
-            options.signal?.removeEventListener('abort', onCallerAbort)
+            opened.dispose()
         }
     }
 
@@ -385,10 +430,224 @@ export async function resolveMedia(
     }
 }
 
+/** Result of a streaming media download. */
+export interface DownloadedMedia {
+    readonly bytes: number
+    readonly mimeType: string
+    readonly filename: string
+}
+
+/**
+ * Stream a media URL into a writable sink with backpressure, without
+ * buffering the body in memory. Unlike {@link resolveMedia} (which
+ * materializes a Buffer and therefore caps at 64 MiB by default), the
+ * streaming path has no size cap unless `options.maxBytes` is set.
+ * The sink is ended on success and destroyed on failure.
+ */
+export async function downloadMediaToSink(
+    source: string,
+    sink: Writable,
+    fetchImpl: typeof fetch = fetch,
+    options: ResolveMediaOptions = {}
+): Promise<DownloadedMedia> {
+    if (!/^https?:\/\//i.test(source)) {
+        throw new TypeError('downloadMediaToSink requires an http(s) URL')
+    }
+    const opened = await openMediaUrl(source, fetchImpl, options)
+    const maxBytes = options.maxBytes
+    let total = 0
+    try {
+        const declared = Number(opened.response.headers.get('content-length') ?? 0)
+        if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes) {
+            await opened.response.body?.cancel().catch(() => undefined)
+            throw new Error(`Media response exceeded ${maxBytes} bytes`)
+        }
+        if (!opened.response.body) {
+            const data = Buffer.from(await opened.response.arrayBuffer())
+            total = data.length
+            if (maxBytes !== undefined && total > maxBytes) {
+                throw new Error(`Media response exceeded ${maxBytes} bytes`)
+            }
+            await writeToSink(sink, data)
+        } else {
+            const reader = opened.response.body.getReader()
+            try {
+                for (;;) {
+                    const { done, value } = await reader.read()
+                    if (done) break
+                    opened.armIdleTimer()
+                    total += value.byteLength
+                    if (maxBytes !== undefined && total > maxBytes) {
+                        await reader.cancel().catch(() => undefined)
+                        throw new Error(`Media response exceeded ${maxBytes} bytes`)
+                    }
+                    await writeToSink(sink, Buffer.from(value))
+                }
+            } finally {
+                reader.releaseLock()
+            }
+        }
+        await endSink(sink)
+        const filename = safeFilename(
+            decodeURIComponent(opened.current.pathname.split('/').pop() || 'media.bin')
+        )
+        return {
+            bytes: total,
+            mimeType:
+                opened.mimeTypeFromHeader ?? mimeTypeFor(filename) ?? 'application/octet-stream',
+            filename
+        }
+    } catch (error) {
+        // Destroy without an error: the caller already receives it as
+        // the rejection, and an unlistened sink 'error' would crash.
+        sink.destroy()
+        throw error
+    } finally {
+        opened.dispose()
+    }
+}
+
+/** Stream a media URL to a file; see {@link downloadMediaToSink}. */
+export async function downloadMediaToFile(
+    source: string,
+    path: string,
+    fetchImpl: typeof fetch = fetch,
+    options: ResolveMediaOptions = {}
+): Promise<DownloadedMedia> {
+    return downloadMediaToSink(source, createWriteStream(path), fetchImpl, options)
+}
+
+const writeToSink = (sink: Writable, chunk: Buffer): Promise<void> =>
+    new Promise((resolve, reject) => {
+        const onError = (error: Error): void => reject(error)
+        sink.once('error', onError)
+        const flushed = sink.write(chunk, (error) => {
+            sink.removeListener('error', onError)
+            if (error) reject(error)
+            else if (flushed) resolve()
+        })
+        if (!flushed) {
+            sink.once('drain', () => {
+                sink.removeListener('error', onError)
+                resolve()
+            })
+        }
+    })
+
+const endSink = (sink: Writable): Promise<void> =>
+    new Promise((resolve, reject) => {
+        sink.once('error', reject)
+        sink.end(() => resolve())
+    })
+
 export interface MediaMetadata {
     width?: number
     height?: number
     durationMs?: number
+}
+
+/** Real pixel dimensions read from an image header, when the format is known. */
+export interface ImageDimensions {
+    readonly width: number
+    readonly height: number
+    readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
+}
+
+const positiveSize = (
+    width: number,
+    height: number,
+    mimeType: ImageDimensions['mimeType']
+): ImageDimensions | undefined =>
+    width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)
+        ? { width, height, mimeType }
+        : undefined
+
+/**
+ * Read the real dimensions of a JPEG, PNG, WebP or GIF image from its
+ * header bytes. Returns `undefined` for any other or truncated payload;
+ * no decoding (and no dependency) is involved.
+ */
+export function parseImageDimensions(data: Uint8Array): ImageDimensions | undefined {
+    const buffer = Buffer.from(data)
+    const mimeType = sniffMimeType(buffer)
+    if (mimeType === 'image/png') {
+        // IHDR is the first chunk: width/height are big-endian at 16/20.
+        if (buffer.length < 24 || buffer.toString('ascii', 12, 16) !== 'IHDR') return undefined
+        return positiveSize(buffer.readUInt32BE(16), buffer.readUInt32BE(20), mimeType)
+    }
+    if (mimeType === 'image/gif') {
+        // Logical screen descriptor: little-endian width/height at 6/8.
+        if (buffer.length < 10) return undefined
+        return positiveSize(buffer.readUInt16LE(6), buffer.readUInt16LE(8), mimeType)
+    }
+    if (mimeType === 'image/webp') {
+        if (buffer.length < 21) return undefined
+        const chunk = buffer.toString('ascii', 12, 16)
+        if (chunk === 'VP8X' && buffer.length >= 30) {
+            const width = 1 + buffer.readUIntLE(24, 3)
+            const height = 1 + buffer.readUIntLE(27, 3)
+            return positiveSize(width, height, mimeType)
+        }
+        if (chunk === 'VP8L' && buffer.length >= 25 && buffer[20] === 0x2f) {
+            const bits = buffer.readUInt32LE(21)
+            return positiveSize(1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff), mimeType)
+        }
+        if (chunk === 'VP8 ' && buffer.length >= 30) {
+            // Lossy key frame: 14-bit dimensions after the frame tag/scale.
+            const width = buffer.readUInt16LE(26) & 0x3fff
+            const height = buffer.readUInt16LE(28) & 0x3fff
+            return positiveSize(width, height, mimeType)
+        }
+        return undefined
+    }
+    if (mimeType === 'image/jpeg') {
+        // Walk marker segments until a start-of-frame carries the size.
+        let offset = 2
+        while (offset + 4 <= buffer.length) {
+            if (buffer[offset] !== 0xff) return undefined
+            let marker = buffer[offset + 1] ?? 0
+            while (marker === 0xff && offset + 2 < buffer.length) {
+                offset += 1
+                marker = buffer[offset + 1] ?? 0
+            }
+            // Standalone markers (SOI, EOI, RSTn, TEM) have no length.
+            if (
+                marker === 0xd8 ||
+                marker === 0xd9 ||
+                marker === 0x01 ||
+                (marker >= 0xd0 && marker <= 0xd7)
+            ) {
+                offset += 2
+                continue
+            }
+            const length = buffer.readUInt16BE(offset + 2)
+            if (length < 2 || offset + 2 + length > buffer.length) return undefined
+            const isSof =
+                marker >= 0xc0 &&
+                marker <= 0xcf &&
+                marker !== 0xc4 &&
+                marker !== 0xc8 &&
+                marker !== 0xcc
+            if (isSof && length >= 7) {
+                const height = buffer.readUInt16BE(offset + 5)
+                const width = buffer.readUInt16BE(offset + 7)
+                return positiveSize(width, height, mimeType)
+            }
+            if (marker === 0xda) return undefined // start of scan: no SOF seen
+            offset += 2 + length
+        }
+        return undefined
+    }
+    return undefined
+}
+
+/**
+ * Validate cover/thumbnail bytes by header: only JPEG, PNG, WebP and GIF
+ * with readable real dimensions are accepted. Returns the dimensions and
+ * detected mime type, or `undefined` when the payload is not such an image.
+ */
+export function validateCoverImage(data: Uint8Array): ImageDimensions | undefined {
+    return parseImageDimensions(data)
 }
 
 /**
@@ -418,19 +677,26 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
             if (type === 'mvhd' && size >= header + 20) {
                 const version = buffer[offset + header]
                 if (version === 1 && size >= header + 32) {
-                    result.durationMs = Number(buffer.readBigUInt64BE(offset + header + 20)) / 1000
-                } else {
-                    const timescale = buffer.readUInt32BE(offset + header + 16)
+                    // mvhd v1: version/flags, creation(8), modification(8),
+                    // timescale(4) at +20, duration(8) at +24.
+                    const timescale = buffer.readUInt32BE(offset + header + 20)
+                    const duration = Number(buffer.readBigUInt64BE(offset + header + 24))
+                    result.durationMs = timescale > 0 ? (duration / timescale) * 1000 : undefined
+                } else if (version === 0) {
+                    // mvhd v0: version/flags, creation(4), modification(4),
+                    // timescale(4) at +12, duration(4) at +16.
+                    const timescale = buffer.readUInt32BE(offset + header + 12)
                     result.durationMs =
                         timescale > 0
-                            ? (buffer.readUInt32BE(offset + header + 12) / timescale) * 1000
+                            ? (buffer.readUInt32BE(offset + header + 16) / timescale) * 1000
                             : undefined
                 }
             }
             if (type === 'tkhd' && size >= header + 60) {
                 const version = buffer[offset + header]
-                // tkhd v0: width/height at +76 from header; v1: +84.
-                const widthOffset = offset + header + (version === 1 ? 84 : 76)
+                // tkhd v0: width/height at +76; v1 widens creation,
+                // modification and duration to 8 bytes each, so +88.
+                const widthOffset = offset + header + (version === 1 ? 88 : 76)
                 if (widthOffset + 8 <= offset + size) {
                     const w = buffer.readUInt32BE(widthOffset) / 65536
                     const h = buffer.readUInt32BE(widthOffset + 4) / 65536
@@ -452,7 +718,7 @@ export function parseMp4Metadata(data: Uint8Array): MediaMetadata {
 }
 
 export interface CoverArt {
-    readonly mimeType: 'image/jpeg' | 'image/png'
+    readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
     readonly data: Uint8Array
 }
 
@@ -479,12 +745,9 @@ export function parseMp4CoverArt(data: Uint8Array): CoverArt | undefined {
 
             if (type === 'data' && size > header + 4) {
                 const payload = buffer.subarray(offset + header + 4, offset + size)
-                if (payload.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
-                    result = { mimeType: 'image/jpeg', data: Uint8Array.from(payload) }
-                    return
-                }
-                if (sniffMimeType(payload) === 'image/png') {
-                    result = { mimeType: 'image/png', data: Uint8Array.from(payload) }
+                const cover = validateCoverImage(payload)
+                if (cover) {
+                    result = { mimeType: cover.mimeType, data: Uint8Array.from(payload) }
                     return
                 }
             }

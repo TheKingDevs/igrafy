@@ -73,3 +73,8 @@ await client.account.resetPassword('usuario')
 ## Exemplo completo
 
 Veja [`examples/conta/exemplos/perfil-e-privacidade.ts`](../examples/conta/exemplos/perfil-e-privacidade.ts).
+
+`account.edit()` parte do perfil atual completo, preservando campos como
+e-mail e telefone quando eles não são alterados, e grava a biografia uma
+única vez. `changePassword()` envia a requisição assinada com o token CSRF
+da sessão.

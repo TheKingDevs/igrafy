@@ -2,11 +2,11 @@
 
 ## Stores incluídos
 
-| Classe / valor | Persistência | Uso típico |
-|---|---|---|
-| `MemorySessionStore` | Memória | Testes, exemplos, processos efêmeros |
-| `FileSessionStore` | Arquivo JSON | Base para stores em disco |
-| `JsonSessionStore` | JSON | `sessionStore: 'json'` + `sessionPath` |
+| Classe / valor       | Persistência           | Uso típico                               |
+| -------------------- | ---------------------- | ---------------------------------------- |
+| `MemorySessionStore` | Memória                | Testes, exemplos, processos efêmeros     |
+| `FileSessionStore`   | Arquivo JSON           | Base para stores em disco                |
+| `JsonSessionStore`   | JSON                   | `sessionStore: 'json'` + `sessionPath`   |
 | `SqliteSessionStore` | SQLite (`node:sqlite`) | `sessionStore: 'sqlite'` + `sessionPath` |
 
 ```ts
@@ -31,7 +31,9 @@ Um store customizado pode ser qualquer objeto com esses três métodos. Isso per
 
 ## Dados persistidos
 
-`SessionData` contém cookies, `authorizationData`, `uuids`, dispositivo, locale, país, `sessionid`, estado FBNS e chaves USDID/attestation. O cliente salva automaticamente após login e atualizações relevantes.
+`SessionData` contém cookies (com seus escopos de domínio/path/`Secure`/expiração), `authorizationData`, `uuids`, dispositivo, locale, país, `sessionid`, estado FBNS e chaves USDID/attestation. O cliente salva automaticamente após login e atualizações relevantes, em arquivo `0600` nos stores em disco.
+
+O estado efêmero de uma tentativa de login CAA (`aac`, waterfall) não faz parte da sessão: nunca é gravado nem restaurado, e valores legados encontrados em sessões antigas são descartados na leitura. Ao invalidar a sessão guardada, trocar de username ou fazer logout, cookies, escopos, `userId` e os cabeçalhos de identidade (`IG-U-*`, região, claim) são limpos juntos; o logout também descarta a identidade USDID/attestation. Trocar o `phoneId` via `setUuids()` limpa a identidade USDID, que pertence ao aparelho anterior.
 
 ```ts
 const settings = client.exportSettings()

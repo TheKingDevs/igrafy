@@ -10,6 +10,15 @@ import { SignupCoordinator } from './signup-coordinator.js'
 
 export { base32Decode, generateTotp } from './totp-coordinator.js'
 
+/** Trim leading/trailing slashes in linear time (no backtracking regex). */
+const trimSlashes = (value: string): string => {
+    let start = 0
+    let end = value.length
+    while (start < end && value[start] === '/') start += 1
+    while (end > start && value[end - 1] === '/') end -= 1
+    return value.slice(start, end)
+}
+
 /** Dependencies for the additional authentication and session helpers. */
 export interface AuthExtraCoordinatorDependencies {
     readonly api: PrivateApiPort
@@ -112,10 +121,10 @@ export class AuthExtraCoordinator {
     /** Call a Bloks app action and return the unmodified JSON response. */
     public bloksAction(path: string, data: JsonRecord = {}): Promise<JsonRecord> {
         const { api, session } = this.deps
-        const normalized = path.trim().replace(/^\/+/, '')
+        const normalized = trimSlashes(path.trim())
         const endpoint = normalized.startsWith('bloks/')
-            ? normalized
-            : `bloks/apps/${normalized}${normalized.endsWith('/') ? '' : '/'}`
+            ? `${normalized}/`
+            : `bloks/apps/${normalized}/`
         return api.request(endpoint, withSessionDefaults(session, data), { login: true })
     }
 
@@ -239,13 +248,14 @@ export class AuthExtraCoordinator {
         } = {}
     ): Promise<JsonRecord> {
         const version = this.bloksVersion(options.bloksVersioningId)
-        return this.deps.api.request(`bloks/async_action/${action}/`, {
+        const normalizedAction = trimSlashes(action)
+        return this.deps.api.request(`bloks/async_action/${normalizedAction}/`, {
             data: this.bloksPayload(params, version),
             signed: false,
             login: options.login ?? false,
             ...(options.domain ? { domain: options.domain } : {}),
             headers: {
-                'X-FB-Friendly-Name': `IgApi: bloks/async_action/${action}/`,
+                'X-FB-Friendly-Name': `IgApi: bloks/async_action/${normalizedAction}/`,
                 ...(options.headers ?? {})
             }
         })
@@ -262,7 +272,8 @@ export class AuthExtraCoordinator {
         } = {}
     ): Promise<JsonRecord> {
         const version = this.bloksVersion(options.bloksVersioningId)
-        return this.deps.api.request(`bloks/apps/${app}/`, {
+        const normalizedApp = trimSlashes(app)
+        return this.deps.api.request(`bloks/apps/${normalizedApp}/`, {
             data: this.bloksPayload(params, version),
             signed: false,
             login: options.login ?? false,

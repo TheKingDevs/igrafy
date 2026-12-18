@@ -1,6 +1,6 @@
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
-import { asJsonRecord, get, mediaIdToPk, postWithDefaults } from './content-shared.js'
+import { asJsonRecord, boolFromStatus, get, mediaIdToPk } from './content-shared.js'
 import type { ContentCoordinatorDependencies, JsonRecord } from './content-shared.js'
 
 export interface ExploreCoordinatorDependencies extends ContentCoordinatorDependencies {
@@ -20,12 +20,15 @@ export class ExploreCoordinator {
         })
     }
 
-    /** Report an explore media item. */
-    public reportExploreMedia(pk: string | number): Promise<JsonRecord> {
-        return postWithDefaults(this.deps, `discover/explore_report/`, {
-            m_pk: String(pk),
-            a_pk: String(this.deps.session.userId ?? '')
+    /**
+     * Report an explore media item. The endpoint is a plain GET carrying
+     * only `m_pk`; returns whether the server confirmed with `status: ok`.
+     */
+    public async reportExploreMedia(pk: string | number): Promise<boolean> {
+        const response = await get(this.deps.api, 'discover/explore_report/', {
+            m_pk: mediaIdToPk(pk)
         })
+        return boolFromStatus(response)
     }
 
     /** Media metadata shown when an explore item is opened. */

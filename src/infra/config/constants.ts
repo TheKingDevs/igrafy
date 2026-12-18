@@ -159,11 +159,14 @@ export const buildSoftware = (device: DeviceSettings): string =>
     )
 
 /** Resolve an reference implementation app version to its version code and Bloks id. */
-export const resolveAppSettings = (appVersion: string): DeviceSettings => ({
-    ...IG_DEFAULT_DEVICE,
-    ...(IG_APP_SETTINGS[appVersion as keyof typeof IG_APP_SETTINGS] ?? {}),
-    appVersion
-})
+export const resolveAppSettings = (appVersion: string): DeviceSettings => {
+    const known = IG_APP_SETTINGS[appVersion as keyof typeof IG_APP_SETTINGS]
+    return {
+        ...IG_DEFAULT_DEVICE,
+        ...(known ?? { versionCode: '', bloksVersioningId: '' }),
+        appVersion
+    }
+}
 
 /** Semantic comparison used by the reference implementation's `is_current_or_newer_app_version`. */
 export const isCurrentOrNewerAppVersion = (version: string): boolean => {

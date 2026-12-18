@@ -184,8 +184,10 @@ client.on('connection', (event) => console.log('conexão', event.status, event.r
 
 await client.realtime.sendText(17895501382073904, 'enviado pelo MQTT')
 await client.realtime.typing(17895501382073904, true)
-await client.disconnect()
+await client.close()
 ```
+
+`client.close()` (alias `dispose()`) encerra realtime/FBNS e libera pools, sessões HTTP/2 e túneis de proxy do transporte embutido, para scripts terminarem sem `process.exit` forçado. É idempotente, não faz logout e o cliente continua utilizável depois; `disconnect()` encerra só o realtime.
 
 `client.connect()` conecta ao MQTToT (host `edge-mqtt.facebook.com`, keepalive `20`) e, quando `realtime.fbns` é `true`, também registra o dispositivo no FBNS (`mqtt-mini.facebook.com`). O estado de autenticação FBNS (`ck`, `cs`, `di`, `ds`, `sr`, `rc`) é salvo na sessão.
 

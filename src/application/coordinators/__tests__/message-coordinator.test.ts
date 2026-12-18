@@ -7,7 +7,7 @@ import { createNoopLogger } from '@application/ports/logger.js'
 import type { MessageCoordinatorDependencies } from '@application/coordinators/message-coordinator.js'
 import { MessageCoordinator } from '@application/coordinators/message-coordinator.js'
 import { IGMessage } from '@domain/entities/message.js'
-import { makeApi, makeRequestContext, makeSession } from '../../../__tests__/factories.js'
+import { makeApi, makeRequestContext, makeSession, mp4Bytes } from '../../../__tests__/factories.js'
 
 const makeDependencies = () => {
     const events: Array<{ event: string; payload: unknown }> = []
@@ -201,7 +201,7 @@ describe('MessageCoordinator', () => {
 
         await coordinator.send(
             { threadId: 123 },
-            { type: 'video', media: Buffer.from([1, 2, 3]), mimetype: 'video/mp4' },
+            { type: 'video', media: mp4Bytes(), mimetype: 'video/mp4' },
             { viewMode: 'replayable' }
         )
 

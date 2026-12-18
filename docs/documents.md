@@ -5,7 +5,10 @@ atalhos, todos delegando para `send()` com `type: 'document'`:
 
 ```ts
 await client.sendDocumentFromFile(threadId, './contrato.pdf')
-await client.sendDocument(threadId, bytes, { fileName: 'planilha.xlsx', mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+await client.sendDocument(threadId, bytes, {
+    fileName: 'planilha.xlsx',
+    mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+})
 await client.sendDocumentFromURL(threadId, 'https://exemplo.com/relatorio.pdf')
 ```
 
@@ -33,6 +36,10 @@ A resolução local reconhece PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV e ZIP.
 
 ## Limitações
 
+- **Experimental:** o fluxo de documento/`sendFile` está implementado e testado offline
+  (payload, upload e broadcast), mas ainda não foi confirmado de ponta a ponta ao vivo
+  nesta versão; trate-o como experimental até essa confirmação.
+
 - Modos efêmeros (`viewOnce`/`viewMode`) valem apenas para imagem e vídeo; documentos geram
   `TypeError` se combinados com esses modos.
 - Efeitos de voz e `nativeVoiceEffect` continuam restritos a áudio.
@@ -45,3 +52,8 @@ A resolução local reconhece PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV e ZIP.
 O fluxo foi validado com uma sessão de teste enviando um PDF real para uma thread: o upload em
 `messenger_file` retornou `media_id`, o broadcast respondeu `item_ack` e a thread passou a exibir
 o item `media_type: 26` com `file_extension: "pdf"`, `title_text` e `playable_url` preenchidos.
+
+> Estado: experimental. O envio usa o `upload_id` real do anexo e rejeita id
+> ausente ou zero, mas o contrato completo de documento ainda deve ser
+> tratado como sujeito a confirmação ao vivo; mantenha tratamento de erro e
+> evite repetir envios em sequência sem verificar a thread.

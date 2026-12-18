@@ -7,6 +7,7 @@ import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     BadPassword,
     ChallengeRequired,
+    ClientStatusFail,
     NeedsUpgradeError,
     RecaptchaChallengeForm,
     TwoFactorRequired
@@ -112,7 +113,11 @@ const loginAction = (): string =>
         cookies: 'sessionid=caa-session; csrftoken=csrf-caa'
     })
 
-const makeApi = (responses: Record<string, JsonRecord>, calls: string[]) => {
+const makeApi = (
+    responses: Record<string, JsonRecord>,
+    calls: string[],
+    errors: Record<string, Error> = {}
+) => {
     const context = { lastHeaders: encryptionHeaders() }
     return {
         context,
@@ -120,6 +125,8 @@ const makeApi = (responses: Record<string, JsonRecord>, calls: string[]) => {
         request: async (endpoint: string) => {
             calls.push(endpoint)
             if (endpoint === 'launcher/sync/') return {}
+            const failure = errors[endpoint]
+            if (failure) throw failure
             const response = responses[endpoint]
             if (!response) throw new Error(`Unexpected endpoint: ${endpoint}`)
             return response
@@ -183,6 +190,98 @@ describe('AuthCoordinator CAA login', () => {
             (error: unknown) => {
                 assert.ok(error instanceof TwoFactorRequired)
                 assert.equal(error.data.two_step_verification_context, 'two-step-context')
+                return true
+            }
+        )
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
+    it('names the two-factor step when navigation after send returns 404', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        const entrypoint = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            context_data: 'foreign-ctx',
+            layout: {
+                bloks_payload: {
+                    action:
+                        `"${entrypoint}" (f4i (dkc "server_params") ` +
+                        '(dkc (f4i (dkc "context_data") (dkc "entry-ctx"))))'
+                }
+            }
+        }
+        const api = makeApi(responses, calls, {
+            [`bloks/async_action/${entrypoint}/`]: new ClientStatusFail('status fail', {}, 404)
+        })
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                assert.ok(error instanceof TwoFactorRequired)
+                assert.equal(error.data.step, 'entrypoint')
+                assert.equal(error.data.http_status, 404)
+                assert.equal(error.data.context_present, true)
+                assert.deepEqual(error.data.methods, [])
+                assert.equal(error.caaInitialOutcome?.caa_stage, 'two_factor')
+                assert.equal(error.caaInitialOutcome?.step, 'entrypoint')
+                assert.equal(error.caaInitialOutcome?.http_status, 404)
+                assert.equal(error.caaInitialOutcome?.context_present, true)
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('entry-ctx'))
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('foreign-ctx'))
+                return true
+            }
+        )
+        assert.equal(calls.at(-1), `bloks/async_action/${entrypoint}/`)
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
+    it('names the gate and preserves methods when the entrypoint screen stops navigation', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        const entrypoint = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+        const approve = 'com.bloks.www.ap.two_step_verification.approve_from_another_device'
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    action:
+                        `"${entrypoint}" (f4i (dkc "server_params") ` +
+                        '(dkc (f4i (dkc "context_data") (dkc "entry-ctx"))))'
+                }
+            }
+        }
+        responses[`bloks/async_action/${entrypoint}/`] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    action: `(dqa "channel" "EMAIL") "${approve}"`
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                assert.ok(error instanceof TwoFactorRequired)
+                assert.equal(error.data.gate, 'code_entry_context')
+                assert.deepEqual(error.data.methods, ['EMAIL', 'AFAD'])
+                assert.equal(error.caaInitialOutcome?.gate, 'code_entry_context')
+                assert.deepEqual(error.caaInitialOutcome?.methods, ['EMAIL', 'AFAD'])
+                assert.deepEqual(error.caaInitialOutcome?.presence, {
+                    code_entry_anchor_present: false,
+                    code_entry_async_anchor_present: false,
+                    challenge_picker_anchor_present: false,
+                    approve_anchor_present: true,
+                    param_map_present: false,
+                    context_data_literal_present: false
+                })
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('entry-ctx'))
                 return true
             }
         )
@@ -461,6 +560,10 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                 assert.deepEqual(error.caaInitialOutcome, {
                     logged_in: false,
                     reason: 'CAA login did not return a session',
+                    caa_stage: 'send',
+                    aac_present: true,
+                    attestation_nonce_present: true,
+                    bloks_versioning_id_present: true,
                     usdid: { attempted: true, registered: true }
                 })
                 assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('caa-session'))
@@ -698,5 +801,108 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         assert.equal(result.userId, '54750828878')
         assert.equal(result.username, null)
         assert.equal(session.username, undefined)
+    })
+})
+
+describe('AuthCoordinator identity cleanup and post-login flow', () => {
+    it('clears the previous identity when the username changes', async () => {
+        const session = makeSession()
+        session.username = 'previous'
+        session.userId = '42'
+        session.cookies = { sessionid: 'old-session', csrftoken: 'old-csrf' }
+        session.cookieScopes = { sessionid: { domain: 'instagram.com', path: '/' } }
+        session.authorization = 'Bearer old'
+        session.mid = 'mid-old'
+        session.igURur = 'rur-old'
+        session.igWwwClaim = 'claim-old'
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        context.authorization = 'Bearer old'
+        context.mid = 'mid-old'
+        context.igURur = 'rur-old'
+        context.igWwwClaim = 'claim-old'
+        const calls: string[] = []
+        const responses = caaPreflight()
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            layout: { bloks_payload: { action: loginAction() } }
+        }
+        const coordinator = coordinatorFor(makeApi(responses, calls), context, session)
+        const result = await coordinator.login('tester', 'secret')
+        assert.equal(result.sessionId, 'caa-session')
+        assert.ok(!calls.includes('users/42/info/'))
+        assert.equal(session.cookies.csrftoken, 'csrf-caa')
+        assert.equal(session.mid, undefined)
+        assert.equal(session.igURur, undefined)
+        assert.equal(session.igWwwClaim, undefined)
+    })
+
+    it('discards cookies and identity headers when validation fails', async () => {
+        const session = makeSession()
+        session.username = 'tester'
+        session.userId = '42'
+        session.cookies = { sessionid: 'stored-session', csrftoken: 'csrf-stored' }
+        session.cookieScopes = { sessionid: { domain: 'instagram.com', path: '/' } }
+        session.igURur = 'rur-stale'
+        session.igWwwClaim = 'claim-stale'
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        context.igURur = 'rur-stale'
+        context.igWwwClaim = 'claim-stale'
+        const api = makeApi({}, [])
+        await assert.rejects(() => coordinatorFor(api, context, session).login('tester', 'secret'))
+        assert.deepEqual(session.cookies, {})
+        assert.deepEqual(session.cookieScopes, {})
+        assert.equal(session.userId, undefined)
+        assert.equal(context.userId, undefined)
+        assert.equal(context.igURur, undefined)
+        assert.equal(context.igWwwClaim, undefined)
+    })
+
+    it('paces the post-login flow and resolves its challenge only with a handler', async () => {
+        const session = makeSession()
+        session.username = 'tester'
+        session.userId = '42'
+        session.cookies = { sessionid: 'session-1', csrftoken: 'csrf-1' }
+        const context = makeContext(session, encryptionHeaders())
+        context.userId = '42'
+        const sleeps: number[] = []
+        context.postLoginDelayRange = [0.75, 3.75]
+        context.loginPacing = {
+            random: () => 1,
+            sleep: async (ms) => {
+                sleeps.push(ms)
+            }
+        }
+        let trayAttempts = 0
+        const api = {
+            headers: () => ({}),
+            request: async (endpoint: string) => {
+                if (endpoint === 'feed/reels_tray/') {
+                    trayAttempts += 1
+                    if (trayAttempts === 1) {
+                        throw new ChallengeRequired('challenge_required', {
+                            message: 'challenge_required',
+                            challenge: { url: 'https://i.instagram.com/challenge/123/abc/' }
+                        })
+                    }
+                    return { status: 'ok' }
+                }
+                if (endpoint === 'feed/timeline/') return { status: 'ok', feed_items: [] }
+                throw new Error(`Unexpected endpoint: ${endpoint}`)
+            }
+        }
+        const resolved: string[] = []
+        const coordinator = coordinatorFor(api, context, session, async (url, fields) => {
+            resolved.push(url)
+            assert.equal(fields.security_code, '654321')
+            return { status: 'ok', logged_in_user: { pk: 42, username: 'tester' } }
+        })
+        assert.equal(
+            await coordinator.loginFlow({ challengeCodeHandler: async () => '654321' }),
+            true
+        )
+        assert.deepEqual(sleeps, [3750])
+        assert.deepEqual(resolved, ['https://i.instagram.com/challenge/123/abc/'])
+        assert.equal(trayAttempts, 2)
     })
 })

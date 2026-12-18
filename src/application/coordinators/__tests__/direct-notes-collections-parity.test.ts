@@ -12,7 +12,13 @@ import {
     type MessageCoordinatorDependencies
 } from '@application/coordinators/message-coordinator.js'
 import { RelationshipsCoordinator } from '@application/coordinators/relationships-coordinator.js'
-import { makeApi, makeRequestContext, makeSession } from '../../../__tests__/factories.js'
+import {
+    makeApi,
+    makeRequestContext,
+    makeSession,
+    mp4Bytes,
+    pngBytes
+} from '../../../__tests__/factories.js'
 
 const createdNoteResponse = (id: string, text: string) => ({
     data: {
@@ -276,19 +282,9 @@ describe('Direct send parity', () => {
         const folder = await mkdtemp(join(tmpdir(), 'igrafy-send-file-'))
         try {
             const photo = join(folder, 'photo.png')
-            await writeFile(
-                photo,
-                Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
-            )
+            await writeFile(photo, pngBytes())
             const video = join(folder, 'clip.mp4')
-            await writeFile(
-                video,
-                Buffer.concat([
-                    Buffer.from([0, 0, 0, 24]),
-                    Buffer.from('ftypisom'),
-                    Buffer.alloc(64)
-                ])
-            )
+            await writeFile(video, mp4Bytes())
 
             await coordinator.sendFile({ threadId: 123 }, photo)
             await coordinator.sendFile({ threadId: 123 }, video, 'video')
@@ -392,14 +388,7 @@ describe('Report and Instants parity', () => {
         const folder = await mkdtemp(join(tmpdir(), 'igrafy-instants-'))
         try {
             const video = join(folder, 'clip.mp4')
-            await writeFile(
-                video,
-                Buffer.concat([
-                    Buffer.from([0, 0, 0, 24]),
-                    Buffer.from('ftypisom'),
-                    Buffer.alloc(64)
-                ])
-            )
+            await writeFile(video, mp4Bytes())
             await assert.rejects(() => coordinator.send(video), TypeError)
             assert.equal(calls.length, 0)
         } finally {

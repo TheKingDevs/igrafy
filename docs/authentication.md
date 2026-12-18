@@ -21,7 +21,7 @@ import { IGClient } from 'igrafy'
 const client = new IGClient({ sessionStore: 'json', sessionPath: './sessao.json' })
 
 const link = client.createLoginLink({
-    expiresInMs: 10 * 60_000,
+    expiresInMs: 10 * 60_000
     // loginUrl: 'https://www.instagram.com/accounts/login/', // padrão
     // callbackUrl: 'https://meuapp.com/ig-auth/callback',   // opcional
 })
@@ -117,9 +117,35 @@ try {
 ```
 
 `TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
+`awaitTwoFactorApproval()` consulta a ação assíncrona embutida na própria tela
+de aprovação, com os parâmetros encadeados a ela e atualizados a cada
+resposta — a tela de aprovação nunca é reaberta como consulta. Os parâmetros
+são montados como nas demais etapas do segundo fator: literais mantêm o tipo
+descrito pela tela, valores que a tela espera do cliente (como `aac` e
+identificadores do aparelho) são supridos da sessão e contexto/identificador
+da tela só completam o que a ação não encadeou. O resultado traz
+`approval_poll` sanitizado (desfecho fechado como `approved`, `denied`,
+`expired`, `poll_action_missing` ou `timeout`, número de consultas, tipo e
+sufixo fechados da ação, presença de parâmetros por chave conhecida e flags
+de presença da tela, sem valores de parâmetros nem contextos).
+Se a tela não embutir uma ação de consulta utilizável — inclusive quando os
+parâmetros encadeados a ela exigem avaliação de expressão no cliente que
+esta biblioteca não reproduz — a espera para de imediato com
+`poll_action_missing` em vez de invocar a ação incompleta ou repetir pedidos
+às cegas. Os parâmetros do seletor de método ficam retidos durante a espera,
+então outro canal, como `SMS`, continua selecionável na mesma tentativa
+depois de uma espera sem ação utilizável, rejeitada ou expirada.
 Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
 `client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
-`verificationCode`.
+`verificationCode`. A seleção só devolve a tela `code_entry` quando há um
+contexto de envio utilizável retido — o da própria tela de código ou, sem ele,
+o que a resposta da seleção já carregava para a ação de envio. Sem esse
+contexto, a seleção devolve `unavailable` com `gate: 'submit_context'`, flags
+de presença da seleção e da tela, método e métodos preservados, e os
+parâmetros do seletor continuam retidos para escolher outro canal na mesma
+tentativa. Enviar um código sem contexto pendente também retorna esse
+diagnóstico nomeado, sem emitir pedido; trocar de canal descarta o contexto
+do canal anterior.
 
 ## TOTP local
 
@@ -184,14 +210,30 @@ válida; se tiver expirado, exige a senha de novo
 ## Smoke ao vivo
 
 Para validar uma conta real sem escrever nada, rode o smoke somente
-leitura (uma única tentativa de login, sem retry de throttle; em
-429/challenge ele para na etapa atual e reporta o desfecho sanitizado):
+leitura: uma única tentativa de login (sem retry de throttle e sem o
+fluxo pós-login automático), depois perfil → timeline → inbox, nessa
+ordem. Em 429/challenge ele para na etapa atual e reporta o desfecho em
+JSON sanitizado — sem usuário, ids, proxy ou segredos. A sessão persiste
+em arquivo `0600` fora do git (`IG_SESSION_PATH`, padrão
+`.session/smoke-session.json`) e a identidade do aparelho é reaproveitada
+entre execuções. `IG_HTTP_TRANSPORT` aceita `fetch` ou `native-http2`
+(padrão, recomendado para login); o proxy vem do ambiente
+(`NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`/`HTTP_PROXY`, com `NO_PROXY`) e
+`allowPrivateHosts` fica desligado:
 
 ```bash
-IG_TEST_USER=... IG_TEST_PASS=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+IG_SESSION_PATH=.session/smoke-session.json IG_HTTP_TRANSPORT=native-http2 NODE_USE_ENV_PROXY=1 IG_TEST_USER=... IG_TEST_PASS=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
 # ou, com uma sessão já válida (sem enviar senha):
-IG_SESSION_ID=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
+IG_SESSION_PATH=.session/smoke-session.json IG_HTTP_TRANSPORT=native-http2 NODE_USE_ENV_PROXY=1 IG_SESSION_ID=... npm run example -- examples/autenticacao/exemplos/smoke-ao-vivo.ts
 ```
+
+O login paceia as requisições de forma aleatória (750–3750ms por padrão)
+quando a resposta anterior terminou há menos de 1s, e o fluxo pós-login
+(tray→timeline) tem pacing próprio configurável em `postLoginDelayRange`
+ou desligável por chamada com `{ postLoginFlow: false }`. Se o fluxo
+pós-login cair em challenge, `postLoginChallengeHandler` (opção do
+cliente ou da chamada) pode fornecer o código uma única vez; sem handler,
+o erro sobe — nenhum código é inventado.
 
 ## Limites observados
 

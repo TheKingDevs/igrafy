@@ -19,7 +19,12 @@ import {
 } from './packets.js'
 import { foregroundStateDescriptors, writeThriftObject, type ThriftValue } from './thrift.js'
 import { SocketMqttTransport, type MqttTransport } from './transport.js'
-import { ReconnectPolicy, reconnectDelay, resolveReconnectOptions } from './reconnect.js'
+import {
+    ReconnectPolicy,
+    reconnectWait,
+    resolveReconnectOptions,
+    type ReconnectWait
+} from './reconnect.js'
 
 export interface IGRealtimeClientOptions {
     readonly reconnect?: IGRealtimeOptions
@@ -53,7 +58,10 @@ export class IGRealtimeClient extends EventEmitter {
     private isConnected = false
     private intentionalDisconnect = false
     private reconnecting: Promise<void> | null = null
+    private reconnectBackoff: ReconnectWait | null = null
     private packetId = 0
+    private readLoopRunning = false
+    private pingTimer: ReturnType<typeof setInterval> | undefined
 
     public constructor(
         private readonly session: IGRealtimeSession,
@@ -98,6 +106,8 @@ export class IGRealtimeClient extends EventEmitter {
 
     public async disconnect(): Promise<void> {
         this.intentionalDisconnect = true
+        this.reconnectBackoff?.wake()
+        this.stopReadLoop()
         if (this.reconnecting) await this.reconnecting.catch(() => undefined)
         if (this.isConnected) await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
         this.isConnected = false
@@ -135,6 +145,66 @@ export class IGRealtimeClient extends EventEmitter {
             code: null,
             isLogout: false
         })
+        if (this.session.realtimeOptions?.readLoop) this.startReadLoop()
+    }
+
+    /** Whether the opt-in background read loop is running. */
+    public get readLoopActive(): boolean {
+        return this.readLoopRunning
+    }
+
+    /**
+     * Start dispatching incoming packets in the background (QoS 1 packets
+     * are acked, ping responses consumed). Explicit opt-in only: connect
+     * starts it solely when `realtime.readLoop` is set, and reconnect
+     * resumes it under the same opt-in. Returns false when already running
+     * or not connected.
+     */
+    public startReadLoop(): boolean {
+        if (this.readLoopRunning || !this.isConnected) return false
+        this.readLoopRunning = true
+        const pingIntervalMs = this.session.realtimeOptions?.pingIntervalMs ?? 0
+        if (pingIntervalMs > 0) {
+            this.pingTimer = setInterval(() => {
+                if (this.isConnected) {
+                    void this.transport.send(PINGREQ_PACKET).catch((error: unknown) => {
+                        void this.handleTransportFailure(error)
+                    })
+                }
+            }, pingIntervalMs)
+            this.pingTimer.unref?.()
+        }
+        void this.runReadLoop()
+        return true
+    }
+
+    /** Stop the background read loop and its ping timer. */
+    public stopReadLoop(): void {
+        this.readLoopRunning = false
+        if (this.pingTimer) clearInterval(this.pingTimer)
+        this.pingTimer = undefined
+    }
+
+    private async runReadLoop(): Promise<void> {
+        while (this.readLoopRunning && this.isConnected && !this.intentionalDisconnect) {
+            try {
+                const packet = decodePacket(await this.transport.recvPacket())
+                if (!this.readLoopRunning) break
+                if (packet.packetType === 'publish' && packet.topic) {
+                    this.dispatchPacket(packet.topic, packet.payload)
+                    if (packet.qos === 1 && packet.packetId !== undefined) {
+                        await this.transport.send(pubackPacket(packet.packetId))
+                    }
+                }
+                // pingresp and other control packets need no dispatch.
+            } catch (error) {
+                if (!this.readLoopRunning || this.intentionalDisconnect) break
+                this.stopReadLoop()
+                await this.handleTransportFailure(error)
+                break
+            }
+        }
+        this.stopReadLoop()
     }
 
     private async handleTransportFailure(error: unknown): Promise<void> {
@@ -183,7 +253,11 @@ export class IGRealtimeClient extends EventEmitter {
                 error: lastError.message
             })
             const wait = this.reconnectPolicy.delayForNext()
-            if (wait) await reconnectDelay(wait)
+            if (wait) {
+                this.reconnectBackoff = reconnectWait(wait)
+                await this.reconnectBackoff.promise
+                this.reconnectBackoff = null
+            }
             if (this.intentionalDisconnect) return
             try {
                 await this.establishConnection('realtime_reconnected')

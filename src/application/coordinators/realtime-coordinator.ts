@@ -102,14 +102,17 @@ export class RealtimeCoordinator {
 
     public async disconnect(): Promise<void> {
         const errors: Error[] = []
-        if (this.realtimeClient?.connected) {
+        // A client mid-reconnect is not `connected`, but its backoff and
+        // next attempt must still be cancelled, or shutdown waits for (or
+        // is undone by) the reconnect loop.
+        if (this.realtimeClient?.connected || this.realtimeClient?.isReconnecting) {
             try {
                 await this.realtimeClient.disconnect()
             } catch (error) {
                 errors.push(error as Error)
             }
         }
-        if (this.fbnsClient?.connected) {
+        if (this.fbnsClient?.connected || this.fbnsClient?.isReconnecting) {
             try {
                 await this.fbnsClient.disconnect()
             } catch (error) {

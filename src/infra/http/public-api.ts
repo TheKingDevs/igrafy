@@ -1,5 +1,7 @@
 import type { RequestContext } from './private-api.js'
 import { errorFromResponse, InstagramError } from '@domain/errors.js'
+import { throttleDelayMs } from '@core/retry.js'
+import { sleep } from '@utils/time.js'
 import {
     INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL,
     INSTAGRAM_PUBLIC_GRAPHQL_URL,
@@ -10,6 +12,7 @@ import {
 import { asArray, asRecord, compactJson } from '@utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord, UrlGuardError } from '@shared/url-guard.js'
 import { fetchWithValidatedRedirects } from './pinned-fetch.js'
+import { scopedCookieHeader, type CookieScope } from './cookie-scope.js'
 
 const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
 const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL
@@ -17,6 +20,30 @@ const TOP_SEARCH_URL = INSTAGRAM_TOP_SEARCH_URL
 const WEB_APP_ID = '936619743392459'
 const WEB_ASBD_ID = '129477'
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504])
+
+/** Browser user agent for web surfaces; never the Android app agent. */
+export const DEFAULT_WEB_USER_AGENT =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/** Web user agent for a context, ignoring any Android/private agent. */
+export const webUserAgent = (context: RequestContext): string => {
+    if (context.publicUserAgent) return context.publicUserAgent
+    const candidate = context.userAgent ?? ''
+    if (candidate && !/instagram|android/i.test(candidate)) return candidate
+    return DEFAULT_WEB_USER_AGENT
+}
+
+/**
+ * Whether replaying a request is safe: idempotent methods always are;
+ * a POST only when it carries an idempotency key (`client_context` or
+ * `idempotency_key`) the server can deduplicate on.
+ */
+export const isReplayableRequest = (init: RequestInit): boolean => {
+    const method = (init.method ?? 'GET').toUpperCase()
+    if (['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'].includes(method)) return true
+    const body = typeof init.body === 'string' ? init.body : ''
+    return /(?:^|[&{",\s])(?:client_context|idempotency_key)(?:=|"|\s*:)/.test(body)
+}
 
 /** Query-string values accepted by the public request helpers. */
 export type PublicQueryValue = string | number | boolean | null | undefined
@@ -97,8 +124,13 @@ export const appendQueryParams = (
     return `${url}${url.includes('?') ? '&' : '?'}${query}`
 }
 
-/** Build a `Cookie` header from the context cookies when any are present. */
-export const cookieHeader = (cookies: Readonly<Record<string, string>>): string | undefined => {
+/** Build a `Cookie` header, honoring recorded cookie scopes when a URL is given. */
+export const cookieHeader = (
+    cookies: Readonly<Record<string, string>>,
+    scopes?: Readonly<Record<string, CookieScope>>,
+    url?: string | URL
+): string | undefined => {
+    if (url) return scopedCookieHeader(cookies, scopes, url)
     const value = Object.entries(cookies)
         .filter(([, cookie]) => Boolean(cookie))
         .map(([name, cookie]) => `${name}=${cookie}`)
@@ -158,7 +190,19 @@ export const fetchJsonRecord = async (
         }
         init = { ...init, body: Buffer.concat(chunks) }
     }
-    const attempts = Math.max(1, Math.floor(options.retries ?? context.retries ?? 0) + 1)
+    const attempts = Math.max(
+        1,
+        Math.floor(options.retries ?? context.publicRetries ?? context.retries ?? 0) + 1
+    )
+    const replayable = isReplayableRequest(init)
+    const waitRetry = async (attempt: number, retryAfter?: string | null): Promise<void> => {
+        const delayMs = throttleDelayMs(
+            attempt + 1,
+            { baseDelayMs: 500, maxDelayMs: 10_000 },
+            retryAfter
+        )
+        await (context.loginPacing?.sleep ?? sleep)(delayMs)
+    }
     let last: PublicFetchResult | undefined
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -181,7 +225,8 @@ export const fetchJsonRecord = async (
             // A rejected redirect destination is a policy failure, not a
             // transient network error: never retry it.
             if (error instanceof UrlGuardError) throw error
-            if (attempt === attempts - 1) throw error
+            if (!replayable || attempt === attempts - 1) throw error
+            await waitRetry(attempt)
             continue
         }
 
@@ -192,7 +237,10 @@ export const fetchJsonRecord = async (
         context.lastJson = json
         last = { response, text, json }
 
-        if (!RETRYABLE_STATUSES.has(response.status) || attempt === attempts - 1) return last
+        if (!RETRYABLE_STATUSES.has(response.status) || !replayable || attempt === attempts - 1) {
+            return last
+        }
+        await waitRetry(attempt, response.headers.get('retry-after'))
     }
 
     return last as PublicFetchResult
@@ -204,17 +252,14 @@ export const throwOnStatusFail = (
     status: number,
     response?: Response
 ): void => {
-    if (json.status === 'fail') {
-        throw new InstagramError(String(json.message ?? 'Request failed'), json, status, response)
-    }
-    if (json.error_title) {
-        throw new InstagramError(String(json.error_title), json, status, response)
+    if (json.status === 'fail' || json.error_title) {
+        throw errorFromResponse(status, json, response)
     }
 }
 
 /** Login-free HTTP helper for Instagram's public web endpoints. */
 export class PublicApi {
-    private webTokenCache?: PublicWebTokens
+    private webTokenCache?: { readonly tokens: PublicWebTokens; readonly expiresAt: number }
 
     public constructor(private readonly context: RequestContext) {}
 
@@ -239,23 +284,33 @@ export class PublicApi {
      * Some web GraphQL queries reject requests without them.
      */
     public async webTokens(force = false): Promise<PublicWebTokens> {
-        if (this.webTokenCache && !force) return this.webTokenCache
+        if (this.webTokenCache && !force && this.webTokenCache.expiresAt > Date.now()) {
+            return this.webTokenCache.tokens
+        }
         const page = await this.request(INSTAGRAM_WWW_URL, { method: 'GET', returnJson: false })
         const html = typeof page.text === 'string' ? page.text : ''
-        this.webTokenCache = {
+        const tokens = {
             lsd: PublicApi.extractLsdToken(html),
             fbDtsg: PublicApi.extractFbDtsgToken(html)
         }
-        return this.webTokenCache
+        // Only a complete token pair is cached, for a bounded window: an
+        // empty extraction (login wall, markup change) must be retried on
+        // the next call instead of being served forever.
+        if (tokens.lsd && tokens.fbDtsg) {
+            this.webTokenCache = { tokens, expiresAt: Date.now() + 10 * 60_000 }
+        } else {
+            this.webTokenCache = undefined
+        }
+        return tokens
     }
 
-    private baseHeaders(): Record<string, string> {
+    private baseHeaders(url: string): Record<string, string> {
         const headers: Record<string, string> = {
             Accept: '*/*',
             'Accept-Language': 'en-US',
-            'User-Agent': this.context.publicUserAgent || this.context.userAgent || 'Mozilla/5.0'
+            'User-Agent': webUserAgent(this.context)
         }
-        const cookie = cookieHeader(this.context.cookies)
+        const cookie = cookieHeader(this.context.cookies, this.context.cookieScopes, url)
         if (cookie) headers.Cookie = cookie
         return headers
     }
@@ -265,7 +320,7 @@ export class PublicApi {
         assertSafeHttpUrl(url, { allowedHosts: [this.context.domain], requireHttps: true })
         const init: RequestInit = {
             method: 'HEAD',
-            headers: this.baseHeaders(),
+            headers: this.baseHeaders(url),
             redirect: 'manual'
         }
         const { response, json } = await fetchJsonRecord(this.context, url, init, {
@@ -306,7 +361,7 @@ export class PublicApi {
         const method =
             options.method ??
             (options.body || options.json || options.form || options.data ? 'POST' : 'GET')
-        const headers: Record<string, string> = { ...this.baseHeaders() }
+        const headers: Record<string, string> = { ...this.baseHeaders(url) }
         if (method !== 'GET' && options.json !== undefined) {
             headers['Content-Type'] = 'application/json'
         } else if (method !== 'GET' && (options.form !== undefined || options.data !== undefined)) {

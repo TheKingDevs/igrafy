@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { IG_API_CONSTANTS } from '@infra/config/constants.js'
 import { facebookRuploadUrl } from '@shared/instagram-links.js'
@@ -35,34 +36,35 @@ export class RuploadClient {
         let offset = 0
         const ephemeralMediaViewMode =
             options.ephemeralMediaViewMode ?? (kind === 'video' ? '2' : undefined)
+        // One waterfall id for the whole upload: the probe and the POST
+        // must carry the same value, in the UUID shape the app sends.
+        const videoHeaders: Record<string, string> =
+            kind === 'video'
+                ? {
+                      'segment-start-offset': '0',
+                      'segment-type': '3',
+                      ...(ephemeralMediaViewMode
+                          ? { ephemeral_media_view_mode: ephemeralMediaViewMode }
+                          : {}),
+                      ig_raven_metadata: '{}',
+                      x_fb_video_waterfall_id: randomUUID()
+                  }
+                : {}
         if (kind === 'video' || kind === 'audio') {
-            const probeHeaders = {
-                ...baseHeaders,
-                ...(kind === 'video'
-                    ? {
-                          'segment-start-offset': '0',
-                          'segment-type': '3',
-                          ...(ephemeralMediaViewMode
-                              ? { ephemeral_media_view_mode: ephemeralMediaViewMode }
-                              : {}),
-                          ig_raven_metadata: '{}',
-                          x_fb_video_waterfall_id: `${Date.now()}_rupload`
-                      }
-                    : {})
-            }
             const probe = await this.context.fetchImpl(url, {
                 method: 'GET',
-                headers: probeHeaders,
+                headers: { ...baseHeaders, ...videoHeaders },
                 signal: options.signal
             })
             if (!probe.ok) throw await ruploadError(probe, 'probe')
             const probeJson = await safeJson(probe)
-            offset = Math.max(0, Number(probeJson.offset ?? 0))
+            offset = clampOffset(probeJson.offset, data.length)
         }
 
         const payload = data.subarray(offset)
         const headers: Record<string, string> = {
             ...baseHeaders,
+            ...videoHeaders,
             offset: String(offset),
             'x-entity-name': entityName,
             // Total file length, not the sliced payload length.
@@ -81,7 +83,14 @@ export class RuploadClient {
 
         const json = await safeJson(response)
         const mediaId = json.media_id ?? json.id ?? json.attachment_fbid
-        if (mediaId === undefined || mediaId === null) {
+        // A "0"/empty id is a failed upload, never a broadcastable
+        // attachment; fail here instead of sending attachment_fbid "0".
+        if (
+            mediaId === undefined ||
+            mediaId === null ||
+            String(mediaId) === '0' ||
+            String(mediaId) === ''
+        ) {
             throw new Error(`rupload ${kind} did not return a media id`)
         }
         return String(mediaId)
@@ -119,6 +128,13 @@ export class RuploadClient {
         headers[kindHeader(kind)] = 'FILE_ATTACHMENT'
         return headers
     }
+}
+
+/** Clamp a probe offset into `[0, length]`; garbage means restart at 0. */
+const clampOffset = (value: unknown, length: number): number => {
+    const parsed = typeof value === 'number' ? value : Number(value)
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0
+    return Math.min(Math.floor(parsed), length)
 }
 
 const kindHeader = (kind: IGRuploadKind): string => {

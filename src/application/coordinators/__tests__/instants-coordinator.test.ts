@@ -5,6 +5,7 @@ import type { SessionData } from '@domain/types/session.js'
 import { IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
+import { pngBytes } from '../../../__tests__/factories.js'
 import {
     InstantsCoordinator,
     instantMediaId
@@ -17,9 +18,7 @@ interface ApiCall {
 
 type ApiHandler = (endpoint: string, options: Record<string, unknown>) => Record<string, unknown>
 
-const PNG_BYTES = Buffer.from([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
-])
+const PNG_BYTES = pngBytes(720, 1280)
 
 const makeHarness = (
     handler: ApiHandler = () => ({ status: 'ok' }),
@@ -150,6 +149,9 @@ describe('InstantsCoordinator publish and delete', () => {
         assert.equal(dataOf(calls[0]!).source_type, '3')
         assert.equal(dataOf(calls[0]!).product_type, 'quick_snap')
         assert.equal(dataOf(calls[0]!)._uid, '42')
+        assert.equal(dataOf(calls[0]!).original_width, '720')
+        assert.equal(dataOf(calls[0]!).original_height, '1280')
+        assert.notEqual(calls[0]?.options.signed, false)
         assert.match(String(dataOf(calls[0]!).nav_chain), /QuickSnapUnifiedFragment/)
         assert.match(
             String(dataOf(calls[0]!).nav_chain),
@@ -180,5 +182,6 @@ describe('InstantsCoordinator publish and delete', () => {
         assert.equal(await coordinator.delete('media-1_42'), true)
         assert.equal(calls[0]?.endpoint, 'media/media-1_42/soft_delete/')
         assert.equal(dataOf(calls[0]!).media_id, 'media-1_42')
+        assert.notEqual(calls[0]?.options.signed, false)
     })
 })

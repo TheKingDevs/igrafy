@@ -39,18 +39,18 @@ const detalhes = await client.discovery.locationInfo(lugarPk)
 const midias = await client.discovery.locationMediasTop(lugarPk, 20)
 ```
 
-| Método                                       | Retorno        | Descrição                           |
-| -------------------------------------------- | -------------- | ----------------------------------- |
-| `locationSearch(lat, lng)`                   | `JsonRecord[]` | Locais próximos às coordenadas      |
-| `locationSearchName(name)`                   | `JsonRecord[]` | Busca de locais por nome            |
-| `locationInfo(pk)` / `locationInfoV1`        | `JsonRecord`   | Metadados do local                  |
-| `locationMedias(pk, amount?, tab?)`          | `JsonRecord[]` | Mídias por aba (`ranked`, `recent`) |
-| `locationMediasTop` / `locationMediasRecent` | `JsonRecord[]` | Atalhos por aba                     |
-| `locationComplete(location)`                 | `JsonRecord`   | Completa dados de um local          |
-| `locationStoryStickerId(location)`           | `string`       | Sticker id para stories             |
-| `locationGuides(pk)` / `locationGuidesV1(pk)` | `JsonRecord[]` | Guias do local                      |
-| `locationResolveIdentity(pkOuRegistro)`      | `JsonRecord`   | Identidade do lugar, sem inventar id |
-| `locationMediasV1Chunk(pk, amount, tab, cursor?)` | `ChunkPage` | Uma página de mídias e o cursor     |
+| Método                                                                | Retorno        | Descrição                               |
+| --------------------------------------------------------------------- | -------------- | --------------------------------------- |
+| `locationSearch(lat, lng)`                                            | `JsonRecord[]` | Locais próximos às coordenadas          |
+| `locationSearchName(name)`                                            | `JsonRecord[]` | Busca de locais por nome                |
+| `locationInfo(pk)` / `locationInfoV1`                                 | `JsonRecord`   | Metadados do local                      |
+| `locationMedias(pk, amount?, tab?)`                                   | `JsonRecord[]` | Mídias por aba (`ranked`, `recent`)     |
+| `locationMediasTop` / `locationMediasRecent`                          | `JsonRecord[]` | Atalhos por aba                         |
+| `locationComplete(location)`                                          | `JsonRecord`   | Completa dados de um local              |
+| `locationStoryStickerId(location)`                                    | `string`       | Sticker id para stories                 |
+| `locationGuides(pk)` / `locationGuidesV1(pk)`                         | `JsonRecord[]` | Guias do local                          |
+| `locationResolveIdentity(pkOuRegistro)`                               | `JsonRecord`   | Identidade do lugar, sem inventar id    |
+| `locationMediasV1Chunk(pk, amount, tab, cursor?)`                     | `ChunkPage`    | Uma página de mídias e o cursor         |
 | `locationMediasV1` / `locationMediasTopV1` / `locationMediasRecentV1` | `JsonRecord[]` | Mídias drenadas por aba (`LocationTab`) |
 
 Quando a busca legada não devolve o `external_id` do lugar, ele pode ser
@@ -76,20 +76,20 @@ const midias = await client.discovery.mediaSearch('gatos', 20)
 const topGql = await client.discovery.mediaSearchTopGql('gatos', 10)
 ```
 
-| Método                          | Retorno             | Descrição                                    |
-| ------------------------------- | ------------------- | -------------------------------------------- |
-| `searchUsers(query)`            | `JsonRecord[]`      | Usuários (API privada)                       |
-| `searchUsersV1(query)`          | `JsonRecord[]`      | Usuários pela rota V1 (`query`)              |
-| `webSearchUsers(query)`         | `JsonRecord[]`      | Contas pela caixa de busca web (sessão)      |
-| `searchHashtags(query)`         | `JsonRecord[]`      | Hashtags                                     |
-| `searchMusic(query)`            | `JsonRecord[]`      | Faixas                                       |
-| `topSearch(query)`              | `JsonRecord`        | Top search combinado                         |
-| `mediaSearch(query, amount?)`   | `JsonRecord[]`      | Mídias                                       |
-| `mediaSearchTopGql(query, n?)`  | `JsonRecord[]`      | Mídias da busca "Top" mobile (GraphQL)       |
-| `mediaSearchTopGqlChunk(query, cursor?)` | `{ media, cursor }` | Uma página da busca "Top" e cursor |
-| `recentSearches()`              | `JsonRecord[]`      | Buscas recentes                              |
-| `fbsearch(query, item?)`        | `JsonRecord`        | Endpoint fbsearch genérico                   |
-| `explore()`                     | `JsonRecord`        | Página Explorar                              |
+| Método                                   | Retorno             | Descrição                               |
+| ---------------------------------------- | ------------------- | --------------------------------------- |
+| `searchUsers(query)`                     | `JsonRecord[]`      | Usuários (API privada)                  |
+| `searchUsersV1(query)`                   | `JsonRecord[]`      | Usuários pela rota V1 (`query`)         |
+| `webSearchUsers(query)`                  | `JsonRecord[]`      | Contas pela caixa de busca web (sessão) |
+| `searchHashtags(query)`                  | `JsonRecord[]`      | Hashtags                                |
+| `searchMusic(query)`                     | `JsonRecord[]`      | Faixas                                  |
+| `topSearch(query)`                       | `JsonRecord`        | Top search combinado                    |
+| `mediaSearch(query, amount?)`            | `JsonRecord[]`      | Mídias                                  |
+| `mediaSearchTopGql(query, n?)`           | `JsonRecord[]`      | Mídias da busca "Top" mobile (GraphQL)  |
+| `mediaSearchTopGqlChunk(query, cursor?)` | `{ media, cursor }` | Uma página da busca "Top" e cursor      |
+| `recentSearches()`                       | `JsonRecord[]`      | Buscas recentes                         |
+| `fbsearch(query, item?)`                 | `JsonRecord`        | Endpoint fbsearch genérico              |
+| `explore()`                              | `JsonRecord`        | Página Explorar                         |
 
 `webSearchUsers` e `mediaSearchTopGql*` usam a sessão autenticada. Para paginar,
 passe o `cursor` retornado de volta com a mesma `query` até ele vir `null`:
@@ -119,3 +119,7 @@ Para upload com música, veja [Música](./music.md).
 ## Exemplo completo
 
 Veja [`examples/descoberta/exemplos/hashtags-e-lugares.ts`](../examples/descoberta/exemplos/hashtags-e-lugares.ts).
+
+`reportExploreMedia(pk)` reporta uma mídia do Explorar e retorna `boolean`
+(`true` somente quando o servidor confirma). Buscas usam o
+`timezone_offset` da sessão autenticada.

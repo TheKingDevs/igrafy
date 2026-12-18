@@ -21,7 +21,7 @@ await client.connect()
 await client.realtime.connect()
 ```
 
-`connect()` prepara a sessão e conecta MQTT quando `autoConnect` é `true`. `disconnect()` encerra MQTT, FBNS e limpa recursos locais.
+`connect()` prepara a sessão e conecta MQTT quando `autoConnect` é `true`. `disconnect()` encerra MQTT e FBNS (inclusive uma reconexão pendente); `client.close()` faz isso e também libera os sockets do transporte HTTP, para o processo terminar.
 
 ## Inscrições
 

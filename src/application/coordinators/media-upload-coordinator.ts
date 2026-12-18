@@ -4,10 +4,13 @@ import type { SessionData } from '@domain/types/session.js'
 import { instagramRuploadUrl } from '@shared/instagram-links.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import {
+    parseImageDimensions,
+    parseMp4CoverArt,
     parseMp4Metadata,
     resolveMedia,
     safeFilename,
     sniffMimeType,
+    validateCoverImage,
     type ResolvedMedia
 } from '@infra/media/media.js'
 import { MediaResolver } from '@infra/media/media-resolver.js'
@@ -16,6 +19,14 @@ import type { JsonRecord } from '@utils/record.js'
 import { generateUuid } from '@utils/random.js'
 import { withDefaultData, type PrivateApiPort } from '@application/ports/private-api.js'
 import { safeMerge } from '@shared/url-guard.js'
+import {
+    devicePayload,
+    publishFields,
+    serializeLocation,
+    type PublishOptions
+} from './content-shared.js'
+
+export type { CrosspostDestination, PublishOptions } from './content-shared.js'
 
 export type { JsonRecord } from '@utils/record.js'
 
@@ -29,7 +40,7 @@ export interface MediaUsertag {
 }
 
 /** Options shared by uploads and configure requests. */
-export interface MediaUploadOptions {
+export interface MediaUploadOptions extends PublishOptions {
     readonly uploadId?: string
     readonly caption?: string
     readonly usertags?: ReadonlyArray<MediaUsertag>
@@ -53,7 +64,31 @@ export interface MediaUploadOptions {
      * regular Reel. Only applies to `clipUpload` / `clipConfigure`.
      */
     readonly trial?: boolean | 'manual' | 'auto'
+    /**
+     * Cover/thumbnail image for video, clip, IGTV and story-video uploads.
+     * Required unless the MP4 carries embedded cover art; validated by
+     * header (JPEG/PNG/WebP/GIF) and uploaded under the same upload id
+     * before every configure attempt. No resizing/cropping is performed:
+     * send an image already at the intended size.
+     */
+    readonly cover?: MediaUploadSource
+    /** Alias for {@link MediaUploadOptions.cover}. */
+    readonly thumbnail?: MediaUploadSource
+    /** Per-source covers for `albumUpload`, aligned with the sources. */
+    readonly covers?: ReadonlyArray<MediaUploadSource | undefined>
+    /** Per-child metadata for `albumConfigure`, aligned with the ids. */
+    readonly children?: ReadonlyArray<AlbumChildMetadata>
+    /** Pacing between configure retries in milliseconds (default 1000). */
+    readonly configureRetryDelayMs?: number
     readonly signal?: AbortSignal
+}
+
+/** Real per-child metadata carried into an album configure payload. */
+export interface AlbumChildMetadata {
+    readonly width: number
+    readonly height: number
+    readonly duration?: number
+    readonly mediaType?: 'photo' | 'video'
 }
 
 export interface MediaUploadDependencies {
@@ -62,17 +97,27 @@ export interface MediaUploadDependencies {
     readonly session: SessionData
 }
 
+interface CoverMedia {
+    readonly data: Uint8Array
+    readonly mimeType: string
+    readonly width: number
+    readonly height: number
+}
+
 interface UploadedMedia {
     readonly uploadId: string
     readonly uploadName: string
     readonly width: number
     readonly height: number
     readonly duration: number
+    readonly kind: 'photo' | 'video'
+    readonly cover?: CoverMedia
     readonly response: JsonRecord
 }
 
 const RETRY_CONTEXT = '{"num_step_auto_retry":0,"num_reupload":0,"num_step_manual_retry":0}'
-const DEFAULT_SIDE = 1080
+const VIDEO_CONFIGURE_ATTEMPTS = 50
+const PHOTO_CONFIGURE_ATTEMPTS = 10
 
 /** Single-source upload pipelines: kind + rupload purpose + configure step. */
 type MediaUploadPipelineId = 'photo' | 'video' | 'clip' | 'igtv' | 'story-photo' | 'story-video'
@@ -166,17 +211,41 @@ export class MediaUploadCoordinator {
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
         if (sources.length === 0) throw new Error('Album upload requires at least one source')
-        const uploadIds: string[] = []
-        for (const source of sources) {
-            const uploaded = await this.rupload(
-                this.isVideoSource(source, options) ? 'video' : 'photo',
-                source,
-                options,
-                'album'
+        const uploadedChildren: UploadedMedia[] = []
+        for (const [index, source] of sources.entries()) {
+            const childOptions: MediaUploadOptions = {
+                ...options,
+                uploadId: undefined,
+                width: undefined,
+                height: undefined,
+                duration: undefined,
+                cover: options.covers?.[index],
+                thumbnail: undefined
+            }
+            uploadedChildren.push(
+                await this.rupload(
+                    this.isVideoSource(source, options) ? 'video' : 'photo',
+                    source,
+                    childOptions,
+                    'album'
+                )
             )
-            uploadIds.push(uploaded.uploadId)
         }
-        return this.albumConfigure(uploadIds, options)
+        const children: AlbumChildMetadata[] = uploadedChildren.map((child) => ({
+            width: child.width,
+            height: child.height,
+            duration: child.kind === 'video' ? child.duration : undefined,
+            mediaType: child.kind
+        }))
+        const attempts = uploadedChildren.some((child) => child.kind === 'video')
+            ? VIDEO_CONFIGURE_ATTEMPTS
+            : PHOTO_CONFIGURE_ATTEMPTS
+        return this.configureWithRetry(attempts, uploadedChildren, options, () =>
+            this.albumConfigure(
+                uploadedChildren.map((child) => child.uploadId),
+                { ...options, children }
+            )
+        )
     }
 
     public photoConfigure(uploadId: string, options: MediaUploadOptions = {}): Promise<JsonRecord> {
@@ -214,23 +283,41 @@ export class MediaUploadCoordinator {
         mediaIds: ReadonlyArray<string>,
         options: MediaUploadOptions = {}
     ): Promise<JsonRecord> {
-        const { width, height } = this.size(options)
         const sidecarId = options.uploadId ?? this.newUploadId()
         const timezoneOffset = String(this.deps.context.timezoneOffset)
-        const children = mediaIds.map((id) => ({
-            source_type: '4',
-            timezone_offset: timezoneOffset,
-            device: JSON.stringify(this.deps.context.device),
-            upload_id: id,
-            edits: JSON.stringify({
-                crop_original_size: [width, height],
-                crop_center: [0.0, -0.0],
-                crop_zoom: 1.0
-            }),
-            extra: JSON.stringify({ source_width: width, source_height: height }),
-            scene_capture_type: '',
-            scene_type: null
-        }))
+        const children = mediaIds.map((id, index) => {
+            const meta = options.children?.[index]
+            const width = meta?.width ?? options.width
+            const height = meta?.height ?? options.height
+            if (!width || !height || width <= 0 || height <= 0) {
+                throw new TypeError(
+                    'albumConfigure requires real width/height per child (options.children) or for the album'
+                )
+            }
+            const child: JsonRecord = {
+                source_type: '4',
+                timezone_offset: timezoneOffset,
+                device: JSON.stringify(devicePayload(this.deps.context.device)),
+                upload_id: id,
+                edits: JSON.stringify({
+                    crop_original_size: [width, height],
+                    crop_center: [0.0, -0.0],
+                    crop_zoom: 1.0
+                }),
+                extra: JSON.stringify({ source_width: width, source_height: height }),
+                scene_capture_type: '',
+                scene_type: null
+            }
+            if (meta?.mediaType === 'video') {
+                const duration = meta.duration ?? options.duration
+                if (!duration || duration <= 0) {
+                    throw new TypeError('albumConfigure video children require a real duration')
+                }
+                child.length = duration
+                child.clips = [{ length: duration, source_type: '4' }]
+            }
+            return child
+        })
         return this.configure('media/configure_sidecar/', {
             ...this.commonData(options),
             upload_id: sidecarId,
@@ -243,8 +330,8 @@ export class MediaUploadCoordinator {
 
     public storyConfigure(uploadId: string, options: MediaUploadOptions = {}): Promise<JsonRecord> {
         const { width, height } = this.size(options)
-        const duration = this.duration(options)
         const video = options.mediaType === 'video'
+        const duration = video ? this.duration(options) : 0
         const timestamp = Math.floor(Date.now() / 1000)
         const data: JsonRecord = {
             ...this.commonData(options),
@@ -336,7 +423,7 @@ export class MediaUploadCoordinator {
                         face_effect_id: null,
                         speed: 100,
                         source_type: 4,
-                        duration_ms: duration * 1000,
+                        duration_ms: Math.round(duration * 1000),
                         audio_type: 'original',
                         from_draft: 0,
                         camera_position: -1,
@@ -404,10 +491,12 @@ export class MediaUploadCoordinator {
     }
 
     /**
-     * Run a single-source pipeline from `MEDIA_UPLOAD_PIPELINES`: rupload the
-     * source, then configure it, merging the probed dimensions (and duration
-     * for video) into the caller options. Behaviour matches the previous
-     * per-purpose methods exactly.
+     * Run a single-source pipeline: rupload the source, then configure it
+     * with the real header dimensions (and fractional duration for video).
+     * Configure is retried while the server transcodes — up to 50 attempts
+     * for video, 10 for photo, paced by `configureRetryDelayMs` — and a
+     * video cover is re-uploaded under the same upload id before every
+     * attempt, as the app does.
      */
     private async runUploadPipeline(
         pipelineId: MediaUploadPipelineId,
@@ -418,14 +507,103 @@ export class MediaUploadCoordinator {
         const uploaded = await this.rupload(pipeline.kind, source, options, pipeline.purpose)
         const merged: MediaUploadOptions = {
             ...options,
-            width: options.width ?? uploaded.width,
-            height: options.height ?? uploaded.height,
-            ...(pipeline.kind === 'video'
-                ? { duration: options.duration ?? uploaded.duration }
-                : {}),
+            width: uploaded.width,
+            height: uploaded.height,
+            ...(pipeline.kind === 'video' ? { duration: uploaded.duration } : {}),
             ...(pipeline.storyMediaType ? { mediaType: pipeline.storyMediaType } : {})
         }
-        return this[pipeline.configure](uploaded.uploadId, merged)
+        const attempts =
+            pipeline.kind === 'video' ? VIDEO_CONFIGURE_ATTEMPTS : PHOTO_CONFIGURE_ATTEMPTS
+        return this.configureWithRetry(attempts, [uploaded], options, () =>
+            this[pipeline.configure](uploaded.uploadId, merged)
+        )
+    }
+
+    private async configureWithRetry(
+        attempts: number,
+        uploaded: ReadonlyArray<UploadedMedia>,
+        options: MediaUploadOptions,
+        configure: () => Promise<JsonRecord>
+    ): Promise<JsonRecord> {
+        const delayMs = options.configureRetryDelayMs ?? 1000
+        let lastError: unknown
+        for (let attempt = 1; attempt <= attempts; attempt += 1) {
+            for (const media of uploaded) {
+                if (media.cover) await this.coverRupload(media, options)
+            }
+            try {
+                return await configure()
+            } catch (error) {
+                lastError = error
+                if (attempt === attempts) break
+                if (delayMs > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, delayMs))
+                }
+            }
+        }
+        throw lastError
+    }
+
+    /** Upload a validated cover image under the video's own upload id. */
+    private async coverRupload(media: UploadedMedia, options: MediaUploadOptions): Promise<void> {
+        const cover = media.cover
+        if (!cover) return
+        const uploadName = this.uploadName(media.uploadId)
+        const url = instagramRuploadUrl('photo', uploadName)
+        const params: JsonRecord = {
+            retry_context: RETRY_CONTEXT,
+            media_type: '1',
+            xsharing_user_ids: '[]',
+            upload_id: media.uploadId,
+            image_compression: '{"lib_name":"moz","lib_version":"3.1.m","quality":"80"}'
+        }
+        const response = await this.deps.context.fetchImpl(url, {
+            method: 'POST',
+            headers: this.ruploadHeaders(url, {
+                'Accept-Encoding': 'gzip',
+                'X-Instagram-Rupload-Params': JSON.stringify(params),
+                X_FB_PHOTO_WATERFALL_ID: generateUuid(),
+                'X-Entity-Type': cover.mimeType,
+                'X-Entity-Name': uploadName,
+                'X-Entity-Length': String(cover.data.length),
+                'Content-Type': 'application/octet-stream',
+                'Content-Length': String(cover.data.length),
+                Offset: '0'
+            }),
+            body: cover.data as unknown as BodyInit,
+            signal: options.signal
+        })
+        if (!response.ok) throw await uploadError(response, 'cover')
+    }
+
+    /**
+     * Resolve and validate the mandatory video cover: the explicit
+     * `cover`/`thumbnail` source, or cover art embedded in the MP4.
+     * Fails before any upload when neither yields a valid image.
+     */
+    private async resolveCover(
+        resolved: ResolvedMedia,
+        options: MediaUploadOptions
+    ): Promise<CoverMedia> {
+        const source = options.cover ?? options.thumbnail
+        if (source !== undefined) {
+            const cover = await this.resolveSource(source, {})
+            const dimensions = validateCoverImage(cover.data)
+            if (!dimensions) {
+                throw new TypeError(
+                    'Cover must be a JPEG, PNG, WebP or GIF image with readable dimensions'
+                )
+            }
+            return { data: cover.data, ...dimensions }
+        }
+        const embedded = parseMp4CoverArt(resolved.data)
+        if (embedded) {
+            const dimensions = validateCoverImage(embedded.data)
+            if (dimensions) return { data: embedded.data, ...dimensions }
+        }
+        throw new TypeError(
+            'Video upload requires a cover image (options.cover) or embedded MP4 cover art'
+        )
     }
 
     /** Dispatch to the photo/video rupload primitive for a pipeline purpose. */
@@ -446,6 +624,7 @@ export class MediaUploadCoordinator {
         purpose: 'feed' | 'story' | 'album' | 'igtv' | 'clip'
     ): Promise<UploadedMedia> {
         const resolved = await this.resolveSource(source, options)
+        const meta = this.photoMetadata(resolved, options)
         const uploadId = options.uploadId ?? this.newUploadId()
         const uploadName = this.uploadName(uploadId)
         const url = instagramRuploadUrl('photo', uploadName)
@@ -461,7 +640,7 @@ export class MediaUploadCoordinator {
             'Accept-Encoding': 'gzip',
             'X-Instagram-Rupload-Params': JSON.stringify(params),
             X_FB_PHOTO_WATERFALL_ID: generateUuid(),
-            'X-Entity-Type': resolved.mimeType,
+            'X-Entity-Type': meta.mimeType,
             'X-Entity-Name': uploadName,
             'X-Entity-Length': String(resolved.data.length),
             'Content-Type': 'application/octet-stream',
@@ -475,13 +654,13 @@ export class MediaUploadCoordinator {
             signal: options.signal
         })
         if (!response.ok) throw await uploadError(response)
-        const meta = this.metadata(resolved, options)
         return {
             uploadId,
             uploadName,
             width: meta.width,
             height: meta.height,
-            duration: meta.duration,
+            duration: 0,
+            kind: 'photo',
             response: await readJson(response)
         }
     }
@@ -492,7 +671,8 @@ export class MediaUploadCoordinator {
         purpose: 'feed' | 'story' | 'album' | 'igtv' | 'clip'
     ): Promise<UploadedMedia> {
         const resolved = await this.resolveSource(source, options)
-        const meta = this.metadata(resolved, options)
+        const meta = this.videoMetadata(resolved, options)
+        const cover = await this.resolveCover(resolved, options)
         const uploadId = options.uploadId ?? this.newUploadId()
         const uploadName = this.uploadName(uploadId)
         const url = instagramRuploadUrl('video', uploadName)
@@ -501,7 +681,7 @@ export class MediaUploadCoordinator {
             media_type: '2',
             xsharing_user_ids: JSON.stringify([this.deps.session.userId ?? '0']),
             upload_id: uploadId,
-            upload_media_duration_ms: String(meta.duration * 1000),
+            upload_media_duration_ms: String(Math.round(meta.duration * 1000)),
             upload_media_width: String(meta.width),
             upload_media_height: String(meta.height)
         }
@@ -525,7 +705,10 @@ export class MediaUploadCoordinator {
         })
         if (!probe.ok) throw await uploadError(probe, 'probe')
         const probeJson = await readJson(probe)
-        const offset = Math.max(0, Number(probeJson.offset ?? 0) || 0)
+        const rawOffset = Number(probeJson.offset ?? 0)
+        const offset = Number.isFinite(rawOffset)
+            ? Math.min(Math.max(0, Math.floor(rawOffset)), resolved.data.length)
+            : 0
         const body = resolved.data.subarray(offset)
         const response = await this.deps.context.fetchImpl(url, {
             method: 'POST',
@@ -548,6 +731,8 @@ export class MediaUploadCoordinator {
             width: meta.width,
             height: meta.height,
             duration: meta.duration,
+            kind: 'video',
+            cover,
             response: await readJson(response)
         }
     }
@@ -575,34 +760,82 @@ export class MediaUploadCoordinator {
         return sniffMimeType(bytes)?.startsWith('video/') ?? false
     }
 
-    private metadata(
+    /** Real photo dimensions from the image header (explicit fallback). */
+    private photoMetadata(
+        resolved: ResolvedMedia,
+        options: MediaUploadOptions
+    ): { width: number; height: number; mimeType: string } {
+        const header = parseImageDimensions(resolved.data)
+        const width = header?.width ?? options.width
+        const height = header?.height ?? options.height
+        if (!width || !height || width <= 0 || height <= 0) {
+            throw new TypeError(
+                'Photo upload requires real dimensions: a JPEG, PNG, WebP or GIF header, or explicit width/height'
+            )
+        }
+        return {
+            width: Math.floor(width),
+            height: Math.floor(height),
+            mimeType: header?.mimeType ?? resolved.mimeType
+        }
+    }
+
+    /** Real video dimensions/duration from the MP4 header (explicit fallback). */
+    private videoMetadata(
         resolved: ResolvedMedia,
         options: MediaUploadOptions
     ): { width: number; height: number; duration: number } {
-        const size = this.size(options)
-        let duration = options.duration
-        if (resolved.mimeType.startsWith('video/')) {
-            const video = parseMp4Metadata(resolved.data)
-            if (options.width === undefined && video.width) size.width = video.width
-            if (options.height === undefined && video.height) size.height = video.height
-            if (duration === undefined && video.durationMs)
-                duration = Math.round(video.durationMs / 1000)
+        const video = parseMp4Metadata(resolved.data)
+        const width = video.width ?? options.width
+        const height = video.height ?? options.height
+        const duration =
+            video.durationMs !== undefined && video.durationMs > 0
+                ? video.durationMs / 1000
+                : options.duration
+        if (!width || !height || width <= 0 || height <= 0) {
+            throw new TypeError(
+                'Video upload requires real dimensions from the MP4 header or explicit width/height'
+            )
         }
-        return {
-            width: size.width,
-            height: size.height,
-            duration: this.duration({ ...options, duration })
+        if (!duration || !Number.isFinite(duration) || duration <= 0) {
+            throw new TypeError(
+                'Video upload requires a real duration from the MP4 header or explicit duration'
+            )
         }
+        return { width: Math.floor(width), height: Math.floor(height), duration }
     }
 
+    /**
+     * Real dimensions are mandatory: they come from the media header on
+     * upload, or must be supplied explicitly to a configure call. There
+     * is no invented default size.
+     */
     private size(options: MediaUploadOptions): { width: number; height: number } {
-        const width = Math.max(1, Math.floor(options.width ?? DEFAULT_SIDE))
-        const height = Math.max(1, Math.floor(options.height ?? DEFAULT_SIDE))
-        return { width, height }
+        const { width, height } = options
+        if (
+            width === undefined ||
+            height === undefined ||
+            !Number.isFinite(width) ||
+            !Number.isFinite(height) ||
+            width <= 0 ||
+            height <= 0
+        ) {
+            throw new TypeError(
+                'Real width and height are required (read from the media header on upload, or passed explicitly)'
+            )
+        }
+        return { width: Math.floor(width), height: Math.floor(height) }
     }
 
+    /** Real duration in seconds; fractional values are preserved. */
     private duration(options: MediaUploadOptions): number {
-        return Math.max(0, Math.floor(options.duration ?? 0))
+        const { duration } = options
+        if (duration === undefined || !Number.isFinite(duration) || duration <= 0) {
+            throw new TypeError(
+                'A real duration is required (read from the MP4 header on upload, or passed explicitly)'
+            )
+        }
+        return duration
     }
 
     private ruploadHeaders(url: string, extra: Record<string, string>): Record<string, string> {
@@ -626,8 +859,9 @@ export class MediaUploadCoordinator {
             source_type: '4',
             caption: options.caption ?? '',
             usertags: serializeUsertags(options.usertags),
-            location: options.location ?? null,
-            device: { ...device },
+            location: serializeLocation(options.location),
+            device: devicePayload(device),
+            ...publishFields(options),
             ...(options.extraData ?? {})
         }
         if (options.hideFromFeed !== undefined)

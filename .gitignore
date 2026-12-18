@@ -3,6 +3,8 @@ dist/
 coverage/
 *.log
 .session/
+smoke-session.json
+.igrafy-smoke-session.json
 sessao.json
 sessao.db
 *.db

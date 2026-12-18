@@ -176,20 +176,19 @@ describe('MiscExtrasCoordinator collections', () => {
         assert.equal(paramsOf(calls[4]!).max_id, 'cursor-2')
     })
 
-    it('uses liked and saved feed endpoints and honors a zero amount', async () => {
+    it('uses liked and saved feed endpoints and treats zero amount as all', async () => {
         const { coordinator, calls } = makeHarness((_endpoint) => ({
             status: 'ok',
             items: [{ pk: 9 }]
         }))
 
-        assert.deepEqual(await coordinator.collectionMediasV1('liked', 0), [])
-        assert.equal(calls.length, 0)
+        assert.deepEqual(await coordinator.collectionMediasV1('liked', 0), [{ pk: 9 }])
 
         assert.deepEqual(await coordinator.collectionMediasV1('liked', 1), [{ pk: 9 }])
         assert.deepEqual(await coordinator.collectionMediasV1('custom-collection', 1), [{ pk: 9 }])
         assert.deepEqual(
             calls.map((call) => call.endpoint),
-            ['feed/liked/', 'feed/saved/posts/']
+            ['feed/liked/', 'feed/liked/', 'feed/saved/posts/']
         )
     })
 })

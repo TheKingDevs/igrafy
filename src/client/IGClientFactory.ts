@@ -34,7 +34,12 @@
  */
 import type { Logger } from '@application/ports/logger.js'
 import type { RequestContext } from '@infra/http/private-api.js'
-import { DEFAULT_LOGIN_REQUEST_INTERVAL_MS, PrivateApi } from '@infra/http/private-api.js'
+import {
+    DEFAULT_LOGIN_PACING_DELAY_RANGE,
+    DEFAULT_LOGIN_REQUEST_INTERVAL_MS,
+    DEFAULT_POST_LOGIN_DELAY_RANGE,
+    PrivateApi
+} from '@infra/http/private-api.js'
 import { createHttp2FetchImpl } from '@infra/http/node-transport.js'
 import { createPinnedFetch } from '@infra/http/pinned-fetch.js'
 import { PublicApi } from '@infra/http/public-api.js'
@@ -42,11 +47,22 @@ import { GraphQlApi } from '@infra/http/graphql-api.js'
 import { ConsoleLogger } from '@infra/logging/console-logger.js'
 import type { IGClientOptions } from '@domain/types/client.js'
 import { resolveRetryConfig } from '@domain/types/client.js'
-import type { SessionData } from '@domain/types/session.js'
+import type { SessionData, SessionStore } from '@domain/types/session.js'
 import type { DeviceSettings } from '@domain/types/device.js'
-import { buildUserAgent, IG_API_CONSTANTS, IG_DEFAULT_DEVICE } from '@infra/config/constants.js'
+import {
+    buildUserAgent,
+    IG_API_CONSTANTS,
+    IG_DEFAULT_DEVICE,
+    IG_DEFAULT_TIMEZONE_OFFSET
+} from '@infra/config/constants.js'
 import { createSessionStore, FileSessionStore, MemorySessionStore } from '@infra/session/index.js'
-import { generateAndroidDeviceId, generateUuid, normalizeDelayRange } from '@shared/utils.js'
+import {
+    countryCodeForCountry,
+    countryFromLocale,
+    generateAndroidDeviceId,
+    generateUuid,
+    normalizeDelayRange
+} from '@shared/utils.js'
 import { IGClient, type IGClientDependencies, type ResolvedEnvironment } from './IGClient.js'
 
 /**
@@ -78,43 +94,63 @@ export function createIGClientDependencies(
     const session: SessionData = {
         version: 1,
         cookies: {},
+        cookieScopes: {},
         deviceSettings: device,
         uuids
     }
+    // Country follows the locale unless explicitly configured, and the
+    // timezone offset is the coherent default for the device profile
+    // (-14400), never the host clock with its inverted sign convention.
+    const country = (options.country ?? countryFromLocale(locale) ?? 'US').toUpperCase()
+    const countryCode = options.countryCode ?? countryCodeForCountry(country) ?? 1
     const userAgent = buildUserAgent(device, locale)
     // Single source for pacing, retry and transport tuning: `retryConfig`
     // wins over the legacy flat options, which only fill the gaps.
     const retry = resolveRetryConfig(options)
-    const store = options.sessionStore
+    const store: SessionStore = options.sessionStore
         ? createSessionStore(options.sessionStore, options.sessionPath)
         : options.sessionPath
           ? new FileSessionStore(options.sessionPath)
           : new MemorySessionStore()
+    // Ownership decides what `client.close()` may release: a store or
+    // fetch injected as an instance belongs to the caller, while the
+    // built-in transport (always, for `native-http2`) and a store created
+    // from a kind name/path are ours to close.
+    const ownsStore = typeof options.sessionStore !== 'object'
+    const ownedFetch =
+        retry.httpTransport === 'native-http2'
+            ? createHttp2FetchImpl({
+                  timeoutMs: retry.requestTimeout,
+                  allowPrivateHosts: options.allowPrivateHosts,
+                  resolver: options.dnsResolver,
+                  proxyUrl: retry.proxy
+              })
+            : options.fetchImpl
+              ? undefined
+              : createPinnedFetch({
+                    allowPrivateHosts: options.allowPrivateHosts,
+                    resolver: options.dnsResolver,
+                    proxyUrl: retry.proxy
+                })
     const context: RequestContext = {
         domain: options.domain ?? IG_API_CONSTANTS.apiDomain,
         locale,
-        country: options.country ?? 'US',
-        countryCode: options.countryCode ?? 1,
-        timezoneOffset: options.timezoneOffset ?? new Date().getTimezoneOffset() * 60,
+        country,
+        countryCode,
+        timezoneOffset: options.timezoneOffset ?? IG_DEFAULT_TIMEZONE_OFFSET,
         userAgent,
         device,
         uuids,
         cookies: session.cookies,
+        cookieScopes: session.cookieScopes,
         token: '',
         logger,
-        fetchImpl:
-            retry.httpTransport === 'native-http2'
-                ? createHttp2FetchImpl({
-                      timeoutMs: retry.requestTimeout,
-                      allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver
-                  })
-                : (options.fetchImpl ??
-                  createPinnedFetch({
-                      allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver
-                  })),
-        delayRange: normalizeDelayRange(retry.delayRange),
+        fetchImpl: ownedFetch ?? (options.fetchImpl as typeof fetch),
+        proxyUrl: retry.proxy,
+        delayRange: normalizeDelayRange(retry.delayRange) ?? DEFAULT_LOGIN_PACING_DELAY_RANGE,
+        postLoginDelayRange:
+            normalizeDelayRange(retry.postLoginDelayRange) ?? DEFAULT_POST_LOGIN_DELAY_RANGE,
+        loginPacing: retry.loginPacing,
         loginRequestIntervalMs: retry.loginRequestIntervalMs ?? DEFAULT_LOGIN_REQUEST_INTERVAL_MS,
         requestTimeout: retry.requestTimeout ?? 0,
         retries: retry.retries,
@@ -139,7 +175,11 @@ export function createIGClientDependencies(
     const api = new PrivateApi(context)
     const publicApi = new PublicApi(context)
     const graphqlApi = new GraphQlApi(context, api)
-    return { env, api, publicApi, graphqlApi }
+    const closeOwnedResources = async (): Promise<void> => {
+        ownedFetch?.close()
+        if (ownsStore) await store.close?.()
+    }
+    return { env, api, publicApi, graphqlApi, closeOwnedResources }
 }
 
 /**

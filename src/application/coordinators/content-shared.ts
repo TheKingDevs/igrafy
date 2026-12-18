@@ -1,7 +1,8 @@
 import type { JsonRecord } from '@utils/record.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort, PrivateRequestOptions } from '@application/ports/private-api.js'
-import { withDefaultData } from '@application/ports/private-api.js'
+import { withActionData, withDefaultData } from '@application/ports/private-api.js'
+import type { DeviceSettings } from '@domain/types/device.js'
 import { asArray, asRecord, decodeShortcode, encodeShortcode, generateUuid } from '@shared/utils.js'
 
 export interface ContentCoordinatorDependencies {
@@ -70,6 +71,179 @@ export const postWithDefaults = async (
     options: PrivateRequestOptions = {}
 ): Promise<JsonRecord> => post(deps.api, endpoint, withSessionDefaults(deps.session, data), options)
 
+/**
+ * POST an action payload (like/save/follow style): the complete action
+ * fields from {@link withActionData} (`radio_type`, `_uuid`, `device_id`)
+ * plus `_uid` when the session is signed in. Signed by default.
+ */
+export const postWithAction = async (
+    deps: ContentCoordinatorDependencies,
+    endpoint: string,
+    data: Record<string, unknown> = {},
+    options: PrivateRequestOptions = {}
+): Promise<JsonRecord> => {
+    const action = withActionData(data, deps.session.uuids.uuid, deps.session.uuids.androidDeviceId)
+    if (deps.session.userId && action._uid === undefined) action._uid = String(deps.session.userId)
+    return post(deps.api, endpoint, action, options)
+}
+
+/** Wire-format `device` object: snake_case keys only, as the app sends. */
+export const devicePayload = (device: DeviceSettings): JsonRecord => ({
+    manufacturer: device.manufacturer,
+    model: device.model,
+    android_version: device.androidVersion,
+    android_release: device.androidRelease
+})
+
+/**
+ * Serialize a configure `location` as a JSON string. A location carrying
+ * only a pk/id is rejected: the configure payload needs the place itself
+ * (name and/or coordinates, plus external identity when known), and a
+ * bare pk would silently publish without the intended place.
+ */
+export const serializeLocation = (
+    location: Record<string, unknown> | null | undefined
+): string | null => {
+    if (location === undefined || location === null) return null
+    const record = asRecord(location)
+    const nested = asRecord(record.location)
+    const source = Object.keys(nested).length > 0 ? { ...nested, ...record } : record
+    const hasName = typeof source.name === 'string' && source.name.trim().length > 0
+    const lat = source.lat ?? source.latitude
+    const lng = source.lng ?? source.longitude
+    const hasCoords =
+        typeof lat === 'number' &&
+        Number.isFinite(lat) &&
+        typeof lng === 'number' &&
+        Number.isFinite(lng)
+    const hasExternal =
+        (typeof source.external_id === 'string' && source.external_id.length > 0) ||
+        typeof source.external_id === 'number'
+    if (!hasName && !hasCoords && !hasExternal) {
+        throw new TypeError(
+            'location requires a place (name and/or lat/lng, or external_id); a bare pk/id is not accepted'
+        )
+    }
+    const payload: JsonRecord = {}
+    if (hasName) payload.name = source.name
+    if (typeof source.address === 'string') payload.address = source.address
+    if (hasCoords) {
+        payload.lat = lat
+        payload.lng = lng
+    }
+    if (hasExternal) payload.external_id = source.external_id
+    if (typeof source.external_id_source === 'string') {
+        payload.external_id_source = source.external_id_source
+    }
+    return JSON.stringify(payload)
+}
+
+/** Explicit cross-post destination; discovery is never implicit here. */
+export interface CrosspostDestination {
+    readonly destinationId: string | number
+    readonly destinationType?: string
+    readonly validationBypass?: ReadonlyArray<string>
+}
+
+/** Opt-in publishing fields shared by the upload configure payloads. */
+export interface PublishOptions {
+    /** Scheduled publish time (Date, ISO string, or Unix seconds/ms). */
+    readonly scheduleAt?: Date | string | number
+    /** Collaborator user ids to invite as coauthors. */
+    readonly coauthorUserIds?: ReadonlyArray<string | number>
+    /**
+     * Cross-post to Facebook. `true` requires `facebookDestinationId`;
+     * an object carries its own explicit `destinationId`.
+     */
+    readonly shareToFacebook?: boolean | CrosspostDestination
+    readonly facebookDestinationId?: string | number
+    readonly facebookDestinationType?: string
+    /** Cross-post to Threads; same explicit-destination rule. */
+    readonly shareToThreads?: boolean | CrosspostDestination
+    readonly threadsDestinationId?: string | number
+}
+
+const scheduleSeconds = (value: Date | string | number): number => {
+    const ms =
+        value instanceof Date
+            ? value.getTime()
+            : typeof value === 'number'
+              ? value > 1e12
+                  ? value
+                  : value * 1000
+              : Date.parse(value)
+    if (!Number.isFinite(ms) || ms <= 0) {
+        throw new TypeError('scheduleAt must be a valid date or Unix timestamp')
+    }
+    return Math.floor(ms / 1000)
+}
+
+const crosspostFields = (
+    kind: 'facebook' | 'threads',
+    share: boolean | CrosspostDestination | undefined,
+    explicitId: string | number | undefined,
+    explicitType: string | undefined
+): JsonRecord => {
+    if (share === undefined || share === false) return {}
+    const destination = typeof share === 'object' ? share : undefined
+    const destinationId = destination?.destinationId ?? explicitId
+    if (destinationId === undefined || String(destinationId).length === 0) {
+        throw new TypeError(
+            `shareTo${kind === 'facebook' ? 'Facebook' : 'Threads'} requires an explicit destinationId`
+        )
+    }
+    if (kind === 'facebook') {
+        const fields: JsonRecord = {
+            share_to_facebook: '1',
+            no_token_crosspost: '1',
+            share_to_fb_destination_id: String(destinationId),
+            attempt_id: generateUuid()
+        }
+        const type = destination?.destinationType ?? explicitType
+        if (type)
+            fields.share_to_fb_destination_type = String(type).toUpperCase().replace(/^FB_/, '')
+        if (destination?.validationBypass?.length) {
+            fields.share_to_facebook_validation_bypass = [...destination.validationBypass]
+        }
+        return fields
+    }
+    const fields: JsonRecord = {
+        share_to_threads: '1',
+        share_to_threads_destination_id: String(destinationId),
+        attempt_id: generateUuid()
+    }
+    if (destination?.validationBypass?.length) {
+        fields.share_to_threads_validation_bypass = [...destination.validationBypass]
+    }
+    return fields
+}
+
+/**
+ * Build the opt-in configure fields for scheduling, coauthor invites and
+ * cross-posting. With no options set this returns `{}`, so the default
+ * configure payload is unchanged.
+ */
+export const publishFields = (options: PublishOptions): JsonRecord => {
+    const fields: JsonRecord = {}
+    if (options.scheduleAt !== undefined) {
+        fields.schedule_at = scheduleSeconds(options.scheduleAt)
+    }
+    if (options.coauthorUserIds?.length) {
+        fields.invite_coauthor_user_ids = options.coauthorUserIds.map((id) => String(id))
+    }
+    Object.assign(
+        fields,
+        crosspostFields(
+            'facebook',
+            options.shareToFacebook,
+            options.facebookDestinationId,
+            options.facebookDestinationType
+        ),
+        crosspostFields('threads', options.shareToThreads, options.threadsDestinationId, undefined)
+    )
+    return fields
+}
+
 export const extractItems = (value: unknown, keys: readonly string[] = ['items']): JsonRecord[] => {
     const record = asRecord(value)
     for (const key of keys) {
@@ -83,7 +257,10 @@ export const extractItems = (value: unknown, keys: readonly string[] = ['items']
 export const extractNextMaxId = (value: unknown): string | undefined => {
     const record = asRecord(value)
     const next = record.next_max_id ?? record.nextMaxId ?? record.max_id
-    return typeof next === 'string' && next.length > 0 ? next : undefined
+    if (typeof next === 'string') return next.length > 0 ? next : undefined
+    if (typeof next === 'number' && Number.isFinite(next)) return String(next)
+    if (typeof next === 'bigint') return next.toString()
+    return undefined
 }
 
 /** One page of a cursor-paginated feed. */
@@ -105,8 +282,8 @@ export async function* paginateAsync(
     keys: readonly string[] = ['items'],
     nextKeyCandidates: readonly string[] = ['next_max_id', 'nextMaxId']
 ): AsyncGenerator<Page<JsonRecord>, void, undefined> {
-    const limit = amount === undefined ? undefined : Math.max(0, amount)
-    if (limit === 0) return
+    // Uniform amount semantics: omitted or 0 means all available.
+    const limit = amount === undefined || amount === 0 ? undefined : Math.max(0, amount)
     let remaining = limit
     let maxId: string | undefined
     const seenCursors = new Set<string>()
@@ -133,6 +310,10 @@ export async function* paginateAsync(
             const value = asRecord(page)[key]
             if (typeof value === 'string' && value.length > 0) {
                 next = value
+                break
+            }
+            if (typeof value === 'number' && Number.isFinite(value)) {
+                next = String(value)
                 break
             }
         }

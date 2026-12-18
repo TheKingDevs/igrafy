@@ -508,3 +508,43 @@ describe('IGClient', () => {
         assert.equal(typeof client.fundraiser.standaloneFundraiserInfo, 'function')
     })
 })
+
+describe('IGClient proxy configuration', () => {
+    it('reports the retryConfig proxy and clears it explicitly', () => {
+        const client = new IGClient(
+            {
+                retryConfig: { transport: { proxy: 'http://proxy.local:8080' } },
+                realtime: { autoConnect: false }
+            },
+            createNoopLogger()
+        )
+        assert.equal(client.proxy, 'http://proxy.local:8080')
+        client.setProxy('http://outro.local:3128')
+        assert.equal(client.proxy, 'http://outro.local:3128')
+        client.setProxy()
+        assert.equal(client.proxy, undefined)
+    })
+
+    it('clears USDID identity when the phone id changes', async () => {
+        const client = new IGClient(
+            { fetchImpl: async () => new Response('{}'), realtime: { autoConnect: false } },
+            createNoopLogger()
+        )
+        const settings = client.exportSettings() as Record<string, unknown>
+        settings.usdid = 'device-1'
+        settings.usdidKid = 'kid-1'
+        settings.usdidPrivateKey = 'private-key'
+        settings.usdidRegistered = true
+        settings.usdidHeader = 'device-1.9999999999.signature'
+        await client.importSettings(settings)
+        const samePhone = client.phoneId
+        client.setUuids({ phoneId: samePhone })
+        assert.equal((client.exportSettings() as Record<string, unknown>).usdidRegistered, true)
+        client.setUuids({ phoneId: 'phone-novo' })
+        const after = client.exportSettings() as Record<string, unknown>
+        assert.equal(after.usdid, undefined)
+        assert.equal(after.usdidPrivateKey, undefined)
+        assert.equal(after.usdidRegistered, undefined)
+        assert.equal(after.usdidHeader, undefined)
+    })
+})
