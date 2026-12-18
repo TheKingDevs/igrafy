@@ -117,6 +117,14 @@ try {
 ```
 
 `TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
+`awaitTwoFactorApproval()` consulta a ação assíncrona embutida na própria tela
+de aprovação, com os parâmetros encadeados a ela e atualizados a cada
+resposta — a tela de aprovação nunca é reaberta como consulta. O resultado
+traz `approval_poll` sanitizado (desfecho fechado como `approved`, `denied`,
+`expired`, `poll_action_missing` ou `timeout`, número de consultas, tipo
+fechado da ação e flags de presença da tela, sem parâmetros nem contextos).
+Se a tela não embutir uma ação de consulta utilizável, a espera para de
+imediato com esse diagnóstico em vez de repetir pedidos às cegas.
 Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
 `client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
 `verificationCode`.

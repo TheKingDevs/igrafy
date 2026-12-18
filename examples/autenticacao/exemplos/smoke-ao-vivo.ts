@@ -97,6 +97,21 @@ export const liveSmokeRequestLabel = (endpoint: string): string => {
     if (endpoint.includes('ap.two_step_verification.challenge_picker')) {
         return 'two_factor/challenge_picker'
     }
+    // Poll da aprovação: a ação async embutida na tela de aprovação. O
+    // nome exato da ação varia, então o rótulo fechado cobre qualquer
+    // async_action de aprovação/dois fatores que não seja um passo já
+    // nomeado acima — sem reter o caminho livre no relatório.
+    if (
+        endpoint.includes('bloks/async_action/') &&
+        !endpoint.includes('method_picker') &&
+        !endpoint.includes('verify_code') &&
+        (endpoint.includes('approve') ||
+            endpoint.includes('number_match') ||
+            endpoint.includes('two_step_verification') ||
+            (endpoint.includes('caa.login') && endpoint.includes('continue')))
+    ) {
+        return 'two_factor/approve_poll'
+    }
     if (endpoint.includes('ap.two_step_verification.approve_from_another_device')) {
         return 'two_factor/approve_from_another_device'
     }
@@ -185,6 +200,10 @@ export const sanitizeCaaOutcome = (
         value.screen === 'challenge_picker' ||
         value.screen === 'code_entry' ||
         value.screen === 'approve_from_another_device' ||
+        value.screen === 'approval_denied' ||
+        value.screen === 'approval_expired' ||
+        value.screen === 'approval_challenge' ||
+        value.screen === 'approval_screen_changed' ||
         value.screen === 'unavailable'
     ) {
         out.screen = value.screen
@@ -202,6 +221,7 @@ export const sanitizeCaaOutcome = (
         value.step === 'challenge_picker' ||
         value.step === 'challenge_picker_async' ||
         value.step === 'approve_from_another_device' ||
+        value.step === 'approve_poll' ||
         value.step === 'code_entry_async'
     ) {
         out.step = value.step
@@ -217,9 +237,81 @@ export const sanitizeCaaOutcome = (
         value.gate === 'code_entry_context' ||
         value.gate === 'submit_context' ||
         value.gate === 'picker_params' ||
-        value.gate === 'picker_async_params'
+        value.gate === 'picker_async_params' ||
+        value.gate === 'approval_poll_action'
     ) {
         out.gate = value.gate
+    }
+    // Diagnóstico da espera de aprovação: só desfecho/passo/tipo fechados,
+    // contagens e booleanos de presença, reconstruídos um a um.
+    const approvalPoll =
+        typeof value.approval_poll === 'object' && value.approval_poll !== null
+            ? (value.approval_poll as Record<string, unknown>)
+            : undefined
+    if (approvalPoll) {
+        const clean: Record<string, unknown> = {}
+        if (
+            approvalPoll.outcome === 'pending' ||
+            approvalPoll.outcome === 'approved' ||
+            approvalPoll.outcome === 'denied' ||
+            approvalPoll.outcome === 'expired' ||
+            approvalPoll.outcome === 'challenge' ||
+            approvalPoll.outcome === 'screen_changed' ||
+            approvalPoll.outcome === 'poll_action_missing' ||
+            approvalPoll.outcome === 'poll_action_ambiguous' ||
+            approvalPoll.outcome === 'timeout' ||
+            approvalPoll.outcome === 'rejected'
+        ) {
+            clean.outcome = approvalPoll.outcome
+        }
+        if (
+            approvalPoll.step === 'approve_from_another_device' ||
+            approvalPoll.step === 'approve_poll'
+        ) {
+            clean.step = approvalPoll.step
+        }
+        for (const key of ['polls', 'candidate_count', 'async_action_count'] as const) {
+            if (typeof approvalPoll[key] === 'number' && Number.isFinite(approvalPoll[key])) {
+                clean[key] = approvalPoll[key]
+            }
+        }
+        for (const key of ['action_present', 'params_refreshed'] as const) {
+            if (typeof approvalPoll[key] === 'boolean') clean[key] = approvalPoll[key]
+        }
+        if (
+            approvalPoll.action_kind === 'approve_async' ||
+            approvalPoll.action_kind === 'approve_poll' ||
+            approvalPoll.action_kind === 'approve_continue' ||
+            approvalPoll.action_kind === 'two_step_async' ||
+            approvalPoll.action_kind === 'continue_async' ||
+            approvalPoll.action_kind === 'none' ||
+            approvalPoll.action_kind === 'ambiguous'
+        ) {
+            clean.action_kind = approvalPoll.action_kind
+        }
+        const pollPresence =
+            typeof approvalPoll.presence === 'object' && approvalPoll.presence !== null
+                ? (approvalPoll.presence as Record<string, unknown>)
+                : undefined
+        if (pollPresence) {
+            const flags: Record<string, boolean> = {}
+            for (const key of [
+                'approve_anchor_present',
+                'number_match_present',
+                'async_action_present',
+                'poll_action_present',
+                'continue_action_present',
+                'timer_present',
+                'challenge_anchor_present',
+                'login_payload_present',
+                'param_map_present',
+                'context_data_literal_present'
+            ] as const) {
+                if (typeof pollPresence[key] === 'boolean') flags[key] = pollPresence[key]
+            }
+            if (Object.keys(flags).length > 0) clean.presence = flags
+        }
+        if (Object.keys(clean).length > 0) out.approval_poll = clean
     }
     // Flags de presença da tela onde a navegação parou: só booleanos,
     // reconstruídos um a um para nenhum valor do payload acompanhar.

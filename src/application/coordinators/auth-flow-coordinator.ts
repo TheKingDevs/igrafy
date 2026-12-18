@@ -47,7 +47,14 @@ export type CaaTwoFactorMethod = 'EMAIL' | 'SMS' | 'AFAD'
 
 /** Screens the CAA second-factor flow can present. */
 export type CaaTwoFactorScreen =
-    'challenge_picker' | 'code_entry' | 'approve_from_another_device' | 'unavailable'
+    | 'challenge_picker'
+    | 'code_entry'
+    | 'approve_from_another_device'
+    | 'approval_denied'
+    | 'approval_expired'
+    | 'approval_challenge'
+    | 'approval_screen_changed'
+    | 'unavailable'
 
 /**
  * Closed name of one second-factor navigation step after the credentials
@@ -61,6 +68,7 @@ export type CaaTwoFactorStep =
     | 'challenge_picker'
     | 'challenge_picker_async'
     | 'approve_from_another_device'
+    | 'approve_poll'
     | 'code_entry_async'
 
 /**
@@ -74,6 +82,7 @@ export type CaaTwoFactorGate =
     | 'submit_context'
     | 'picker_params'
     | 'picker_async_params'
+    | 'approval_poll_action'
 
 /**
  * Presence-only flags describing the screen where navigation stopped:
@@ -89,6 +98,72 @@ export interface CaaTwoFactorPresence {
     readonly approve_anchor_present: boolean
     readonly param_map_present: boolean
     readonly context_data_literal_present: boolean
+}
+
+/** Closed outcome of waiting for a number-matching approval. */
+export type CaaApprovalPollOutcome =
+    | 'pending'
+    | 'approved'
+    | 'denied'
+    | 'expired'
+    | 'challenge'
+    | 'screen_changed'
+    | 'poll_action_missing'
+    | 'poll_action_ambiguous'
+    | 'timeout'
+    | 'rejected'
+
+/**
+ * Closed kind of the async action an approval screen embeds for checking
+ * the approval. Diagnostic only: it classifies the action the screen
+ * itself carried, never its endpoint, parameters or context value.
+ */
+export type CaaApprovalPollActionKind =
+    | 'approve_async'
+    | 'approve_poll'
+    | 'approve_continue'
+    | 'two_step_async'
+    | 'continue_async'
+    | 'none'
+    | 'ambiguous'
+
+/**
+ * Presence-only flags describing an approval screen: which anchors and
+ * action shapes it carried. Booleans only — no payload value, context or
+ * server text is retained.
+ */
+export interface CaaApprovalScreenPresence {
+    readonly approve_anchor_present: boolean
+    readonly number_match_present: boolean
+    readonly async_action_present: boolean
+    readonly poll_action_present: boolean
+    readonly continue_action_present: boolean
+    readonly timer_present: boolean
+    readonly challenge_anchor_present: boolean
+    readonly login_payload_present: boolean
+    readonly param_map_present: boolean
+    readonly context_data_literal_present: boolean
+}
+
+/**
+ * Sanitized diagnostic for the number-matching approval wait: the closed
+ * outcome and step, how many poll requests ran, whether the approval
+ * screen embedded a usable async action (and its closed kind), how many
+ * candidate and async actions the latest screen carried, whether the
+ * latest screen refreshed the action parameters, and presence flags of
+ * that screen. No endpoint, parameter or context value is included, so
+ * it is safe to surface in login diagnostics.
+ */
+export interface CaaApprovalPollDiagnostic {
+    readonly outcome: CaaApprovalPollOutcome
+    readonly step: CaaTwoFactorStep
+    readonly polls: number
+    readonly action_present: boolean
+    readonly action_kind: CaaApprovalPollActionKind
+    readonly candidate_count: number
+    readonly async_action_count: number
+    readonly params_refreshed: boolean
+    readonly presence: CaaApprovalScreenPresence
 }
 
 /** Methods advertised by the challenge picker before a choice is made. */
@@ -118,6 +193,8 @@ export interface CaaTwoFactorSelection extends CaaTwoFactorOptions {
     readonly number_match: string
     readonly context: string
     readonly logged_in: boolean
+    /** Approval-wait diagnostic; present only for the AFAD selection. */
+    readonly approval_poll?: CaaApprovalPollDiagnostic
 }
 
 /** Options accepted while waiting for a number-matching approval. */
@@ -358,7 +435,7 @@ const parseParamMap = (expression: string): JsonRecord | undefined => {
 }
 
 /** Any Bloks app reference; used to stop one app borrowing another's map. */
-const APP_REFERENCE = /(?<![_a-zA-Z0-9])com\.bloks\.[_a-zA-Z0-9.]+/g
+const APP_REFERENCE = /(?<![_a-zA-Z0-9])com\.(?:bloks|instagram)\.[_a-zA-Z0-9.]+/g
 
 /**
  * Static parameter-map expressions chained to an exact Bloks app id.
@@ -633,6 +710,270 @@ const delay = (ms: number): Promise<void> =>
         setTimeout(resolve, ms)
     })
 
+/** One async action extracted from an approval screen, with its own params. */
+interface ApprovalPollAction {
+    readonly appId: string
+    readonly params: JsonRecord
+    readonly clientParams: JsonRecord
+    readonly kind: CaaApprovalPollActionKind
+    readonly score: number
+}
+
+/** Result of scanning one approval screen for a poll/continue action. */
+interface ApprovalPollExtraction {
+    readonly action?: ApprovalPollAction
+    readonly ambiguous: boolean
+    readonly candidateCount: number
+    readonly asyncActionCount: number
+    readonly presence: CaaApprovalScreenPresence
+}
+
+/** Decode a nested parameter value: static map, JSON string or record. */
+const nestedRecordValue = (value: unknown): JsonRecord | undefined => {
+    if (isRecord(value)) return value
+    if (typeof value !== 'string') return undefined
+    const trimmed = value.trim()
+    if (trimmed.startsWith('(f4i')) return parseParamMap(trimmed)
+    if (trimmed.startsWith('{')) {
+        const parsed = parseJson(trimmed)
+        return isRecord(parsed) ? parsed : undefined
+    }
+    return undefined
+}
+
+/**
+ * Keep only literal parameter values. A parenthesized value is a Bloks
+ * expression the client would evaluate against its data store; sending
+ * the expression text as a literal would corrupt the request, and this
+ * client cannot evaluate it, so it is dropped instead.
+ */
+const literalParams = (params: JsonRecord): JsonRecord => {
+    const out: JsonRecord = {}
+    for (const [key, value] of Object.entries(params)) {
+        if (key === 'client_input_params' || key === 'server_params') continue
+        if (typeof value === 'string' && value.trimStart().startsWith('(')) continue
+        out[key] = value
+    }
+    return out
+}
+
+/** Whether a parameter map carries at least one literal scalar value. */
+const hasLiteralValue = (params: JsonRecord): boolean =>
+    Object.values(literalParams(params)).some(
+        (value) =>
+            (typeof value === 'string' && value.length > 0) ||
+            typeof value === 'number' ||
+            typeof value === 'boolean'
+    )
+
+/** Every distinct Bloks app id a screen program references, in order. */
+const referencedAppIds = (result: JsonRecord): string[] => {
+    const ids: string[] = []
+    const seen = new Set<string>()
+    for (const text of collectStrings(result)) {
+        const pattern = new RegExp(APP_REFERENCE.source, 'g')
+        for (const match of text.matchAll(pattern)) {
+            const id = match[0].replace(/\.+$/, '')
+            if (id && !seen.has(id)) {
+                seen.add(id)
+                ids.push(id)
+            }
+        }
+    }
+    return ids
+}
+
+/** Presence-only flags describing one approval screen; no values. */
+const approvalScreenPresence = (
+    result: JsonRecord,
+    appIds: readonly string[]
+): CaaApprovalScreenPresence => {
+    const text = collectStrings(result).join('\n')
+    const lower = text.toLowerCase()
+    return {
+        approve_anchor_present: anchorPresent(text, AP_2SV_APPROVE_DEVICE),
+        number_match_present: extractNumberMatch(result) !== '',
+        async_action_present: appIds.some((id) => id.includes('async')),
+        poll_action_present: appIds.some((id) => /(poll|check|status|wait)/.test(id)),
+        continue_action_present: appIds.some((id) => id.includes('continue')),
+        timer_present: lower.includes('timer'),
+        challenge_anchor_present:
+            lower.includes('com.instagram.challenge') || lower.includes('captcha'),
+        login_payload_present: text.includes('login_response'),
+        param_map_present: text.includes('(f4i'),
+        context_data_literal_present: text.includes('"context_data"')
+    }
+}
+
+/**
+ * Actions that must never be polled: navigation to another second
+ * factor, dismissing the screen, resending, or restarting the login.
+ * Invoking one could cancel or replace the pending approval instead of
+ * observing it. The approval screen app itself is excluded for the same
+ * reason: re-opening it re-renders the waiting screen and, in live
+ * evidence, never reflected an approval made on the other device.
+ */
+const APPROVAL_POLL_EXCLUSIONS: readonly string[] = [
+    'challenge_picker',
+    'code_entry',
+    'entrypoint',
+    'method_picker',
+    'try_another',
+    'cancel',
+    'close',
+    'dismiss',
+    'help',
+    'logout',
+    'resend',
+    'forgot',
+    'recover',
+    'send_login',
+    'process_client_data',
+    'oauth',
+    'password'
+]
+
+/** Whether an action id is navigation/dismissal rather than a poll. */
+const isApprovalNavigation = (appId: string): boolean => {
+    if (/(^|[._])back([._]|$)/.test(appId)) return true
+    // A navigation action is a user tap, not a poll — unless it belongs
+    // to the approval itself, where it may be the continue step.
+    return appId.includes('navigation') && !appId.includes('approve')
+}
+
+/** Closed kind of one candidate approval action id. */
+const approvalActionKind = (appId: string): CaaApprovalPollActionKind => {
+    const approve = appId.includes('approve')
+    if (approve && /(poll|check|status|wait)/.test(appId)) return 'approve_poll'
+    if (approve && appId.includes('continue')) return 'approve_continue'
+    if (approve) return 'approve_async'
+    if (appId.includes('continue')) return 'continue_async'
+    return 'two_step_async'
+}
+
+/**
+ * Score one candidate approval action, or reject it. A candidate must
+ * belong to the approval/second-factor/login-continuation family and
+ * signal an async check (async, poll, continue, check, status, wait or
+ * confirm); anything else on the screen is navigation or decoration.
+ */
+const approvalActionScore = (appId: string): number => {
+    if (appId === AP_2SV_APPROVE_DEVICE) return -1
+    if (isApprovalNavigation(appId)) return -1
+    if (APPROVAL_POLL_EXCLUSIONS.some((part) => appId.includes(part))) return -1
+    if (!/(async|poll|continue|check|status|wait|confirm)/.test(appId)) return -1
+    const approve = appId.includes('approve') || appId.includes('number_match')
+    const twoStep = appId.includes('two_step_verification') || appId.includes('two_factor')
+    const loginContinue = appId.includes('caa') && appId.includes('login')
+    if (!approve && !twoStep && !loginContinue) return -1
+    let score = approve ? 100 : twoStep ? 70 : 50
+    if (/(poll|check|status|wait)/.test(appId)) score += 10
+    if (appId.includes('continue')) score += 5
+    if (appId.includes('async')) score += 5
+    return score
+}
+
+/** Client input params chained to one action, from its own segment only. */
+const chainedClientParams = (result: JsonRecord, appId: string): JsonRecord => {
+    const merged: JsonRecord = {}
+    for (const map of chainedParamMaps(result, appId)) {
+        const nested = nestedRecordValue(map.client_input_params)
+        if (nested) Object.assign(merged, nested)
+    }
+    return merged
+}
+
+/**
+ * Extract the async poll/continue action an approval screen embeds.
+ *
+ * The action is read from the screen program itself: its app id plus the
+ * parameter maps chained to that exact id (the segment up to the next
+ * app reference), so no context is ever borrowed from another action.
+ * The highest-scoring candidate wins; a tie between distinct actions is
+ * reported as ambiguous instead of guessing, because invoking the wrong
+ * action could cancel the pending approval. No endpoint is invented:
+ * when the screen embeds no candidate, the extraction says so and the
+ * caller stops with a named diagnostic rather than re-opening the
+ * approval screen in a blind loop.
+ */
+const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
+    const appIds = referencedAppIds(result)
+    const presence = approvalScreenPresence(result, appIds)
+    const asyncActionCount = appIds.filter((id) => id.includes('async')).length
+    const candidates: ApprovalPollAction[] = []
+    for (const appId of appIds) {
+        const baseScore = approvalActionScore(appId)
+        if (baseScore < 0) continue
+        const params = extractParamMap(result, appId)
+        const clientParams = chainedClientParams(result, appId)
+        if (!params && !hasLiteralValue(clientParams)) continue
+        const serverParams = params ?? {}
+        if (!hasLiteralValue(serverParams) && !hasLiteralValue(clientParams)) continue
+        let score = baseScore
+        if (contextInValue(serverParams) || contextInValue(clientParams)) score += 10
+        const screenId = serverParams.INTERNAL_INFRA_screen_id
+        if (typeof screenId === 'string' && screenId.includes('approve')) score += 5
+        candidates.push({
+            appId,
+            params: serverParams,
+            clientParams,
+            kind: approvalActionKind(appId),
+            score
+        })
+    }
+    candidates.sort((left, right) => right.score - left.score)
+    const best = candidates[0]
+    const ambiguous = Boolean(best && candidates[1] && candidates[1].score === best.score)
+    return {
+        ...(best && !ambiguous ? { action: best } : {}),
+        ambiguous,
+        candidateCount: candidates.length,
+        asyncActionCount,
+        presence
+    }
+}
+
+/**
+ * Classify one approval-screen response without retaining its text:
+ * a named terminal state (denied, expired, challenge), still waiting,
+ * or a screen that changed without a session. Denial and expiry are
+ * checked before the waiting markers because a terminal screen may
+ * still carry the approval anchor in a back/close action.
+ */
+const classifyApprovalScreen = (
+    result: JsonRecord,
+    extraction: ApprovalPollExtraction
+): 'denied' | 'expired' | 'challenge' | 'screen_changed' | 'waiting' => {
+    const text = collectStrings(result).join('\n').toLowerCase()
+    if (/\b(denied|declined|rejected)\b/.test(text) || text.includes('not approved')) {
+        return 'denied'
+    }
+    if (
+        /\b(expired|expiry|timeout)\b/.test(text) ||
+        text.includes('timed out') ||
+        text.includes('no longer valid')
+    ) {
+        return 'expired'
+    }
+    if (
+        extraction.presence.approve_anchor_present ||
+        extraction.presence.number_match_present ||
+        extraction.action ||
+        text.includes('waiting for approval') ||
+        text.includes('check your other device')
+    ) {
+        return 'waiting'
+    }
+    if (
+        text.includes('challenge_required') ||
+        text.includes('checkpoint') ||
+        extraction.presence.challenge_anchor_present
+    ) {
+        return 'challenge'
+    }
+    return 'screen_changed'
+}
+
 /** Read the server-issued account access context from a CAA Bloks response. */
 const extractAac = (result: JsonRecord): string => {
     const payload = asRecord(asRecord(result.layout).bloks_payload)
@@ -792,6 +1133,12 @@ export class AuthFlowCoordinator {
         selectedMethod: CaaTwoFactorMethod | ''
         submitContext: string
         approvalParams?: JsonRecord
+        approvalPoll?: ApprovalPollAction
+        approvalPollAmbiguous?: boolean
+        approvalCandidateCount?: number
+        approvalAsyncActionCount?: number
+        approvalParamsRefreshed?: boolean
+        approvalPresence?: CaaApprovalScreenPresence
         numberMatch: string
     } = { entryContext: '', methods: [], selectedMethod: '', submitContext: '', numberMatch: '' }
 
@@ -1344,6 +1691,61 @@ export class AuthFlowCoordinator {
             : {}
     }
 
+    /** Retain what the latest approval screen carried for the poll wait. */
+    private rememberApprovalScreen(extraction: ApprovalPollExtraction): void {
+        if (extraction.action) {
+            this.twoFactorState.approvalPoll = extraction.action
+            this.twoFactorState.approvalPollAmbiguous = false
+            this.twoFactorState.approvalParamsRefreshed = true
+        } else if (!this.twoFactorState.approvalPoll) {
+            this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
+            this.twoFactorState.approvalParamsRefreshed = false
+        } else {
+            // The latest screen embedded no usable action; the previous
+            // action stays in use and the diagnostic says it was not
+            // refreshed by this screen.
+            this.twoFactorState.approvalParamsRefreshed = false
+        }
+        this.twoFactorState.approvalCandidateCount = extraction.candidateCount
+        this.twoFactorState.approvalAsyncActionCount = extraction.asyncActionCount
+        this.twoFactorState.approvalPresence = extraction.presence
+    }
+
+    /** Sanitized approval-wait diagnostic from the retained screen state. */
+    private approvalPollDiagnostic(
+        outcome: CaaApprovalPollOutcome,
+        step: CaaTwoFactorStep,
+        polls: number
+    ): CaaApprovalPollDiagnostic {
+        const state = this.twoFactorState
+        return {
+            outcome,
+            step,
+            polls,
+            action_present: Boolean(state.approvalPoll),
+            action_kind: state.approvalPoll
+                ? state.approvalPoll.kind
+                : state.approvalPollAmbiguous
+                  ? 'ambiguous'
+                  : 'none',
+            candidate_count: state.approvalCandidateCount ?? 0,
+            async_action_count: state.approvalAsyncActionCount ?? 0,
+            params_refreshed: state.approvalParamsRefreshed === true,
+            presence: state.approvalPresence ?? {
+                approve_anchor_present: false,
+                number_match_present: false,
+                async_action_present: false,
+                poll_action_present: false,
+                continue_action_present: false,
+                timer_present: false,
+                challenge_anchor_present: false,
+                login_payload_present: false,
+                param_map_present: false,
+                context_data_literal_present: false
+            }
+        }
+    }
+
     /** Sanitized unavailable outcome for a closed navigation gate. */
     private twoFactorGateOutcome(): JsonRecord {
         return {
@@ -1672,7 +2074,14 @@ export class AuthFlowCoordinator {
             )
             const loggedIn = this.applyLoginResponse(screen)
             this.twoFactorState.approvalParams = omitAac(approvalParams)
+            this.twoFactorState.approvalPoll = undefined
+            this.twoFactorState.approvalPollAmbiguous = false
             this.twoFactorState.numberMatch = extractNumberMatch(screen)
+            // The approval wait polls the async action this screen itself
+            // embeds; retain it (with its own chained parameters) now,
+            // while the screen that issued it is in hand.
+            const extraction = extractApprovalPoll(screen)
+            this.rememberApprovalScreen(extraction)
             return {
                 screen: 'approve_from_another_device',
                 methods: this.twoFactorState.methods,
@@ -1683,6 +2092,17 @@ export class AuthFlowCoordinator {
                         ? approvalParams.context_data
                         : '',
                 logged_in: loggedIn,
+                approval_poll: this.approvalPollDiagnostic(
+                    loggedIn
+                        ? 'approved'
+                        : extraction.action
+                          ? 'pending'
+                          : extraction.ambiguous
+                            ? 'poll_action_ambiguous'
+                            : 'poll_action_missing',
+                    'approve_from_another_device',
+                    0
+                ),
                 reason: loggedIn ? '' : 'approval required'
             }
         }
@@ -1771,62 +2191,135 @@ export class AuthFlowCoordinator {
     }
 
     /**
-     * Re-render the number-matching screen until an approval is reflected in
-     * the session. Instagram may not expose a dedicated poll endpoint, so this
-     * is best effort and reports `approval_required` when nothing changes.
+     * Wait for a number-matching approval by polling the async action the
+     * approval screen itself embedded, with the parameters chained to
+     * that action. Each waiting response may embed the action again with
+     * refreshed parameters, which replace the previous ones; a response
+     * without one keeps the last action and the diagnostic says so.
+     *
+     * The approval screen app is never re-opened as a poll: live evidence
+     * showed re-rendering it for minutes never reflected an approval made
+     * on the other device, and re-opening may replace the pending
+     * challenge. When the screen embeds no usable action (or several
+     * equally ranked ones), this stops immediately with a named
+     * diagnostic describing what the screen carried, instead of looping
+     * blindly. Denial, expiry, a follow-up challenge and a changed
+     * screen are likewise named outcomes, never a bare timeout.
      */
     public async caaWaitForTwoFactorApproval(
         options: CaaTwoFactorApprovalOptions = {}
     ): Promise<JsonRecord> {
-        const params = this.twoFactorState.approvalParams
-        if (!params) {
+        if (!this.twoFactorState.approvalParams) {
             return { logged_in: false, reason: 'no pending number-matching approval' }
         }
-        const timeoutMs = options.timeoutMs ?? 120_000
-        const intervalMs = options.intervalMs ?? 5_000
+        const numberMatch = (): string => this.twoFactorState.numberMatch
+        if (!this.twoFactorState.approvalPoll) {
+            const ambiguous = this.twoFactorState.approvalPollAmbiguous === true
+            return {
+                logged_in: false,
+                screen: 'approve_from_another_device',
+                number_match: numberMatch(),
+                step: 'approve_from_another_device',
+                gate: 'approval_poll_action',
+                approval_poll: this.approvalPollDiagnostic(
+                    ambiguous ? 'poll_action_ambiguous' : 'poll_action_missing',
+                    'approve_from_another_device',
+                    0
+                ),
+                reason: ambiguous
+                    ? 'multiple approval poll actions on approval screen'
+                    : 'approval poll action not present on approval screen'
+            }
+        }
+        const timeoutMs =
+            options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
+                ? options.timeoutMs
+                : 120_000
+        const intervalMs =
+            options.intervalMs !== undefined &&
+            Number.isFinite(options.intervalMs) &&
+            options.intervalMs > 0
+                ? Math.max(100, options.intervalMs)
+                : 5_000
         const deadline = Date.now() + timeoutMs
+        let polls = 0
         while (Date.now() < deadline) {
+            const action = this.twoFactorState.approvalPoll
+            if (!action) break
             let screen: JsonRecord
             try {
                 screen = await this.twoFactorRequest(
-                    'approve_from_another_device',
-                    `bloks/apps/${AP_2SV_APPROVE_DEVICE}/`,
+                    'approve_poll',
+                    `bloks/async_action/${action.appId}/`,
                     {
-                        client_input_params: { aac: this.aac() },
-                        server_params: params
+                        client_input_params: {
+                            ...literalParams(action.clientParams),
+                            aac: this.aac()
+                        },
+                        server_params: omitAac(literalParams(action.params))
                     }
                 )
             } catch (error) {
                 if (this.recordTwoFactorFailure(error)) {
                     return {
                         ...this.twoFactorFailureOutcome(),
-                        number_match: this.twoFactorState.numberMatch
+                        number_match: numberMatch(),
+                        approval_poll: this.approvalPollDiagnostic(
+                            'rejected',
+                            'approve_poll',
+                            polls + 1
+                        )
                     }
                 }
                 throw error
             }
+            polls += 1
+            const extraction = extractApprovalPoll(screen)
+            this.rememberApprovalScreen(extraction)
+            const refreshedNumber = extractNumberMatch(screen)
+            if (refreshedNumber) this.twoFactorState.numberMatch = refreshedNumber
             if (this.applyLoginResponse(screen)) {
                 return {
                     logged_in: true,
-                    number_match: this.twoFactorState.numberMatch,
+                    screen: 'approve_from_another_device',
+                    number_match: numberMatch(),
+                    step: 'approve_poll',
+                    approval_poll: this.approvalPollDiagnostic('approved', 'approve_poll', polls),
                     reason: ''
                 }
             }
-            const text = collectStrings(screen).join('\n')
-            if (!/approve_from_another_device|tap\s+\d+\s+to\s+verify/i.test(text)) {
+            const classified = classifyApprovalScreen(screen, extraction)
+            if (classified !== 'waiting') {
+                const screens: Record<string, string> = {
+                    denied: 'approval_denied',
+                    expired: 'approval_expired',
+                    challenge: 'approval_challenge',
+                    screen_changed: 'approval_screen_changed'
+                }
+                const reasons: Record<string, string> = {
+                    denied: 'approval denied on the other device',
+                    expired: 'approval request expired',
+                    challenge: 'approval completed with a challenge',
+                    screen_changed: 'approval screen changed without a session'
+                }
                 return {
                     logged_in: false,
-                    screen: 'approval_screen_changed',
-                    number_match: this.twoFactorState.numberMatch,
-                    reason: 'approval screen changed without a session'
+                    screen: screens[classified] ?? 'approval_screen_changed',
+                    number_match: numberMatch(),
+                    step: 'approve_poll',
+                    approval_poll: this.approvalPollDiagnostic(classified, 'approve_poll', polls),
+                    reason: reasons[classified] ?? 'approval screen changed without a session'
                 }
             }
-            await delay(intervalMs)
+            const remaining = deadline - Date.now()
+            if (remaining > 0) await delay(Math.min(intervalMs, remaining))
         }
         return {
             logged_in: false,
             screen: 'approve_from_another_device',
-            number_match: this.twoFactorState.numberMatch,
+            number_match: numberMatch(),
+            step: 'approve_poll',
+            approval_poll: this.approvalPollDiagnostic('timeout', 'approve_poll', polls),
             reason: 'approval not detected before timeout'
         }
     }

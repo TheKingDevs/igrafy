@@ -16,6 +16,7 @@ interface RecordedCall {
 
 interface HarnessOptions {
     readonly responses?: Readonly<Record<string, JsonRecord>>
+    readonly responseQueue?: Readonly<Record<string, JsonRecord[]>>
     readonly response?: JsonRecord
     readonly headers?: Record<string, string>
     readonly throwOn?: readonly string[]
@@ -116,6 +117,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
             if (options.throwOn?.includes(endpoint)) throw new Error('rejected')
             const failure = options.throwErrorOn?.[endpoint]
             if (failure) throw failure
+            const queued = options.responseQueue?.[endpoint]
+            if (queued && queued.length > 0) return queued.shift() as JsonRecord
             return options.responses?.[endpoint] ?? options.response ?? { status: 'ok' }
         }
     }
@@ -990,6 +993,278 @@ describe('AuthFlowCoordinator CAA flows', () => {
 
         const submit = parseParams(calls.at(-1)!)
         assert.equal(asRecord(submit.client_input_params).code, '123456')
+    })
+})
+
+describe('AuthFlowCoordinator number-matching approval poll', () => {
+    const AP_POLL = `${AP_APPROVE}_async`
+    const authorization =
+        'Bearer IGT:2:' +
+        Buffer.from(JSON.stringify({ ds_user_id: '99', sessionid: 'sid-99' })).toString('base64')
+
+    const approveScreen = (action: string): JsonRecord => ({
+        status: 'ok',
+        layout: { bloks_payload: { action: `(bk.text "Tap 42 to verify") ${action}` } }
+    })
+
+    /** Poll action with nested server/client params, as a screen embeds it. */
+    const pollAction = (context: string): string =>
+        `"${AP_POLL}" (f4i (dkc "server_params" "client_input_params") ` +
+        `(dkc (f4i (dkc "context_data") (dkc "${context}")) ` +
+        '(f4i (dkc "device_id") (dkc "device-9"))))'
+
+    const afadHarness = (
+        screen: JsonRecord,
+        extra: HarnessOptions = {}
+    ): ReturnType<typeof makeHarness> => {
+        const harness = makeHarness({
+            ...extra,
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedMap(AP_PICKER, { context_data: 'picker-ctx' })
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_PICKER}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                chainedMap(AP_PICKER_ASYNC, { context_data: 'async-ctx' }) +
+                                ' (dqa "channel" "SMS") (dqa "channel" "AFAD")'
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_PICKER_ASYNC}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedMap(AP_APPROVE, {
+                                context_data: 'approve-ctx',
+                                INTERNAL_INFRA_screen_id: 'approve_from_another_device'
+                            })
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_APPROVE}/`]: screen,
+                ...(extra.responses ?? {})
+            }
+        })
+        harness.session.caaAac = 'aac-1'
+        return harness
+    }
+
+    const selectAfad = async (harness: ReturnType<typeof makeHarness>) => {
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+        return harness.coordinator.caaSelectTwoFactor('AFAD')
+    }
+
+    it('polls the async action embedded in the approval screen with refreshed params', async () => {
+        const harness = afadHarness(
+            approveScreen(
+                pollAction('poll-ctx-1') +
+                    ' ' +
+                    chainedMap(AP_PICKER_ASYNC, { context_data: 'picker-again-ctx' }) +
+                    ' ' +
+                    chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+            ),
+            {
+                responseQueue: {
+                    [`bloks/async_action/${AP_POLL}/`]: [
+                        approveScreen(chainedMap(AP_POLL, { context_data: 'poll-ctx-2' })),
+                        {
+                            status: 'ok',
+                            layout: {
+                                bloks_payload: { action: embeddedLoginAction(authorization) }
+                            }
+                        }
+                    ]
+                }
+            }
+        )
+
+        const selection = await selectAfad(harness)
+        assert.equal(selection.screen, 'approve_from_another_device')
+        assert.equal(selection.number_match, '42')
+        assert.equal(selection.approval_poll?.outcome, 'pending')
+        assert.equal(selection.approval_poll?.action_present, true)
+        assert.equal(selection.approval_poll?.action_kind, 'approve_async')
+        assert.equal(selection.approval_poll?.candidate_count, 1)
+        assert.equal(selection.approval_poll?.presence.number_match_present, true)
+        assert.ok(!JSON.stringify(selection.approval_poll).includes('poll-ctx'))
+
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+
+        assert.equal(result.logged_in, true)
+        assert.equal(result.number_match, '42')
+        const diagnostic = result.approval_poll as JsonRecord
+        assert.equal(diagnostic.outcome, 'approved')
+        assert.equal(diagnostic.step, 'approve_poll')
+        assert.equal(diagnostic.polls, 2)
+        assert.ok(!JSON.stringify(diagnostic).includes('poll-ctx'))
+        assert.equal(harness.session.cookies.sessionid, 'sid-99')
+
+        const pollCalls = harness.calls.filter(
+            (call) => call.endpoint === `bloks/async_action/${AP_POLL}/`
+        )
+        assert.equal(pollCalls.length, 2)
+        const first = parseParams(pollCalls[0]!)
+        assert.equal(asRecord(first.server_params).context_data, 'poll-ctx-1')
+        assert.equal(asRecord(first.client_input_params).device_id, 'device-9')
+        assert.equal(asRecord(first.client_input_params).aac, 'aac-1')
+        // The waiting response embedded the action again: its refreshed
+        // context, not the first one, drives the second poll.
+        const second = parseParams(pollCalls[1]!)
+        assert.equal(asRecord(second.server_params).context_data, 'poll-ctx-2')
+        // The approval screen app is opened once, never re-opened as a poll.
+        assert.equal(
+            harness.calls.filter((call) => call.endpoint === `bloks/apps/${AP_APPROVE}/`).length,
+            1
+        )
+        assert.equal(harness.coordinator.lastCaaTwoFactorStep(), 'approve_poll')
+    })
+
+    it('names denial, expiry and challenge instead of timing out', async () => {
+        const cases: ReadonlyArray<readonly [string, string, string]> = [
+            ['This request was denied on the other device', 'approval_denied', 'denied'],
+            ['This approval request has expired', 'approval_expired', 'expired'],
+            ['challenge_required', 'approval_challenge', 'challenge']
+        ]
+        for (const [text, screen, outcome] of cases) {
+            const harness = afadHarness(approveScreen(pollAction('poll-ctx-1')), {
+                responseQueue: {
+                    [`bloks/async_action/${AP_POLL}/`]: [
+                        {
+                            status: 'ok',
+                            layout: { bloks_payload: { action: `(bk.text "${text}")` } }
+                        }
+                    ]
+                }
+            })
+            await selectAfad(harness)
+            const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+                timeoutMs: 5_000,
+                intervalMs: 1
+            })
+            assert.equal(result.logged_in, false, text)
+            assert.equal(result.screen, screen, text)
+            assert.equal((result.approval_poll as JsonRecord).outcome, outcome, text)
+            assert.equal((result.approval_poll as JsonRecord).polls, 1, text)
+        }
+    })
+
+    it('stops with a named diagnostic when the screen embeds no poll action', async () => {
+        const harness = afadHarness(
+            approveScreen(
+                chainedMap(AP_PICKER_ASYNC, { context_data: 'picker-again-ctx' }) +
+                    ' ' +
+                    chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+            )
+        )
+        const selection = await selectAfad(harness)
+        assert.equal(selection.approval_poll?.outcome, 'poll_action_missing')
+        assert.equal(selection.approval_poll?.action_present, false)
+        assert.equal(selection.approval_poll?.action_kind, 'none')
+        assert.equal(selection.approval_poll?.candidate_count, 0)
+        assert.equal(selection.approval_poll?.async_action_count, 2)
+        assert.equal(selection.approval_poll?.presence.async_action_present, true)
+        assert.equal(selection.approval_poll?.presence.poll_action_present, false)
+
+        const callsBefore = harness.calls.length
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, false)
+        assert.equal(result.gate, 'approval_poll_action')
+        assert.equal(result.step, 'approve_from_another_device')
+        assert.equal((result.approval_poll as JsonRecord).outcome, 'poll_action_missing')
+        // No blind loop and no re-opening of the approval screen.
+        assert.equal(harness.calls.length, callsBefore)
+    })
+
+    it('refuses to guess between equally ranked poll actions', async () => {
+        const harness = afadHarness(
+            approveScreen(
+                chainedMap(AP_POLL, { context_data: 'poll-ctx-1' }) +
+                    ' ' +
+                    chainedMap(`${AP_APPROVE}.async`, { context_data: 'poll-ctx-2' })
+            )
+        )
+        const selection = await selectAfad(harness)
+        assert.equal(selection.approval_poll?.outcome, 'poll_action_ambiguous')
+        assert.equal(selection.approval_poll?.action_kind, 'ambiguous')
+        assert.equal(selection.approval_poll?.candidate_count, 2)
+
+        const callsBefore = harness.calls.length
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, false)
+        assert.equal(result.gate, 'approval_poll_action')
+        assert.equal((result.approval_poll as JsonRecord).outcome, 'poll_action_ambiguous')
+        assert.equal(harness.calls.length, callsBefore)
+    })
+
+    it('respects the timeout while the approval is still pending', async () => {
+        const harness = afadHarness(approveScreen(pollAction('poll-ctx-1')), {
+            responses: {
+                [`bloks/async_action/${AP_POLL}/`]: approveScreen(
+                    chainedMap(AP_POLL, { context_data: 'poll-ctx-2' })
+                )
+            }
+        })
+        await selectAfad(harness)
+        const started = Date.now()
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 250,
+            intervalMs: 100
+        })
+        const elapsed = Date.now() - started
+        assert.equal(result.logged_in, false)
+        assert.equal(result.reason, 'approval not detected before timeout')
+        assert.equal((result.approval_poll as JsonRecord).outcome, 'timeout')
+        assert.ok(Number((result.approval_poll as JsonRecord).polls) >= 2)
+        assert.ok(elapsed >= 200 && elapsed < 2_000, `elapsed ${elapsed}`)
+        assert.equal(
+            harness.calls.filter((call) => call.endpoint === `bloks/apps/${AP_APPROVE}/`).length,
+            1
+        )
+    })
+
+    it('names a 404 from the poll step', async () => {
+        const harness = afadHarness(approveScreen(pollAction('poll-ctx-1')), {
+            throwErrorOn: {
+                [`bloks/async_action/${AP_POLL}/`]: new ClientStatusFail('status fail', {}, 404)
+            }
+        })
+        await selectAfad(harness)
+        const result = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 5_000,
+            intervalMs: 1
+        })
+        assert.equal(result.logged_in, false)
+        assert.equal(result.screen, 'unavailable')
+        assert.equal(result.step, 'approve_poll')
+        assert.equal(result.http_status, 404)
+        assert.equal((result.approval_poll as JsonRecord).outcome, 'rejected')
+        assert.equal((result.approval_poll as JsonRecord).polls, 1)
+    })
+
+    it('reports no pending approval before any AFAD selection', async () => {
+        const { coordinator, calls } = makeHarness()
+        assert.deepEqual(await coordinator.caaWaitForTwoFactorApproval(), {
+            logged_in: false,
+            reason: 'no pending number-matching approval'
+        })
+        assert.equal(calls.length, 0)
     })
 })
 

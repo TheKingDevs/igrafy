@@ -494,7 +494,10 @@ export class AuthCoordinator {
                         ? { context_present: twoStep.context_present }
                         : {}),
                     ...(typeof twoStep.gate === 'string' ? { gate: twoStep.gate } : {}),
-                    ...(isRecord(twoStep.presence) ? { presence: twoStep.presence } : {})
+                    ...(isRecord(twoStep.presence) ? { presence: twoStep.presence } : {}),
+                    ...(isRecord(twoStep.approval_poll)
+                        ? { approval_poll: twoStep.approval_poll }
+                        : {})
                 },
                 undefined,
                 undefined,
@@ -1601,6 +1604,74 @@ const stringRecord = (value: Record<string, unknown>): Record<string, string> =>
  * cookies, passwords or response bodies. Used to retain the initial CAA
  * evidence on the error a later fallback raises.
  */
+/**
+ * Rebuild the approval-wait diagnostic from allow-listed scalars only:
+ * closed outcome/step/action kind, counts and presence booleans. Any
+ * endpoint, parameter or context value injected into the object is
+ * dropped instead of riding along into the error.
+ */
+const sanitizeApprovalPoll = (value: unknown): Record<string, unknown> | undefined => {
+    if (!isRecord(value)) return undefined
+    const out: Record<string, unknown> = {}
+    if (
+        value.outcome === 'pending' ||
+        value.outcome === 'approved' ||
+        value.outcome === 'denied' ||
+        value.outcome === 'expired' ||
+        value.outcome === 'challenge' ||
+        value.outcome === 'screen_changed' ||
+        value.outcome === 'poll_action_missing' ||
+        value.outcome === 'poll_action_ambiguous' ||
+        value.outcome === 'timeout' ||
+        value.outcome === 'rejected'
+    ) {
+        out.outcome = value.outcome
+    }
+    if (value.step === 'approve_from_another_device' || value.step === 'approve_poll') {
+        out.step = value.step
+    }
+    for (const key of ['polls', 'candidate_count', 'async_action_count'] as const) {
+        if (typeof value[key] === 'number' && Number.isFinite(value[key])) {
+            out[key] = value[key]
+        }
+    }
+    for (const key of ['action_present', 'params_refreshed'] as const) {
+        if (typeof value[key] === 'boolean') out[key] = value[key]
+    }
+    if (
+        value.action_kind === 'approve_async' ||
+        value.action_kind === 'approve_poll' ||
+        value.action_kind === 'approve_continue' ||
+        value.action_kind === 'two_step_async' ||
+        value.action_kind === 'continue_async' ||
+        value.action_kind === 'none' ||
+        value.action_kind === 'ambiguous'
+    ) {
+        out.action_kind = value.action_kind
+    }
+    if (isRecord(value.presence)) {
+        const presence: Record<string, boolean> = {}
+        for (const key of [
+            'approve_anchor_present',
+            'number_match_present',
+            'async_action_present',
+            'poll_action_present',
+            'continue_action_present',
+            'timer_present',
+            'challenge_anchor_present',
+            'login_payload_present',
+            'param_map_present',
+            'context_data_literal_present'
+        ] as const) {
+            if (typeof value.presence[key] === 'boolean') {
+                presence[key] = value.presence[key]
+            }
+        }
+        if (Object.keys(presence).length > 0) out.presence = presence
+    }
+    return Object.keys(out).length > 0 ? out : undefined
+}
+
 const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined => {
     if (value instanceof InstagramError) {
         const summary: Record<string, unknown> = {}
@@ -1617,6 +1688,10 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         twoStep.screen === 'challenge_picker' ||
         twoStep.screen === 'code_entry' ||
         twoStep.screen === 'approve_from_another_device' ||
+        twoStep.screen === 'approval_denied' ||
+        twoStep.screen === 'approval_expired' ||
+        twoStep.screen === 'approval_challenge' ||
+        twoStep.screen === 'approval_screen_changed' ||
         twoStep.screen === 'unavailable'
     ) {
         summary.screen = twoStep.screen
@@ -1634,6 +1709,7 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         twoStep.step === 'challenge_picker' ||
         twoStep.step === 'challenge_picker_async' ||
         twoStep.step === 'approve_from_another_device' ||
+        twoStep.step === 'approve_poll' ||
         twoStep.step === 'code_entry_async'
     ) {
         summary.step = twoStep.step
@@ -1649,10 +1725,13 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         twoStep.gate === 'code_entry_context' ||
         twoStep.gate === 'submit_context' ||
         twoStep.gate === 'picker_params' ||
-        twoStep.gate === 'picker_async_params'
+        twoStep.gate === 'picker_async_params' ||
+        twoStep.gate === 'approval_poll_action'
     ) {
         summary.gate = twoStep.gate
     }
+    const approvalPoll = sanitizeApprovalPoll(twoStep.approval_poll)
+    if (approvalPoll) summary.approval_poll = approvalPoll
     // Presence flags of the screen where navigation stopped: rebuilt
     // boolean by boolean so no payload value can ride along.
     if (isRecord(twoStep.presence)) {

@@ -177,6 +177,14 @@ describe('live smoke client options', () => {
                 'bloks/apps/com.bloks.www.ap.two_step_verification.approve_from_another_device/',
                 'two_factor/approve_from_another_device'
             ],
+            [
+                'bloks/async_action/com.bloks.www.ap.two_step_verification.approve_from_another_device_async/',
+                'two_factor/approve_poll'
+            ],
+            [
+                'bloks/async_action/com.bloks.www.ap.two_step_verification.poll_approval.async/',
+                'two_factor/approve_poll'
+            ],
             ['bloks/apps/com.bloks.www.two_step_verification.entrypoint/', 'two_factor/entrypoint'],
             [
                 'bloks/apps/com.bloks.www.two_step_verification.method_picker/',
@@ -209,9 +217,27 @@ describe('live smoke client options', () => {
             caa_stage: 'two_factor',
             screen: 'unavailable',
             methods: ['EMAIL', 'SMS', 'segredo'],
-            step: 'entrypoint',
+            step: 'approve_poll',
             http_status: 404,
             context_present: true,
+            gate: 'approval_poll_action',
+            approval_poll: {
+                outcome: 'poll_action_missing',
+                step: 'approve_from_another_device',
+                polls: 0,
+                action_present: false,
+                action_kind: 'none',
+                candidate_count: 0,
+                async_action_count: 2,
+                params_refreshed: false,
+                endpoint: 'bloks/async_action/segredo/',
+                presence: {
+                    number_match_present: true,
+                    async_action_present: true,
+                    poll_action_present: false,
+                    context_data_literal_present: 'segredo'
+                }
+            },
             two_step_verification_context: 'ctx-secreto',
             context_data: 'ctx-secreto'
         })
@@ -220,9 +246,25 @@ describe('live smoke client options', () => {
             caa_stage: 'two_factor',
             screen: 'unavailable',
             methods: ['EMAIL', 'SMS'],
-            step: 'entrypoint',
+            step: 'approve_poll',
             http_status: 404,
-            context_present: true
+            context_present: true,
+            gate: 'approval_poll_action',
+            approval_poll: {
+                outcome: 'poll_action_missing',
+                step: 'approve_from_another_device',
+                polls: 0,
+                action_present: false,
+                action_kind: 'none',
+                candidate_count: 0,
+                async_action_count: 2,
+                params_refreshed: false,
+                presence: {
+                    number_match_present: true,
+                    async_action_present: true,
+                    poll_action_present: false
+                }
+            }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))
     })
