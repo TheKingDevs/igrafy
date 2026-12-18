@@ -20,7 +20,7 @@ push.
 | `basico`       | `login-e-envio.ts`           | Sessão em disco e envio de texto                     |
 | `autenticacao` | `login-caa.ts`               | Preflight e envio de credenciais CAA                 |
 | `autenticacao` | `login-link-assistido.ts`    | Gera link de login assistido e conclui com sessão    |
-| `autenticacao` | `verificacao-2fa.ts`         | Login com código TOTP                                |
+| `autenticacao` | `verificacao-2fa.ts`         | Login com código de segundo fator (SMS/e-mail)       |
 | `autenticacao` | `checagem-de-cadastro.ts`    | Checagens de username, e-mail, telefone e idade      |
 | `autenticacao` | `smoke-ao-vivo.ts`           | Smoke somente leitura: 1 login, perfil, feed e inbox |
 | `sessao`       | `reconexao.ts`               | Reidratação e reconexão                              |

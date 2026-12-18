@@ -17,7 +17,7 @@ import {
     AccountCoordinator,
     AuthCoordinator,
     AuthExtraCoordinator,
-    AuthFlowCoordinator,
+    type AuthFlowCoordinator,
     CollectionsCoordinator,
     CommentsCoordinator,
     DirectThreadActionsCoordinator,
@@ -171,7 +171,6 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private _authExtra?: AuthExtraCoordinator
     private _totp?: TotpCoordinator
     private _signup?: SignupCoordinator
-    private _authFlow?: AuthFlowCoordinator
     private _general?: GeneralCoordinator
     private _message?: MessageCoordinator
     private _threads?: ThreadCoordinator
@@ -277,13 +276,15 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         }))
     }
 
+    /**
+     * The CAA flow shared with `client.auth` and `client.login()`: one
+     * instance per client, so a second factor left pending by `login()`
+     * can be continued here, through `client.auth`, or through the
+     * `selectTwoFactorMethod()`/`submitTwoFactorCode()`/
+     * `awaitTwoFactorApproval()` shortcuts interchangeably.
+     */
     public get authFlow(): AuthFlowCoordinator {
-        return (this._authFlow ??= new AuthFlowCoordinator({
-            api: this.api,
-            context: this.env.context,
-            session: this.env.session,
-            logger: this.env.logger
-        }))
+        return this.auth.authFlow
     }
 
     public get threads(): ThreadCoordinator {
@@ -1265,8 +1266,26 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * to open the number-matching approval flow.
      * @returns The selection; for `AFAD` it includes the number to display.
      */
-    public selectTwoFactorMethod(method: string) {
-        return this.auth.selectTwoFactorMethod(method)
+    public async selectTwoFactorMethod(method: string) {
+        const selection = await this.auth.selectTwoFactorMethod(method)
+        if (selection.logged_in) this.currentState = 'logged_in'
+        return selection
+    }
+
+    /**
+     * Submits the code for the second factor selected with
+     * `selectTwoFactorMethod()` in the pending login, on the same flow
+     * instance that retained the selection state.
+     *
+     * @param code - Code received on the selected channel (EMAIL/SMS).
+     * @returns The submission outcome; `logged_in` is true once the
+     * session was issued and persisted. Without a usable pending submit
+     * context, `gate` names why no request was emitted.
+     */
+    public async submitTwoFactorCode(code: string) {
+        const result = await this.auth.submitTwoFactorCode(code)
+        if (result.logged_in) this.currentState = 'logged_in'
+        return result
     }
 
     /**
@@ -1276,10 +1295,12 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
      * @returns The last polled state; best effort, since Instagram may not
      * expose a dedicated approval endpoint.
      */
-    public awaitTwoFactorApproval(
+    public async awaitTwoFactorApproval(
         options: Parameters<AuthCoordinator['awaitTwoFactorApproval']>[0] = {}
     ) {
-        return this.auth.awaitTwoFactorApproval(options)
+        const result = await this.auth.awaitTwoFactorApproval(options)
+        if (result.logged_in === true) this.currentState = 'logged_in'
+        return result
     }
 
     public async loginBySessionId(sessionId: string): Promise<IGAuthResult> {

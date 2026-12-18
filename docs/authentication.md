@@ -153,9 +153,33 @@ segue consultando até aprovação, negação, expiração, challenge ou timeout
 sem parar como tela alterada após uma única consulta. Os parâmetros do seletor de método ficam retidos durante a espera,
 então outro canal, como `SMS`, continua selecionável na mesma tentativa
 depois de uma espera sem ação utilizável, rejeitada ou expirada.
-Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
-`client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
-`verificationCode`. A seleção só devolve a tela `code_entry` quando há um
+Para `EMAIL` ou `SMS`, selecione o canal e submeta o código recebido pelo
+mesmo cliente, sem repetir a senha:
+
+```ts
+try {
+    await client.login(usuario, senha)
+} catch (error) {
+    if (error instanceof TwoFactorRequired) {
+        const selection = await client.selectTwoFactorMethod('SMS')
+        if (selection.screen === 'code_entry') {
+            const codigo = await pedirCodigoAoUsuario()
+            const result = await client.submitTwoFactorCode(codigo)
+            if (!result.logged_in) console.log(result.gate ?? result.reason)
+        }
+    } else {
+        throw error
+    }
+}
+```
+
+`client.submitTwoFactorCode(codigo)` (também em `client.auth`) roda no mesmo
+fluxo que o `login()` deixou pendente e persiste a sessão quando o código é
+aceito. `client.authFlow` é essa mesma instância compartilhada — nunca um
+fluxo separado —, então `client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`
+continua equivalente para quem já usa a superfície de baixo nível do fluxo.
+Também é possível passar `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` ao `login`
+para já abrir a tela de código, ou repetir `login` com `verificationCode`. A seleção só devolve a tela `code_entry` quando há um
 contexto de envio utilizável retido — o da própria tela de código ou, sem ele,
 o que a resposta da seleção já carregava para a ação de envio. Sem esse
 contexto, a seleção devolve `unavailable` com `gate: 'submit_context'`, flags

@@ -248,6 +248,21 @@ export interface CaaTwoFactorSelection extends CaaTwoFactorOptions {
     readonly approval_poll?: CaaApprovalPollDiagnostic
 }
 
+/** Outcome of submitting the code for the selected second factor. */
+export type CaaTwoFactorSubmitResult = JsonRecord & {
+    readonly logged_in: boolean
+    readonly reason: string
+    readonly screen?: CaaTwoFactorScreen
+    readonly methods?: readonly CaaTwoFactorMethod[]
+    readonly method?: CaaTwoFactorMethod | ''
+    readonly gate?: CaaTwoFactorGate
+    readonly presence?: CaaTwoFactorPresence
+    readonly context_present?: boolean
+    readonly step?: CaaTwoFactorStep
+    readonly http_status?: number
+    readonly result?: JsonRecord
+}
+
 /** Options accepted while waiting for a number-matching approval. */
 export interface CaaTwoFactorApprovalOptions {
     readonly timeoutMs?: number
@@ -2633,16 +2648,20 @@ export class AuthFlowCoordinator {
     }
 
     /** Submit the code for the second factor previously selected. */
-    public async caaSubmitSelectedTwoFactorCode(code: string): Promise<JsonRecord> {
+    public async caaSubmitSelectedTwoFactorCode(code: string): Promise<CaaTwoFactorSubmitResult> {
         try {
             return await this.caaSubmitSelectedTwoFactorCodeStep(code)
         } catch (error) {
-            if (this.recordTwoFactorFailure(error)) return this.twoFactorFailureOutcome()
+            if (this.recordTwoFactorFailure(error)) {
+                return this.twoFactorFailureOutcome() as CaaTwoFactorSubmitResult
+            }
             throw error
         }
     }
 
-    private async caaSubmitSelectedTwoFactorCodeStep(code: string): Promise<JsonRecord> {
+    private async caaSubmitSelectedTwoFactorCodeStep(
+        code: string
+    ): Promise<CaaTwoFactorSubmitResult> {
         const submitContext = this.twoFactorState.submitContext
         if (!submitContext) {
             // Name the gate instead of a generic pending-screen reason:
