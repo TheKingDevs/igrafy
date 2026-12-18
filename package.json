@@ -201,9 +201,9 @@
         "prepack": "npm run build",
         "clean": "node scripts/clean.cjs",
         "build": "npm run clean && npm run build:cjs && npm run build:esm && npm run build:types",
-        "build:cjs": "tsc -p tsconfig.build.cjs.json && tsc-alias -p tsconfig.build.cjs.json",
-        "build:esm": "tsc -p tsconfig.build.esm.json && tsc-alias -p tsconfig.build.esm.json && node scripts/finalize-esm-build.cjs",
-        "build:types": "tsc -p tsconfig.build.types.json && tsc-alias -p tsconfig.build.types.json",
+        "build:cjs": "tsc -p tsconfig.build.cjs.json && tsc-alias -p tsconfig.build.cjs.json -f",
+        "build:esm": "tsc -p tsconfig.build.esm.json && tsc-alias -p tsconfig.build.esm.json -f && node scripts/finalize-esm-build.cjs",
+        "build:types": "tsc -p tsconfig.build.types.json && tsc-alias -p tsconfig.build.types.json -f",
         "typecheck": "tsc --noEmit",
         "lint": "eslint src examples --ext .ts",
         "lint:fix": "eslint src examples --ext .ts --fix",
@@ -214,17 +214,18 @@
         "release:patch": "npm version patch -m \"chore(release): v%s\"",
         "release:minor": "npm version minor -m \"chore(release): v%s\"",
         "release:major": "npm version major -m \"chore(release): v%s\"",
-        "example": "tsx"
+        "example": "tsx",
+        "check:build": "node scripts/check-build.cjs"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
-        "@types/node": "^22.10.0",
-        "eslint": "^10.16.0",
-        "eslint-config-prettier": "^10.1.9",
-        "prettier": "^3.4.2",
+        "@types/node": "^22.20.8",
+        "eslint": "^10.17.0",
+        "eslint-config-prettier": "^10.2.0",
+        "prettier": "^3.10.3",
         "tsc-alias": "^1.9.12",
-        "tsx": "^4.19.2",
-        "typescript": "^5.7.2",
-        "typescript-eslint": "^8.74.0"
+        "tsx": "^4.23.16",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.76.0"
     }
 }
