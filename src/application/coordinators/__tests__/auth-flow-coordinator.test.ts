@@ -193,6 +193,47 @@ const caaPreflightResponses = (): Record<string, JsonRecord> => ({
     'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/': { status: 'ok' }
 })
 
+/** Picker-direct harness whose selection/code-entry responses are queued. */
+const pickerSelectionHarness = (
+    selections: JsonRecord[],
+    codeEntries: JsonRecord[]
+): ReturnType<typeof makeHarness> => {
+    const harness = makeHarness({
+        responseQueue: {
+            [`bloks/async_action/${AP_PICKER_ASYNC}/`]: selections,
+            [`bloks/apps/${AP_CODE_ENTRY}/`]: codeEntries
+        },
+        responses: {
+            [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                status: 'ok',
+                layout: {
+                    bloks_payload: {
+                        action: chainedMap(AP_PICKER, { context_data: 'picker-ctx' })
+                    }
+                }
+            },
+            [`bloks/apps/${AP_PICKER}/`]: {
+                status: 'ok',
+                layout: {
+                    bloks_payload: {
+                        action:
+                            chainedMap(AP_PICKER_ASYNC, { context_data: 'async-ctx' }) +
+                            ' (dqa "channel" "EMAIL") (dqa "channel" "SMS")' +
+                            ` "${AP_APPROVE}"`
+                    }
+                }
+            }
+        }
+    })
+    harness.session.caaAac = 'aac-1'
+    return harness
+}
+
+const screenWithAction = (action: string): JsonRecord => ({
+    status: 'ok',
+    layout: { bloks_payload: { action } }
+})
+
 describe('AuthFlowCoordinator two-step verification', () => {
     it('opens the entrypoint, picker and selected method with session fields', async () => {
         const { coordinator, calls, session } = makeHarness({
@@ -727,6 +768,222 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.equal(selection.screen, 'code_entry')
         assert.equal(selection.context, 'submit-ctx')
         assert.deepEqual(selection.methods, ['EMAIL', 'SMS', 'AFAD'])
+    })
+
+    it('retains the submit context carried only by the SMS selection', async () => {
+        const harness = pickerSelectionHarness(
+            [screenWithAction(chainedContext(AP_CODE_ENTRY_ASYNC, 'selection-submit-ctx'))],
+            [{ status: 'ok' }]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('SMS')
+
+        assert.equal(selection.screen, 'code_entry')
+        assert.equal(selection.method, 'SMS')
+        assert.equal(selection.context, 'selection-submit-ctx')
+        assert.deepEqual(selection.methods, ['EMAIL', 'SMS', 'AFAD'])
+        const codeEntryCall = harness.calls.find(
+            (call) => call.endpoint === `bloks/apps/${AP_CODE_ENTRY}/`
+        )!
+        assert.equal(
+            asRecord(parseParams(codeEntryCall).server_params).context_data,
+            'selection-submit-ctx'
+        )
+        await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        const submit = parseParams(harness.calls.at(-1)!)
+        assert.equal(harness.calls.at(-1)?.endpoint, `bloks/async_action/${AP_CODE_ENTRY_ASYNC}/`)
+        assert.equal(asRecord(submit.server_params).context_data, 'selection-submit-ctx')
+        assert.equal(asRecord(submit.client_input_params).code, '123456')
+    })
+
+    it('reads the submit context only from JSON server_params on the code screen', async () => {
+        const serverParams = JSON.stringify({ context_data: 'screen-submit-ctx' })
+        const harness = pickerSelectionHarness(
+            [screenWithAction(chainedContext(AP_CODE_ENTRY, 'code-ctx'))],
+            [
+                screenWithAction(
+                    `"${AP_CODE_ENTRY_ASYNC}" (f4i (dkc "server_params") ` +
+                        `(dkc ${JSON.stringify(serverParams)}))`
+                )
+            ]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('EMAIL')
+
+        assert.equal(selection.screen, 'code_entry')
+        assert.equal(selection.context, 'screen-submit-ctx')
+        const codeEntryCall = harness.calls.find(
+            (call) => call.endpoint === `bloks/apps/${AP_CODE_ENTRY}/`
+        )!
+        assert.equal(asRecord(parseParams(codeEntryCall).server_params).context_data, 'code-ctx')
+        await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(
+            asRecord(parseParams(harness.calls.at(-1)!).server_params).context_data,
+            'screen-submit-ctx'
+        )
+    })
+
+    it('reads structured JSON pairing the exact app with its parameters', async () => {
+        const harness = pickerSelectionHarness(
+            [
+                {
+                    status: 'ok',
+                    open: {
+                        app_id: AP_CODE_ENTRY,
+                        server_params: { context_data: 'structured-code-ctx' }
+                    },
+                    submit: JSON.stringify({
+                        app_id: AP_CODE_ENTRY_ASYNC,
+                        client_input_params: JSON.stringify({
+                            context_data: 'structured-submit-ctx'
+                        })
+                    }),
+                    foreign: {
+                        app_id: 'com.bloks.www.unrelated.action',
+                        server_params: { context_data: 'foreign-ctx' }
+                    }
+                }
+            ],
+            [{ status: 'ok' }]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('SMS')
+
+        assert.equal(selection.screen, 'code_entry')
+        assert.equal(selection.context, 'structured-submit-ctx')
+        const codeEntryCall = harness.calls.find(
+            (call) => call.endpoint === `bloks/apps/${AP_CODE_ENTRY}/`
+        )!
+        assert.equal(
+            asRecord(parseParams(codeEntryCall).server_params).context_data,
+            'structured-code-ctx'
+        )
+        await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(
+            asRecord(parseParams(harness.calls.at(-1)!).server_params).context_data,
+            'structured-submit-ctx'
+        )
+        assert.ok(!JSON.stringify(harness.calls).includes('foreign-ctx'))
+    })
+
+    it('reports unavailable instead of a ready code screen without submit context', async () => {
+        const harness = pickerSelectionHarness(
+            [
+                screenWithAction(
+                    chainedContext(AP_CODE_ENTRY, 'email-code-ctx') + ' (dqa "channel" "SMS")'
+                ),
+                screenWithAction(chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-submit-ctx'))
+            ],
+            [screenWithAction('(dqa "channel" "SMS")'), { status: 'ok' }]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('EMAIL')
+
+        assert.equal(selection.screen, 'unavailable')
+        assert.equal(selection.method, 'EMAIL')
+        assert.equal(selection.context, '')
+        assert.equal(selection.gate, 'submit_context')
+        assert.deepEqual(selection.methods, ['EMAIL', 'SMS', 'AFAD'])
+        assert.equal(selection.context_present, true)
+        assert.deepEqual(selection.presence, {
+            code_entry_anchor_present: true,
+            code_entry_async_anchor_present: false,
+            challenge_picker_anchor_present: false,
+            approve_anchor_present: false,
+            param_map_present: true,
+            context_data_literal_present: true
+        })
+        assert.equal(selection.reason, 'two-factor navigation stopped at submit_context')
+        assert.ok(!JSON.stringify(selection).includes('email-code-ctx'))
+
+        const callsBeforeSubmit = harness.calls.length
+        const submit = await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(submit.logged_in, false)
+        assert.equal(submit.screen, 'unavailable')
+        assert.equal(submit.method, 'EMAIL')
+        assert.equal(submit.gate, 'submit_context')
+        assert.deepEqual(submit.methods, ['EMAIL', 'SMS', 'AFAD'])
+        assert.deepEqual(submit.presence, selection.presence)
+        assert.equal(harness.calls.length, callsBeforeSubmit)
+
+        // The picker parameters survive the gate: another channel can
+        // still be selected and submitted in the same attempt.
+        const sms = await harness.coordinator.caaSelectTwoFactor('SMS')
+        assert.equal(sms.screen, 'code_entry')
+        assert.equal(sms.context, 'sms-submit-ctx')
+        await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(
+            asRecord(parseParams(harness.calls.at(-1)!).server_params).context_data,
+            'sms-submit-ctx'
+        )
+    })
+
+    it('does not borrow a foreign submit context for a coded channel', async () => {
+        const harness = pickerSelectionHarness(
+            [
+                screenWithAction(
+                    chainedContext(AP_CODE_ENTRY, 'code-ctx') +
+                        ' ' +
+                        chainedContext('com.bloks.www.unrelated.action', 'foreign-ctx')
+                )
+            ],
+            [
+                screenWithAction(
+                    chainedMap(AP_CODE_ENTRY_ASYNC, { screen: 'generic' }) +
+                        ' ' +
+                        chainedContext('com.bloks.www.unrelated.other', 'foreign-ctx-2')
+                )
+            ]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('SMS')
+
+        assert.equal(selection.screen, 'unavailable')
+        assert.equal(selection.gate, 'submit_context')
+        assert.equal(selection.presence?.code_entry_async_anchor_present, true)
+        assert.ok(!JSON.stringify(selection).includes('foreign-ctx'))
+        const callsBeforeSubmit = harness.calls.length
+        const submit = await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(submit.gate, 'submit_context')
+        assert.equal(submit.method, 'SMS')
+        assert.equal(harness.calls.length, callsBeforeSubmit)
+    })
+
+    it('clears the previous channel submit context when switching channels', async () => {
+        const harness = pickerSelectionHarness(
+            [
+                screenWithAction(chainedContext(AP_CODE_ENTRY_ASYNC, 'sms-submit-ctx')),
+                screenWithAction(chainedContext(AP_CODE_ENTRY, 'email-code-ctx'))
+            ],
+            [{ status: 'ok' }, { status: 'ok' }]
+        )
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const sms = await harness.coordinator.caaSelectTwoFactor('SMS')
+        assert.equal(sms.screen, 'code_entry')
+        assert.equal(sms.context, 'sms-submit-ctx')
+
+        const email = await harness.coordinator.caaSelectTwoFactor('EMAIL')
+        assert.equal(email.screen, 'unavailable')
+        assert.equal(email.gate, 'submit_context')
+        assert.equal(email.method, 'EMAIL')
+
+        const callsBeforeSubmit = harness.calls.length
+        const submit = await harness.coordinator.caaSubmitSelectedTwoFactorCode('123456')
+        assert.equal(submit.logged_in, false)
+        assert.equal(submit.method, 'EMAIL')
+        assert.equal(submit.gate, 'submit_context')
+        assert.equal(harness.calls.length, callsBeforeSubmit)
+        assert.ok(
+            !harness.calls
+                .slice(callsBeforeSubmit)
+                .some((call) => JSON.stringify(call).includes('sms-submit-ctx'))
+        )
     })
 
     it('reads the context from a later map in the same action segment', async () => {

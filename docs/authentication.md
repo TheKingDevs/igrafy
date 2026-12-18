@@ -137,7 +137,15 @@ então outro canal, como `SMS`, continua selecionável na mesma tentativa
 depois de uma espera sem ação utilizável, rejeitada ou expirada.
 Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois
 `client.authFlow.caaSubmitSelectedTwoFactorCode(codigo)`, ou repita `login` com
-`verificationCode`.
+`verificationCode`. A seleção só devolve a tela `code_entry` quando há um
+contexto de envio utilizável retido — o da própria tela de código ou, sem ele,
+o que a resposta da seleção já carregava para a ação de envio. Sem esse
+contexto, a seleção devolve `unavailable` com `gate: 'submit_context'`, flags
+de presença da seleção e da tela, método e métodos preservados, e os
+parâmetros do seletor continuam retidos para escolher outro canal na mesma
+tentativa. Enviar um código sem contexto pendente também retorna esse
+diagnóstico nomeado, sem emitir pedido; trocar de canal descarta o contexto
+do canal anterior.
 
 ## TOTP local
 

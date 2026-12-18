@@ -595,7 +595,8 @@ const contextInValue = (value: unknown, depth = 0): string => {
  * string value is a context. A `context_data` found anywhere else in
  * the payload belongs to another action and must never be sent to this
  * screen. Structured JSON that pairs the exact app id with a sibling
- * `context_data` is accepted as a fallback for non-program payloads.
+ * `context_data`, `server_params` or `client_input_params` is accepted
+ * as a fallback for non-program payloads.
  */
 const extractContextData = (result: JsonRecord, appId: string): string => {
     for (const map of chainedParamMaps(result, appId)) {
@@ -605,27 +606,46 @@ const extractContextData = (result: JsonRecord, appId: string): string => {
     return chainedJsonContext(result, appId)
 }
 
-/** Fallback: JSON pairing the exact app id with a sibling `context_data`. */
-const chainedJsonContext = (value: unknown, appId: string): string => {
+/**
+ * Fallback: JSON pairing the exact app id with its own parameters.
+ *
+ * The pairing must be structural: one record carries the exact app id
+ * as a direct value and, as siblings, a literal `context_data` or a
+ * `server_params`/`client_input_params` value (record, static map or
+ * JSON string) holding one. A context nested under some other record
+ * is never borrowed, however close it sits in the payload. JSON text
+ * is decoded and searched the same way, so an encoded action object
+ * counts exactly like its structured form.
+ */
+const chainedJsonContext = (value: unknown, appId: string, depth = 0): string => {
+    if (depth > 8) return ''
     if (isRecord(value)) {
-        const context = value.context_data
-        if (
-            typeof context === 'string' &&
-            context &&
-            Object.values(value).some((entry) => entry === appId)
-        ) {
-            return context
+        if (Object.values(value).some((entry) => entry === appId)) {
+            const direct = value.context_data
+            if (typeof direct === 'string' && direct) return direct
+            for (const key of ['server_params', 'client_input_params'] as const) {
+                const context = contextInValue(value[key])
+                if (context) return context
+            }
         }
         for (const child of Object.values(value)) {
-            const found = chainedJsonContext(child, appId)
+            const found = chainedJsonContext(child, appId, depth + 1)
             if (found) return found
         }
     } else if (Array.isArray(value)) {
         for (const child of value) {
-            const found = chainedJsonContext(child, appId)
+            const found = chainedJsonContext(child, appId, depth + 1)
             if (found) return found
         }
     } else if (typeof value === 'string') {
+        const trimmed = value.trim()
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            const parsed = parseJson(trimmed)
+            if (isRecord(parsed) || Array.isArray(parsed)) {
+                const found = chainedJsonContext(parsed, appId, depth + 1)
+                if (found) return found
+            }
+        }
         const anchor = compact(appId)
         let cursor = 0
         for (;;) {
@@ -748,6 +768,38 @@ const twoFactorPresence = (result: JsonRecord): CaaTwoFactorPresence => {
         context_data_literal_present: text.includes('"context_data"')
     }
 }
+
+/** Presence flags for a step that never reached a second-factor screen. */
+const emptyTwoFactorPresence = (): CaaTwoFactorPresence => ({
+    code_entry_anchor_present: false,
+    code_entry_async_anchor_present: false,
+    challenge_picker_anchor_present: false,
+    approve_anchor_present: false,
+    param_map_present: false,
+    context_data_literal_present: false
+})
+
+/**
+ * Combine the presence flags of the screens that jointly decide one
+ * gate. Selecting a coded channel spans two responses — the selection
+ * itself and the code-entry screen it opens — and the submit context
+ * may legitimately arrive in either, so a missing-context diagnostic
+ * must describe both instead of blaming only the last screen read.
+ */
+const mergeTwoFactorPresence = (
+    first: CaaTwoFactorPresence,
+    second: CaaTwoFactorPresence
+): CaaTwoFactorPresence => ({
+    code_entry_anchor_present: first.code_entry_anchor_present || second.code_entry_anchor_present,
+    code_entry_async_anchor_present:
+        first.code_entry_async_anchor_present || second.code_entry_async_anchor_present,
+    challenge_picker_anchor_present:
+        first.challenge_picker_anchor_present || second.challenge_picker_anchor_present,
+    approve_anchor_present: first.approve_anchor_present || second.approve_anchor_present,
+    param_map_present: first.param_map_present || second.param_map_present,
+    context_data_literal_present:
+        first.context_data_literal_present || second.context_data_literal_present
+})
 
 /**
  * Methods a screen advertises, merged with the ones already known from
@@ -1336,6 +1388,8 @@ export class AuthFlowCoordinator {
         methods: CaaTwoFactorMethod[]
         selectedMethod: CaaTwoFactorMethod | ''
         submitContext: string
+        /** Presence flags of the selection/code-entry screens, for diagnostics. */
+        submitPresence?: CaaTwoFactorPresence
         approvalParams?: JsonRecord
         approvalPoll?: ApprovalPollAction
         /** Best candidate seen, for the diagnostic when it is not invocable. */
@@ -2086,6 +2140,11 @@ export class AuthFlowCoordinator {
     private async caaPrepareTwoFactorSteps(contexts: CaaTwoFactorContexts = {}): Promise<boolean> {
         const { session, context } = this.deps
         this.twoFactorGate = undefined
+        // Re-navigating to the picker invalidates any code screen an
+        // earlier selection opened: its submit context must never be
+        // reused for a channel chosen after this prepare.
+        this.twoFactorState.submitContext = ''
+        this.twoFactorState.submitPresence = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
@@ -2241,6 +2300,12 @@ export class AuthFlowCoordinator {
                 reason: `unsupported two-factor method: ${method}`
             }
         }
+        // Choosing a channel replaces whatever code screen an earlier
+        // selection opened. Drop its submit context up front so a
+        // failed or context-less selection can never submit a code
+        // against the previous channel's screen.
+        this.twoFactorState.submitContext = ''
+        this.twoFactorState.submitPresence = undefined
         if (!this.twoFactorState.pickerParams && !(await this.caaPrepareTwoFactor(contexts))) {
             const failure = this.twoFactorFailure
             return {
@@ -2260,6 +2325,7 @@ export class AuthFlowCoordinator {
                       : 'missing two-step verification contexts'
             }
         }
+        this.twoFactorGate = undefined
 
         const selection = await this.twoFactorRequest(
             'challenge_picker_async',
@@ -2270,6 +2336,7 @@ export class AuthFlowCoordinator {
             }
         )
         this.twoFactorState.selectedMethod = selected as CaaTwoFactorMethod
+        this.twoFactorState.methods = methodsFrom(selection, this.twoFactorState.methods)
 
         if (selected === 'AFAD') {
             const approvalParams = extractParamMap(
@@ -2285,6 +2352,7 @@ export class AuthFlowCoordinator {
                     number_match: '',
                     context: '',
                     logged_in: false,
+                    context_present: this.twoFactorContextPresent(),
                     reason: 'missing approve_from_another_device parameters'
                 }
             }
@@ -2345,17 +2413,29 @@ export class AuthFlowCoordinator {
         this.twoFactorState.approvalCandidate = undefined
         this.twoFactorState.approvalPollAmbiguous = false
         this.twoFactorState.numberMatch = ''
-        const codedContext =
-            extractContextData(selection, AP_2SV_CODE_ENTRY_ASYNC) ||
-            extractContextData(selection, AP_2SV_CODE_ENTRY)
+        // The selection response can carry two distinct contexts: the
+        // code-entry screen's own and the submit action's. Read them
+        // separately and retain the submit candidate — using it to
+        // open the screen and then discarding it left the submit with
+        // no context whenever the screen response did not repeat it,
+        // while the selection still declared the screen ready.
+        const selectionSubmitContext = extractContextData(selection, AP_2SV_CODE_ENTRY_ASYNC)
+        const selectionCodeContext = extractContextData(selection, AP_2SV_CODE_ENTRY)
+        const codedContext = selectionCodeContext || selectionSubmitContext
         if (!codedContext) {
+            const presence = twoFactorPresence(selection)
+            this.twoFactorState.submitPresence = presence
+            this.twoFactorGate = { gate: 'code_entry_context', presence }
             return {
                 screen: 'unavailable',
-                methods: this.twoFactorState.methods,
+                methods: [...this.twoFactorState.methods],
                 method: selected as CaaTwoFactorMethod,
                 number_match: '',
                 context: '',
                 logged_in: false,
+                context_present: this.twoFactorContextPresent(),
+                gate: 'code_entry_context',
+                presence: { ...presence },
                 reason: 'missing code_entry parameters'
             }
         }
@@ -2373,18 +2453,48 @@ export class AuthFlowCoordinator {
                 }
             }
         )
-        const submitContext = extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC)
+        this.twoFactorState.methods = methodsFrom(codeEntryResult, this.twoFactorState.methods)
+        const presence = mergeTwoFactorPresence(
+            twoFactorPresence(selection),
+            twoFactorPresence(codeEntryResult)
+        )
+        this.twoFactorState.submitPresence = presence
+        // The screen's own submit context wins when it carries one;
+        // otherwise the candidate retained from the selection is the
+        // context this channel was issued with.
+        const submitContext =
+            extractContextData(codeEntryResult, AP_2SV_CODE_ENTRY_ASYNC) || selectionSubmitContext
+        if (!submitContext) {
+            // Never declare a code screen ready without a usable
+            // submit context: the caller would collect a code that
+            // cannot be sent. The picker parameters stay retained, so
+            // another channel can still be chosen in this attempt.
+            this.twoFactorState.submitContext = ''
+            this.twoFactorGate = { gate: 'submit_context', presence }
+            return {
+                screen: 'unavailable',
+                methods: [...this.twoFactorState.methods],
+                method: selected as CaaTwoFactorMethod,
+                number_match: '',
+                context: '',
+                logged_in: false,
+                context_present: this.twoFactorContextPresent(),
+                gate: 'submit_context',
+                presence: { ...presence },
+                reason: 'two-factor navigation stopped at submit_context'
+            }
+        }
         this.twoFactorState.submitContext = submitContext
+        this.twoFactorGate = undefined
         return {
             screen: 'code_entry',
-            methods: this.twoFactorState.methods,
+            methods: [...this.twoFactorState.methods],
             method: selected as CaaTwoFactorMethod,
             number_match: '',
             context: submitContext,
             logged_in: false,
-            reason: submitContext
-                ? 'verification code required'
-                : 'missing code_entry_async context_data'
+            context_present: this.twoFactorContextPresent(),
+            reason: 'verification code required'
         }
     }
 
@@ -2401,7 +2511,23 @@ export class AuthFlowCoordinator {
     private async caaSubmitSelectedTwoFactorCodeStep(code: string): Promise<JsonRecord> {
         const submitContext = this.twoFactorState.submitContext
         if (!submitContext) {
-            return { logged_in: false, reason: 'no pending two-step verification code screen' }
+            // Name the gate instead of a generic pending-screen reason:
+            // the caller can tell a selection that never produced a
+            // usable submit context (and which channel it was for)
+            // from a code the server rejected. Presence flags only —
+            // no context value is retained in the outcome.
+            const presence = this.twoFactorState.submitPresence ?? emptyTwoFactorPresence()
+            this.twoFactorGate = { gate: 'submit_context', presence }
+            return {
+                logged_in: false,
+                screen: 'unavailable',
+                methods: [...this.twoFactorState.methods],
+                method: this.twoFactorState.selectedMethod,
+                gate: 'submit_context',
+                presence: { ...presence },
+                context_present: this.twoFactorContextPresent(),
+                reason: 'two-factor navigation stopped at submit_context'
+            }
         }
         const { session, context } = this.deps
         const result = await this.twoFactorRequest(
@@ -2425,6 +2551,12 @@ export class AuthFlowCoordinator {
             }
         )
         const loggedIn = this.applyLoginResponse(result)
+        if (loggedIn) {
+            // The pending code screen is consumed by the login; its
+            // context must not outlive the attempt it belonged to.
+            this.twoFactorState.submitContext = ''
+            this.twoFactorState.submitPresence = undefined
+        }
         return { logged_in: loggedIn, reason: '', result }
     }
 
@@ -2657,6 +2789,10 @@ export class AuthFlowCoordinator {
     ): Promise<JsonRecord> {
         const { session, context } = this.deps
         this.twoFactorGate = undefined
+        // This direct profile-code path supersedes any picker-selected
+        // code screen; its submit context is no longer pending.
+        this.twoFactorState.submitContext = ''
+        this.twoFactorState.submitPresence = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
