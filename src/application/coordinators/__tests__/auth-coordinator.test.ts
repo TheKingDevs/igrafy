@@ -288,6 +288,82 @@ describe('AuthCoordinator CAA login', () => {
         assert.ok(!calls.includes('accounts/login/'))
     })
 
+    it('submits the selected SMS/EMAIL code through the public API on the login flow', async () => {
+        const entrypoint = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+        const picker = 'com.bloks.www.ap.two_step_verification.challenge_picker'
+        const pickerAsync = 'com.bloks.www.bloks.ap.two_step_verification.challenge_picker.async'
+        const codeEntry = 'com.bloks.www.ap.two_step_verification.code_entry'
+        const codeEntryAsync = 'com.bloks.www.ap.two_step_verification.code_entry_async'
+        const chainedMap = (appId: string, context: string): string =>
+            `"${appId}" (f4i (dkc "context_data") (dkc "${context}"))`
+        const chainedContext = (appId: string, context: string): string =>
+            `"${appId}" (f4i (dkc "server_params") ` +
+            `(dkc (f4i (dkc "context_data") (dkc "${context}"))))`
+        const screen = (action: string): JsonRecord => ({
+            status: 'ok',
+            layout: { bloks_payload: { action } }
+        })
+
+        for (const method of ['SMS', 'EMAIL'] as const) {
+            const session = makeSession()
+            const context = makeContext(session, encryptionHeaders())
+            const calls: string[] = []
+            const responses = caaPreflight()
+            responses[
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'
+            ] = screen(chainedContext(entrypoint, 'entry-ctx'))
+            responses[`bloks/async_action/${entrypoint}/`] = screen(
+                chainedMap(picker, 'picker-ctx')
+            )
+            responses[`bloks/apps/${picker}/`] = screen(
+                chainedMap(pickerAsync, 'async-ctx') +
+                    ' (dqa "channel" "EMAIL") (dqa "channel" "SMS")'
+            )
+            responses[`bloks/async_action/${pickerAsync}/`] = screen(
+                chainedContext(codeEntryAsync, `submit-ctx-${method.toLowerCase()}`)
+            )
+            responses[`bloks/apps/${codeEntry}/`] = { status: 'ok' }
+            responses[`bloks/async_action/${codeEntryAsync}/`] = {
+                layout: { bloks_payload: { action: loginAction() } }
+            }
+            const api = makeApi(responses, calls)
+            let persists = 0
+            const coordinator = new AuthCoordinator({
+                api,
+                context,
+                session,
+                logger,
+                persist: async () => {
+                    persists += 1
+                },
+                clearPersistence: async () => undefined,
+                importSettings: async () => undefined
+            })
+
+            await assert.rejects(
+                () => coordinator.login('tester', 'secret'),
+                (error: unknown) => error instanceof TwoFactorRequired
+            )
+            // One shared flow instance carries the pending state.
+            assert.equal(coordinator.authFlow, coordinator.authFlow)
+
+            const selection = await coordinator.selectTwoFactorMethod(method)
+            assert.equal(selection.screen, 'code_entry')
+            assert.equal(selection.method, method)
+
+            const submit = await coordinator.submitTwoFactorCode('123456')
+            assert.equal(submit.logged_in, true)
+            assert.equal(session.userId, '42')
+            assert.equal(session.cookies.sessionid, 'caa-session')
+            assert.ok(persists >= 1)
+            assert.deepEqual(calls.slice(-3), [
+                `bloks/async_action/${pickerAsync}/`,
+                `bloks/apps/${codeEntry}/`,
+                `bloks/async_action/${codeEntryAsync}/`
+            ])
+        }
+    })
+
     it('propagates CAA failures without an unconditional legacy fallback', async () => {
         const session = makeSession()
         const context = makeContext(session, encryptionHeaders())

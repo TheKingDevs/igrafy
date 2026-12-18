@@ -131,6 +131,33 @@ describe('IGClient', () => {
         )
     })
 
+    it('shares one authFlow with auth and submits two-factor codes publicly', async () => {
+        let fetches = 0
+        const client = new IGClient(
+            {
+                sessionStore: new MemorySessionStore(),
+                fetchImpl: async () => {
+                    fetches += 1
+                    return new Response('{}')
+                },
+                realtime: { autoConnect: false }
+            },
+            createNoopLogger()
+        )
+
+        // The pending-login state lives in exactly one flow instance,
+        // reachable identically through every public entry point.
+        assert.equal(client.authFlow, client.auth.authFlow)
+        assert.equal(client.authFlow, client.authFlow)
+
+        // No pending selection: the public submit names the gate and
+        // emits no request instead of reading a separate empty state.
+        const submit = await client.submitTwoFactorCode('123456')
+        assert.equal(submit.logged_in, false)
+        assert.equal(submit.gate, 'submit_context')
+        assert.equal(fetches, 0)
+    })
+
     it('normalizes quoted RUR values on import', async () => {
         const client = new IGClient(
             {

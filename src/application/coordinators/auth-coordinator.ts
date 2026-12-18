@@ -44,6 +44,7 @@ import { AuthFlowCoordinator } from './auth-flow-coordinator.js'
 import type {
     CaaTwoFactorApprovalOptions,
     CaaTwoFactorSelection,
+    CaaTwoFactorSubmitResult,
     UsdidRegistrationOutcome
 } from './auth-flow-coordinator.js'
 import { LoginLinkService } from './login-link-service.js'
@@ -156,8 +157,14 @@ export class AuthCoordinator {
         }
     }
 
-    /** Shared CAA flow, kept alive so a pending second factor can be resumed. */
-    private get authFlow(): AuthFlowCoordinator {
+    /**
+     * Shared CAA flow, kept alive so a pending second factor can be resumed.
+     * This is the same instance `login()` drives and `client.authFlow`
+     * exposes: state retained by a pending login (picker parameters, the
+     * selected channel's submit context, the approval action) is visible
+     * through every entry point, never split across instances.
+     */
+    public get authFlow(): AuthFlowCoordinator {
         this.flow ??= new AuthFlowCoordinator({
             api: this.deps.api,
             context: this.deps.context,
@@ -170,6 +177,19 @@ export class AuthCoordinator {
     /** Choose a second factor for the pending CAA login. */
     public selectTwoFactorMethod(method: string): Promise<CaaTwoFactorSelection> {
         return this.authFlow.caaSelectTwoFactor(method)
+    }
+
+    /**
+     * Submit the code for the second factor selected with
+     * `selectTwoFactorMethod()` in the pending CAA login. Runs on the
+     * same flow instance the login retained its state in; a successful
+     * submission persists the session. Without a usable pending submit
+     * context the result names the gate instead of emitting a request.
+     */
+    public async submitTwoFactorCode(code: string): Promise<CaaTwoFactorSubmitResult> {
+        const result = await this.authFlow.caaSubmitSelectedTwoFactorCode(code)
+        if (result.logged_in) await this.deps.persist()
+        return result
     }
 
     /** Wait for a number-matching approval started by a CAA login. */
