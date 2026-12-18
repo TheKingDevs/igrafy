@@ -47,7 +47,7 @@ import { GraphQlApi } from '@infra/http/graphql-api.js'
 import { ConsoleLogger } from '@infra/logging/console-logger.js'
 import type { IGClientOptions } from '@domain/types/client.js'
 import { resolveRetryConfig } from '@domain/types/client.js'
-import type { SessionData } from '@domain/types/session.js'
+import type { SessionData, SessionStore } from '@domain/types/session.js'
 import type { DeviceSettings } from '@domain/types/device.js'
 import {
     buildUserAgent,
@@ -107,11 +107,31 @@ export function createIGClientDependencies(
     // Single source for pacing, retry and transport tuning: `retryConfig`
     // wins over the legacy flat options, which only fill the gaps.
     const retry = resolveRetryConfig(options)
-    const store = options.sessionStore
+    const store: SessionStore = options.sessionStore
         ? createSessionStore(options.sessionStore, options.sessionPath)
         : options.sessionPath
           ? new FileSessionStore(options.sessionPath)
           : new MemorySessionStore()
+    // Ownership decides what `client.close()` may release: a store or
+    // fetch injected as an instance belongs to the caller, while the
+    // built-in transport (always, for `native-http2`) and a store created
+    // from a kind name/path are ours to close.
+    const ownsStore = typeof options.sessionStore !== 'object'
+    const ownedFetch =
+        retry.httpTransport === 'native-http2'
+            ? createHttp2FetchImpl({
+                  timeoutMs: retry.requestTimeout,
+                  allowPrivateHosts: options.allowPrivateHosts,
+                  resolver: options.dnsResolver,
+                  proxyUrl: retry.proxy
+              })
+            : options.fetchImpl
+              ? undefined
+              : createPinnedFetch({
+                    allowPrivateHosts: options.allowPrivateHosts,
+                    resolver: options.dnsResolver,
+                    proxyUrl: retry.proxy
+                })
     const context: RequestContext = {
         domain: options.domain ?? IG_API_CONSTANTS.apiDomain,
         locale,
@@ -125,20 +145,7 @@ export function createIGClientDependencies(
         cookieScopes: session.cookieScopes,
         token: '',
         logger,
-        fetchImpl:
-            retry.httpTransport === 'native-http2'
-                ? createHttp2FetchImpl({
-                      timeoutMs: retry.requestTimeout,
-                      allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver,
-                      proxyUrl: retry.proxy
-                  })
-                : (options.fetchImpl ??
-                  createPinnedFetch({
-                      allowPrivateHosts: options.allowPrivateHosts,
-                      resolver: options.dnsResolver,
-                      proxyUrl: retry.proxy
-                  })),
+        fetchImpl: ownedFetch ?? (options.fetchImpl as typeof fetch),
         proxyUrl: retry.proxy,
         delayRange: normalizeDelayRange(retry.delayRange) ?? DEFAULT_LOGIN_PACING_DELAY_RANGE,
         postLoginDelayRange:
@@ -168,7 +175,11 @@ export function createIGClientDependencies(
     const api = new PrivateApi(context)
     const publicApi = new PublicApi(context)
     const graphqlApi = new GraphQlApi(context, api)
-    return { env, api, publicApi, graphqlApi }
+    const closeOwnedResources = async (): Promise<void> => {
+        ownedFetch?.close()
+        if (ownsStore) await store.close?.()
+    }
+    return { env, api, publicApi, graphqlApi, closeOwnedResources }
 }
 
 /**

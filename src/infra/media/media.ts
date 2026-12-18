@@ -250,7 +250,7 @@ const openMediaUrl = async (
     // only to the validated addresses. An injected custom fetch is a
     // trusted override outside that guarantee; redirect destinations
     // are still validated below either way.
-    const transport =
+    const ownedTransport =
         fetchImpl === fetch || isPinnedFetch(fetchImpl)
             ? createPinnedFetch({
                   allowPrivateHosts,
@@ -258,7 +258,8 @@ const openMediaUrl = async (
                   allowHttpDowngrade: options.allowHttpDowngrade,
                   keepAlive: false
               })
-            : fetchImpl
+            : undefined
+    const transport = ownedTransport ?? fetchImpl
     const timeoutMs = options.timeoutMs ?? 30_000
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -275,70 +276,91 @@ const openMediaUrl = async (
     const onCallerAbort = (): void => controller.abort(options.signal?.reason)
     if (options.signal?.aborted) onCallerAbort()
     else options.signal?.addEventListener('abort', onCallerAbort, { once: true })
-    let redirects = 0
-    let response: Response
-    for (;;) {
-        armIdleTimer()
-        response = await transport(current.toString(), {
-            redirect: 'manual',
-            signal: controller.signal
-        })
-        armIdleTimer()
-        if (response.status >= 300 && response.status < 400 && response.headers.has('location')) {
-            if (redirects >= (options.maxRedirects ?? 3)) {
-                await response.body?.cancel().catch(() => undefined)
-                throw new Error(`Media download exceeded ${options.maxRedirects ?? 3} redirects`)
-            }
-            let next: URL
-            try {
-                next = assertSafeHttpUrl(
-                    new URL(response.headers.get('location') ?? '', current).toString(),
-                    { requireHttps: false, allowPrivateHosts }
-                )
-            } catch (error) {
-                await response.body?.cancel().catch(() => undefined)
-                throw error
-            }
+    const dispose = (): void => {
+        if (timer) clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onCallerAbort)
+        // The per-download pinned transport is ours: release its sockets
+        // (proxy tunnels included) instead of leaving them to the caller,
+        // who never sees this transport.
+        ownedTransport?.close()
+    }
+    try {
+        let redirects = 0
+        let response: Response
+        for (;;) {
+            armIdleTimer()
+            response = await transport(current.toString(), {
+                redirect: 'manual',
+                signal: controller.signal
+            })
+            armIdleTimer()
             if (
-                current.protocol === 'https:' &&
-                next.protocol === 'http:' &&
-                !options.allowHttpDowngrade &&
-                !allowPrivateHosts
+                response.status >= 300 &&
+                response.status < 400 &&
+                response.headers.has('location')
             ) {
+                if (redirects >= (options.maxRedirects ?? 3)) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw new Error(
+                        `Media download exceeded ${options.maxRedirects ?? 3} redirects`
+                    )
+                }
+                let next: URL
+                try {
+                    next = assertSafeHttpUrl(
+                        new URL(response.headers.get('location') ?? '', current).toString(),
+                        { requireHttps: false, allowPrivateHosts }
+                    )
+                } catch (error) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw error
+                }
+                if (
+                    current.protocol === 'https:' &&
+                    next.protocol === 'http:' &&
+                    !options.allowHttpDowngrade &&
+                    !allowPrivateHosts
+                ) {
+                    await response.body?.cancel().catch(() => undefined)
+                    throw new UrlGuardError(
+                        `HTTPS downgrade redirect is not allowed: ${next.hostname}`
+                    )
+                }
                 await response.body?.cancel().catch(() => undefined)
-                throw new UrlGuardError(`HTTPS downgrade redirect is not allowed: ${next.hostname}`)
+                current = next
+                redirects += 1
+                continue
             }
+            break
+        }
+        if (!response.ok) {
             await response.body?.cancel().catch(() => undefined)
-            current = next
-            redirects += 1
-            continue
+            throw new Error(`Failed to download media: ${response.status} ${current.host}`)
         }
-        break
-    }
-    if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined)
-        throw new Error(`Failed to download media: ${response.status} ${current.host}`)
-    }
-    const mimeTypeFromHeader = response.headers.get('content-type')?.split(';')[0]?.toLowerCase()
-    if (
-        mimeTypeFromHeader &&
-        !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
-        !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
-        mimeTypeFromHeader !== 'application/octet-stream'
-    ) {
-        await response.body?.cancel().catch(() => undefined)
-        throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
-    }
-    return {
-        response,
-        current,
-        mimeTypeFromHeader,
-        armIdleTimer,
-        signal: controller.signal,
-        dispose: () => {
-            if (timer) clearTimeout(timer)
-            options.signal?.removeEventListener('abort', onCallerAbort)
+        const mimeTypeFromHeader = response.headers
+            .get('content-type')
+            ?.split(';')[0]
+            ?.toLowerCase()
+        if (
+            mimeTypeFromHeader &&
+            !MEDIA_MIME_PREFIXES.some((prefix) => mimeTypeFromHeader.startsWith(prefix)) &&
+            !DOCUMENT_MIME_TYPES.has(mimeTypeFromHeader) &&
+            mimeTypeFromHeader !== 'application/octet-stream'
+        ) {
+            await response.body?.cancel().catch(() => undefined)
+            throw new TypeError(`Unsupported media content type: ${mimeTypeFromHeader}`)
         }
+        return {
+            response,
+            current,
+            mimeTypeFromHeader,
+            armIdleTimer,
+            signal: controller.signal,
+            dispose
+        }
+    } catch (error) {
+        dispose()
+        throw error
     }
 }
 

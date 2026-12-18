@@ -365,6 +365,24 @@ interface HopResult {
  * proxy resolves DNS itself and is outside this transport's pinning
  * guarantee, like any injected custom fetch.
  */
+/**
+ * One-shot agent that hands the request its proxy tunnel socket.
+ *
+ * `agent: false` plus a request-level `createConnection` does not do
+ * this: Node only honours `createConnection` when no agent is given, so
+ * the request silently connects directly to the origin and the tunnel
+ * socket sits idle holding the event loop open. Overriding the agent's
+ * own `createConnection` is the wiring Node actually uses, and a
+ * dedicated non-pooling agent keeps the tunnel out of every pool.
+ */
+const tunnelAgent = (isHttps: boolean, socket: Socket): HttpAgent | HttpsAgent => {
+    const agent = isHttps
+        ? new HttpsAgent({ keepAlive: false })
+        : new HttpAgent({ keepAlive: false })
+    agent.createConnection = (() => socket) as typeof agent.createConnection
+    return agent
+}
+
 export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch => {
     const maxRedirects = options.maxRedirects ?? 20
     const keepAlive = options.keepAlive ?? true
@@ -373,6 +391,16 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
     // `undefined` means "environment parity may apply"; an empty string is
     // an explicit disable set through `setProxy()`.
     let explicitProxy: string | undefined = options.proxyUrl
+    // Proxy tunnels bypass the agent pools (`agent: false`), so destroying
+    // the agents alone would leave their sockets holding the event loop
+    // open after the response. Track every tunnel socket (raw and the TLS
+    // socket layered over it) so `close()` can tear them down too.
+    const tunnelSockets = new Set<Socket>()
+    const trackTunnelSocket = (socket: Socket): Socket => {
+        tunnelSockets.add(socket)
+        socket.once('close', () => tunnelSockets.delete(socket))
+        return socket
+    }
 
     const performHop = async (
         prepared: PreparedRequest,
@@ -402,25 +430,29 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
             ) {
                 throw new UrlGuardError(`Private or reserved host is not allowed: ${url.hostname}`)
             }
-            tunnelSocket = await openProxyTunnel(
-                proxyUrl,
-                { host, port: url.port ? Number(url.port) : isHttps ? 443 : 80 },
-                {
-                    signal: prepared.signal,
-                    rejectUnauthorized: options.rejectUnauthorized,
-                    ca: options.ca
-                }
+            tunnelSocket = trackTunnelSocket(
+                await openProxyTunnel(
+                    proxyUrl,
+                    { host, port: url.port ? Number(url.port) : isHttps ? 443 : 80 },
+                    {
+                        signal: prepared.signal,
+                        rejectUnauthorized: options.rejectUnauthorized,
+                        ca: options.ca
+                    }
+                )
             )
             if (isHttps) {
                 const rawSocket = tunnelSocket
                 tunnelSocket = await new Promise<Socket>((resolve, reject) => {
-                    const tlsSocket = tlsConnect({
-                        socket: rawSocket,
-                        servername: isIpLiteral(host) ? undefined : host,
-                        ALPNProtocols: ['http/1.1'],
-                        rejectUnauthorized: options.rejectUnauthorized ?? true,
-                        ca: options.ca
-                    })
+                    const tlsSocket = trackTunnelSocket(
+                        tlsConnect({
+                            socket: rawSocket,
+                            servername: isIpLiteral(host) ? undefined : host,
+                            ALPNProtocols: ['http/1.1'],
+                            rejectUnauthorized: options.rejectUnauthorized ?? true,
+                            ca: options.ca
+                        })
+                    )
                     const onAbort = (): void => {
                         tlsSocket.destroy(
                             prepared.signal?.reason instanceof Error
@@ -461,9 +493,13 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
             path: `${url.pathname}${url.search}`,
             method,
             headers: requestHeaders,
-            agent: tunnelSocket ? false : isHttps ? httpsAgent : httpAgent,
+            agent: tunnelSocket
+                ? tunnelAgent(isHttps, tunnelSocket)
+                : isHttps
+                  ? httpsAgent
+                  : httpAgent,
             ...(tunnelSocket
-                ? { createConnection: () => tunnelSocket as Socket }
+                ? {}
                 : { lookup: pinnedLookup(addresses ?? []) as RequestOptions['lookup'] }),
             ...(isHttps && !isIpLiteral(url.hostname)
                 ? { servername: normalizeHost(url.hostname) }
@@ -477,6 +513,15 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
         return new Promise<HopResult>((resolve, reject) => {
             const request = doRequest(requestOptions, (incoming) => {
                 const status = incoming.statusCode ?? 0
+                if (tunnelSocket) {
+                    // Tunnels are never pooled, so nothing may keep the
+                    // socket once the body is consumed or abandoned:
+                    // a keep-alive origin would otherwise hold the
+                    // process open long after the response finished.
+                    const tunnel = tunnelSocket
+                    incoming.once('end', () => tunnel.destroy())
+                    incoming.once('close', () => tunnel.destroy())
+                }
                 resolve({
                     response: responseFromIncoming(incoming, url, false, method),
                     status,
@@ -493,7 +538,10 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
             // The error handler must exist before any destroy() call, or
             // an already-aborted signal crashes the process with an
             // unhandled 'error' event instead of rejecting.
-            request.once('error', reject)
+            request.once('error', (error) => {
+                tunnelSocket?.destroy()
+                reject(error)
+            })
             if (prepared.signal) {
                 if (prepared.signal.aborted) {
                     onAbort()
@@ -585,6 +633,8 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
     marked.close = (): void => {
         if (httpAgent) httpAgent.destroy()
         if (httpsAgent) httpsAgent.destroy()
+        for (const socket of tunnelSockets) socket.destroy()
+        tunnelSockets.clear()
     }
     marked.setProxy = (proxyUrl?: string): void => {
         explicitProxy = proxyUrl ?? ''
@@ -599,6 +649,10 @@ export const createPinnedFetch = (options: PinnedFetchOptions = {}): PinnedFetch
 
 /** A pinned fetch with pool cleanup and a mutable explicit proxy. */
 export type PinnedFetch = typeof fetch & {
+    /**
+     * Destroy pooled agent sockets and any live proxy tunnel sockets.
+     * Idempotent; later requests reconnect lazily.
+     */
     close(): void
     /** Set the explicit proxy; `undefined` disables proxying entirely. */
     setProxy(proxyUrl?: string): void

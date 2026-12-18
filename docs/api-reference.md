@@ -60,6 +60,7 @@ Construtor: `new IGClient(options?: IGClientOptions, logger?: Logger)`.
 | `init()`                                                                            | Hidrata sessão/dispositivo sem rede                                                  |
 | `connect()`                                                                         | Conecta realtime quando habilitado                                                   |
 | `disconnect()`                                                                      | Encerra MQTT sem fazer logout                                                        |
+| `close()` / `dispose()`                                                             | Libera realtime, pools/sessões HTTP e túneis para o processo terminar (idempotente)  |
 | `login(username, password, options?)`                                               | Login com senha (2FA via opções)                                                     |
 | `loginBySessionId(sessionId)`                                                       | Restaura sessão sem senha                                                            |
 | `createLoginLink(options?)`                                                         | Cria link de login assistido (Chrome/WebView/app)                                    |

@@ -31,7 +31,7 @@ async function main(): Promise<void> {
     await client.markOnline()
     await client.realtime.typing(threadId, true)
 
-    process.once('SIGINT', () => void client.disconnect())
+    process.once('SIGINT', () => void client.close())
 }
 
 void main()

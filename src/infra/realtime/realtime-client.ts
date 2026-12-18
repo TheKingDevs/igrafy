@@ -19,7 +19,12 @@ import {
 } from './packets.js'
 import { foregroundStateDescriptors, writeThriftObject, type ThriftValue } from './thrift.js'
 import { SocketMqttTransport, type MqttTransport } from './transport.js'
-import { ReconnectPolicy, reconnectDelay, resolveReconnectOptions } from './reconnect.js'
+import {
+    ReconnectPolicy,
+    reconnectWait,
+    resolveReconnectOptions,
+    type ReconnectWait
+} from './reconnect.js'
 
 export interface IGRealtimeClientOptions {
     readonly reconnect?: IGRealtimeOptions
@@ -53,6 +58,7 @@ export class IGRealtimeClient extends EventEmitter {
     private isConnected = false
     private intentionalDisconnect = false
     private reconnecting: Promise<void> | null = null
+    private reconnectBackoff: ReconnectWait | null = null
     private packetId = 0
     private readLoopRunning = false
     private pingTimer: ReturnType<typeof setInterval> | undefined
@@ -100,6 +106,7 @@ export class IGRealtimeClient extends EventEmitter {
 
     public async disconnect(): Promise<void> {
         this.intentionalDisconnect = true
+        this.reconnectBackoff?.wake()
         this.stopReadLoop()
         if (this.reconnecting) await this.reconnecting.catch(() => undefined)
         if (this.isConnected) await this.transport.send(DISCONNECT_PACKET).catch(() => undefined)
@@ -246,7 +253,11 @@ export class IGRealtimeClient extends EventEmitter {
                 error: lastError.message
             })
             const wait = this.reconnectPolicy.delayForNext()
-            if (wait) await reconnectDelay(wait)
+            if (wait) {
+                this.reconnectBackoff = reconnectWait(wait)
+                await this.reconnectBackoff.promise
+                this.reconnectBackoff = null
+            }
             if (this.intentionalDisconnect) return
             try {
                 await this.establishConnection('realtime_reconnected')

@@ -285,64 +285,70 @@ async function main(): Promise<void> {
     }
     const authMode: LiveSmokeReport['authMode'] = sessionId ? 'session' : 'password'
     const client = new IGClient(liveSmokeClientOptions())
-    const steps: LiveSmokeStepResult[] = []
-    const requests: string[] = []
-    // Sequência sanitizada de requests (rótulo fechado + status): nomeia
-    // o passo exato de um status inesperado sem reter endpoint livre,
-    // corpo, usuário ou token. Corpos nunca são capturados aqui.
-    client.on('raw_response', (event) => {
-        requests.push(`${liveSmokeRequestLabel(event.endpoint)}:${event.status}`)
-    })
-    const run = async (
-        stage: LiveSmokeStage,
-        action: () => Promise<number | undefined>
-    ): Promise<boolean> => {
-        try {
-            const count = await action()
-            steps.push({ stage, kind: 'ok', ...(count !== undefined ? { count } : {}) })
-            return true
-        } catch (error) {
-            steps.push(classifyLiveSmokeError(stage, error))
-            return false
-        }
-    }
-
-    // Uma única tentativa de login; sem retry automático de 429.
-    const loggedIn = await run('login', async () => {
-        if (sessionId) await client.loginBySessionId(sessionId)
-        else {
-            await client.login(username as string, password as string, '', {
-                postLoginFlow: false
-            })
-        }
-        return undefined
-    })
-    if (loggedIn) {
-        const profileOk = await run('profile', async () => {
-            await client.account.accountInfo()
-            return undefined
+    try {
+        const steps: LiveSmokeStepResult[] = []
+        const requests: string[] = []
+        // Sequência sanitizada de requests (rótulo fechado + status): nomeia
+        // o passo exato de um status inesperado sem reter endpoint livre,
+        // corpo, usuário ou token. Corpos nunca são capturados aqui.
+        client.on('raw_response', (event) => {
+            requests.push(`${liveSmokeRequestLabel(event.endpoint)}:${event.status}`)
         })
-        if (profileOk) {
-            const feedOk = await run('feed', async () =>
-                countFeedItems(await client.auth.getTimelineFeed({ reason: 'pull_to_refresh' }))
-            )
-            if (feedOk) {
-                await run('inbox', async () => {
-                    const [threads] = await client.threads.threadsChunk()
-                    return threads.length
-                })
+        const run = async (
+            stage: LiveSmokeStage,
+            action: () => Promise<number | undefined>
+        ): Promise<boolean> => {
+            try {
+                const count = await action()
+                steps.push({ stage, kind: 'ok', ...(count !== undefined ? { count } : {}) })
+                return true
+            } catch (error) {
+                steps.push(classifyLiveSmokeError(stage, error))
+                return false
             }
         }
-    }
 
-    const report: LiveSmokeReport = {
-        ok: steps.length === 4 && steps.every((step) => step.kind === 'ok'),
-        authMode,
-        steps,
-        requests
+        // Uma única tentativa de login; sem retry automático de 429.
+        const loggedIn = await run('login', async () => {
+            if (sessionId) await client.loginBySessionId(sessionId)
+            else {
+                await client.login(username as string, password as string, '', {
+                    postLoginFlow: false
+                })
+            }
+            return undefined
+        })
+        if (loggedIn) {
+            const profileOk = await run('profile', async () => {
+                await client.account.accountInfo()
+                return undefined
+            })
+            if (profileOk) {
+                const feedOk = await run('feed', async () =>
+                    countFeedItems(await client.auth.getTimelineFeed({ reason: 'pull_to_refresh' }))
+                )
+                if (feedOk) {
+                    await run('inbox', async () => {
+                        const [threads] = await client.threads.threadsChunk()
+                        return threads.length
+                    })
+                }
+            }
+        }
+
+        const report: LiveSmokeReport = {
+            ok: steps.length === 4 && steps.every((step) => step.kind === 'ok'),
+            authMode,
+            steps,
+            requests
+        }
+        console.log(JSON.stringify(report, null, 2))
+        if (!report.ok) process.exitCode = 1
+    } finally {
+        // Libera sessões HTTP/2, pools e túneis de proxy: sem isto o
+        // processo fica pendurado depois de imprimir o relatório.
+        await client.close()
     }
-    console.log(JSON.stringify(report, null, 2))
-    if (!report.ok) process.exitCode = 1
 }
 
 const isMain = process.argv[1]?.endsWith('smoke-ao-vivo.ts') ?? false

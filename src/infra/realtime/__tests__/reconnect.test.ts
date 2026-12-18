@@ -120,6 +120,50 @@ describe('realtime reconnection', () => {
         client.dispose()
     })
 
+    it('disconnect during reconnect backoff cancels it without waiting', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        const lastJson: Record<string, unknown> = {}
+        const coordinator = new RealtimeCoordinator({
+            session: {
+                ...createSession({
+                    autoReconnect: true,
+                    reconnectDelayMs: 60_000,
+                    reconnectJitter: 0,
+                    maxReconnectAttempts: 5
+                }),
+                lastJson,
+                request: async () => {
+                    lastJson.seq_id = 1
+                    lastJson.snapshot_at_ms = 2
+                    return {}
+                }
+            },
+            logger: createNoopLogger(),
+            createTransport: () => transport
+        })
+        await coordinator.connect()
+        assert.equal(coordinator.connected, true)
+
+        const reconnecting = waitForEvent<IGConnectionEvent>(
+            coordinator.realtime as EventEmitter,
+            'reconnecting'
+        )
+        transport.fail(new Error('socket dropped'))
+        await reconnecting
+        assert.equal(coordinator.reconnecting, true)
+        assert.equal(coordinator.connected, false)
+
+        // Shutdown must not wait out the 60s backoff, and the cancelled
+        // reconnect must not resurrect the connection afterwards.
+        const started = Date.now()
+        await coordinator.disconnect()
+        assert.ok(Date.now() - started < 5_000)
+        assert.equal(coordinator.reconnecting, false)
+        assert.equal(coordinator.connected, false)
+        coordinator.realtime?.dispose()
+    })
+
     it('emits a terminal event when automatic reconnect is disabled', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)

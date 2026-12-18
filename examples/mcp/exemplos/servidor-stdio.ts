@@ -20,7 +20,7 @@ async function main(authSessionId: string): Promise<void> {
 
     process.once('SIGINT', () => {
         server.close()
-        void client.disconnect()
+        void client.close()
     })
 }
 

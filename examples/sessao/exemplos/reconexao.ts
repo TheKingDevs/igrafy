@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     const configuracoes = client.exportSettings()
     await client.importSettings(configuracoes)
 
-    process.once('SIGINT', () => void client.disconnect())
+    process.once('SIGINT', () => void client.close())
 }
 
 void main()

@@ -73,4 +73,9 @@ export interface SessionStore {
     load(): Promise<SessionData | null>
     save(session: SessionData): Promise<void>
     clear(): Promise<void>
+    /**
+     * Release any held handle (e.g. a database connection). Optional and
+     * idempotent; the store may reopen lazily on the next operation.
+     */
+    close?(): Promise<void>
 }

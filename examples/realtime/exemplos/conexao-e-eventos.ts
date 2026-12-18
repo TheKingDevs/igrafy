@@ -16,7 +16,7 @@ async function main(): Promise<void> {
     await client.connect()
     await client.realtime.typing(Number(process.env.IG_THREAD_ID ?? 0), true)
 
-    process.once('SIGINT', () => void client.disconnect())
+    process.once('SIGINT', () => void client.close())
 }
 
 void main()

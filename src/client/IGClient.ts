@@ -136,6 +136,13 @@ export interface IGClientDependencies {
     readonly api: PrivateApi
     readonly publicApi: PublicApi
     readonly graphqlApi: GraphQlApi
+    /**
+     * Release resources the factory created for this client (built-in HTTP
+     * transport pools/sessions/tunnels and a built-in session store).
+     * Resources injected by the caller stay the caller's to close. Called
+     * by `client.close()`; must be idempotent.
+     */
+    readonly closeOwnedResources?: () => void | Promise<void>
 }
 
 /** Implementation backing the exported `IGClient` interface. */
@@ -145,6 +152,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     private readonly publicApiImpl: PublicApi
     private readonly graphqlApiImpl: GraphQlApi
     private readyPromise: Promise<void> | null = null
+    private readonly closeOwnedResources?: () => void | Promise<void>
+    private closePromise: Promise<void> | null = null
+    private pendingPersist: Promise<void> | null = null
     private readonly anyListeners = new Set<
         (event: keyof IGClientEventMap | string, payload: unknown) => void
     >()
@@ -212,6 +222,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.api = dependencies.api
         this.publicApiImpl = dependencies.publicApi
         this.graphqlApiImpl = dependencies.graphqlApi
+        this.closeOwnedResources = dependencies.closeOwnedResources
         this.env.context.emit = (event, payload) => this.safeEmit(event, payload)
         this.env.context.onSessionChanged = () => {
             void this.persistSession()
@@ -1148,6 +1159,54 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
     public async disconnect(): Promise<void> {
         await this.realtime.disconnect()
         if (this.currentState === 'connected') this.currentState = 'logged_in'
+    }
+
+    /**
+     * Release everything this client holds open so the process can exit:
+     * realtime/FBNS connections (including a pending reconnect), the
+     * built-in HTTP transport's pooled sockets, HTTP/2 sessions and proxy
+     * tunnels, and a built-in session store handle. A pending session
+     * persist is flushed first. This is not a logout: the session stays
+     * stored and the client stays usable — later requests and `connect()`
+     * reopen what they need lazily.
+     *
+     * A `fetchImpl` or session store injected as an instance belongs to
+     * the caller and is not closed here. Idempotent and safe to call
+     * concurrently; failures are logged, never thrown, so `close()` is
+     * safe in a `finally` block.
+     */
+    public close(): Promise<void> {
+        if (!this.closePromise) {
+            this.closePromise = this.performClose().finally(() => {
+                this.closePromise = null
+            })
+        }
+        return this.closePromise
+    }
+
+    /** Alias of {@link close}. */
+    public dispose(): Promise<void> {
+        return this.close()
+    }
+
+    private async performClose(): Promise<void> {
+        // Only touch realtime if it was ever created: closing a client
+        // that never connected must not instantiate coordinators.
+        if (this._realtime) {
+            await this._realtime.disconnect().catch((error: unknown) => {
+                this.env.logger.warn('realtime disconnect on close failed', {
+                    error: toError(error).message
+                })
+            })
+        }
+        if (this.currentState === 'connected') this.currentState = 'logged_in'
+        if (this.readyPromise) await this.readyPromise.catch(() => undefined)
+        if (this.pendingPersist) await this.pendingPersist.catch(() => undefined)
+        try {
+            await this.closeOwnedResources?.()
+        } catch (error) {
+            this.env.logger.warn('transport close failed', { error: toError(error).message })
+        }
     }
 
     public async login(
@@ -2183,7 +2242,18 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         this.env.logger.info('session restored', { userId: session.userId ?? null })
     }
 
-    private async persistSession(): Promise<void> {
+    private persistSession(): Promise<void> {
+        // Tracked so `close()` can flush a fire-and-forget persist
+        // before releasing the session store.
+        const pending = this.persistSessionOnce()
+        this.pendingPersist = pending
+        void pending.finally(() => {
+            if (this.pendingPersist === pending) this.pendingPersist = null
+        })
+        return pending
+    }
+
+    private async persistSessionOnce(): Promise<void> {
         try {
             const { context, session, store } = this.env
             session.authorization = context.authorization

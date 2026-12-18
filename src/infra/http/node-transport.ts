@@ -1,11 +1,12 @@
 import { open } from 'node:fs/promises'
 import {
+    Agent as HttpAgent,
     request as httpRequest,
     type ClientRequest,
     type ClientRequestArgs,
     type IncomingMessage
 } from 'node:http'
-import { request as httpsRequest } from 'node:https'
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import {
     connect as connectHttp2,
     type ClientHttp2Session,
@@ -46,6 +47,10 @@ export interface CurlResponse {
 /** Injected low-level transport contract. */
 export interface NativeHttpTransport {
     request(method: string, url: string, options?: Record<string, unknown>): Promise<CurlResponse>
+    /**
+     * Release pooled/live sockets (proxy tunnels included) so the process
+     * can exit. Idempotent; later requests reconnect lazily.
+     */
     close?(): void | Promise<void>
 }
 
@@ -244,6 +249,8 @@ interface NodeRequestConfig {
     readonly maxResponseBytes: number
     readonly allowPrivateHosts?: boolean
     readonly resolver?: DnsResolver
+    /** Live requests of the owning transport, so its `close()` can abort them. */
+    readonly activeRequests?: Set<ClientRequest>
 }
 
 const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlResponse> => {
@@ -280,6 +287,7 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
               signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
           })
 
+    let tunnelSocket: Socket | undefined
     if (proxyUrl) {
         const host = normalizeHost(url.hostname)
         if (
@@ -298,6 +306,7 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
                 ca: tls.ca as string | Buffer | Array<string | Buffer> | undefined
             }
         )
+        tunnelSocket = tunnel
         if (isHttps) {
             createConnection = (_options, oncreate) => {
                 const socket = connectTls({
@@ -315,6 +324,21 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
         }
     }
 
+    // A proxy tunnel needs a dedicated agent whose own `createConnection`
+    // returns the tunnel socket: `agent: false` with a request-level
+    // `createConnection` is ignored by Node, which then connects
+    // directly to the origin and leaves the tunnel idle (holding the
+    // event loop open). Without a proxy, `agent: false` keeps every
+    // request off shared pools.
+    let agent: false | HttpAgent | HttpsAgent = false
+    if (createConnection) {
+        const tunnelAgent = isHttps
+            ? new HttpsAgent({ keepAlive: false })
+            : new HttpAgent({ keepAlive: false })
+        tunnelAgent.createConnection = createConnection as typeof tunnelAgent.createConnection
+        agent = tunnelAgent
+    }
+
     return new Promise<NodeCurlResponse>((resolve, reject) => {
         const options = {
             host: targetHost,
@@ -323,13 +347,10 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
             path,
             headers: requestHeaders,
             timeout: timeoutMs,
-            // No shared agent pool: a pooled socket from an earlier,
-            // differently-validated request must never be reused here.
-            agent: false,
+            agent,
             ...(addresses
                 ? { lookup: pinnedLookup(addresses) as ClientRequestArgs['lookup'] }
                 : {}),
-            ...(createConnection ? { agent: false, createConnection } : {}),
             ...(isHttps
                 ? {
                       ...tls,
@@ -353,11 +374,21 @@ const performRequest = async (config: NodeRequestConfig): Promise<NodeCurlRespon
                     )
                 } catch (error) {
                     reject(error)
+                } finally {
+                    // The body is fully buffered here and tunnels are
+                    // never pooled: release the socket instead of
+                    // letting a keep-alive origin hold the process open.
+                    tunnelSocket?.destroy()
                 }
             })()
         })
+        config.activeRequests?.add(request)
+        request.once('close', () => config.activeRequests?.delete(request))
         request.once('timeout', () => request.destroy(new Error(`HTTP request timed out: ${url}`)))
-        request.once('error', reject)
+        request.once('error', (error) => {
+            tunnelSocket?.destroy()
+            reject(error)
+        })
         if (body) request.write(body)
         request.end()
     })
@@ -371,8 +402,15 @@ export const createNodeHttpTransport = (
     const followRedirects = options.followRedirects ?? 3
     const decompression = options.decompression !== false
     const maxResponseBytes = options.maxResponseBytes ?? 64 * 1024 * 1024
+    const activeRequests = new Set<ClientRequest>()
 
     return {
+        close(): void {
+            // No pool to drain (`agent: false` per request): aborting the
+            // live requests releases their sockets, proxy tunnels included.
+            for (const request of activeRequests) request.destroy()
+            activeRequests.clear()
+        },
         async request(method, url, rawOptions = {}) {
             const tls = await tlsPromise
             const requestHeaders: Record<string, string> = {
@@ -404,7 +442,8 @@ export const createNodeHttpTransport = (
                     decompression,
                     maxResponseBytes,
                     allowPrivateHosts: options.allowPrivateHosts,
-                    resolver: options.resolver
+                    resolver: options.resolver,
+                    activeRequests
                 })
                 const location = response.headers.location
                 if (
@@ -465,15 +504,21 @@ export const createFetchHttpTransport = (
             'proxyUrl cannot be combined with an injected fetchImpl; the injected fetch owns proxying'
         )
     }
-    const transport =
-        options.fetchImpl ??
-        createPinnedFetch({
-            allowPrivateHosts: options.allowPrivateHosts,
-            resolver: options.resolver,
-            proxyUrl: options.proxyUrl,
-            rejectUnauthorized: options.verify === false ? false : undefined
-        })
+    const ownedTransport = options.fetchImpl
+        ? undefined
+        : createPinnedFetch({
+              allowPrivateHosts: options.allowPrivateHosts,
+              resolver: options.resolver,
+              proxyUrl: options.proxyUrl,
+              rejectUnauthorized: options.verify === false ? false : undefined
+          })
+    const transport = options.fetchImpl ?? (ownedTransport as PinnedFetch)
     return {
+        close(): void {
+            // An injected fetch belongs to the caller and is left alone;
+            // only the pinned transport created here is released.
+            ownedTransport?.close()
+        },
         async request(method, url, rawOptions = {}) {
             assertSafeHttpUrl(url, { allowPrivateHosts: options.allowPrivateHosts })
             const timeoutMs = Number(rawOptions.timeoutMs ?? options.timeoutMs ?? 15000)
@@ -565,15 +610,27 @@ export const http2TlsOptions = (
 /** Every live HTTP/2 session, so tests and shutdown can close them all. */
 const http2Sessions = new Set<ClientHttp2Session>()
 
+/**
+ * Destroy a session and the socket under it. The socket matters when the
+ * session runs over a proxy tunnel: destroying only the session can leave
+ * the tunnel socket holding the event loop open.
+ */
+const destroyHttp2Session = (session: ClientHttp2Session): void => {
+    try {
+        session.destroy()
+    } catch {
+        // Already closed; nothing to do.
+    }
+    try {
+        session.socket?.destroy()
+    } catch {
+        // Already closed; nothing to do.
+    }
+}
+
 /** Close every cached HTTP/2 session (tests and graceful shutdown). */
 export const closeHttp2Sessions = (): void => {
-    for (const session of http2Sessions) {
-        try {
-            session.destroy()
-        } catch {
-            // Already closed; nothing to do.
-        }
-    }
+    for (const session of http2Sessions) destroyHttp2Session(session)
     http2Sessions.clear()
 }
 
@@ -704,12 +761,12 @@ const http2SessionFor = async (
             })
         })
     } catch (error) {
-        session.destroy()
+        destroyHttp2Session(session)
         throw error
     }
     if (isHttps && alpnProtocolOf(session.socket) !== 'h2') {
         const negotiated = alpnProtocolOf(session.socket) ?? 'no ALPN protocol'
-        session.destroy()
+        destroyHttp2Session(session)
         throw new UnsupportedError(
             `HTTP/2 (ALPN h2) is required by the native-http2 transport but ${origin} negotiated ${negotiated}`
         )
@@ -790,6 +847,10 @@ export type Http2Fetch = typeof fetch & {
     /** Set the explicit proxy, invalidating every cached session. */
     setProxy(proxyUrl?: string): void
     readonly proxyUrl?: string
+    /**
+     * Destroy every cached HTTP/2 session (and its socket/tunnel) plus the
+     * pinned fallback pools. Idempotent; later requests reconnect lazily.
+     */
     close(): void
 }
 
@@ -966,7 +1027,7 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): Http2Fetc
         explicitProxy = proxyUrl ?? ''
         for (const session of sessions.values()) {
             http2Sessions.delete(session)
-            session.destroy()
+            destroyHttp2Session(session)
         }
         sessions.clear()
         fallback.setProxy(proxyUrl)
@@ -978,7 +1039,7 @@ export const createHttp2FetchImpl = (options: Http2FetchOptions = {}): Http2Fetc
     http2Fetch.close = (): void => {
         for (const session of sessions.values()) {
             http2Sessions.delete(session)
-            session.destroy()
+            destroyHttp2Session(session)
         }
         sessions.clear()
         fallback.close()

@@ -433,6 +433,48 @@ describe('proxied transports', () => {
         }
     })
 
+    it('releases pinned proxy tunnels after the body and on close', async () => {
+        const origin = createHttpServer((_req, res) => res.end('tunnel-ok'))
+        let connections = 0
+        let closedConnections = 0
+        origin.on('connection', (socket) => {
+            connections += 1
+            socket.once('close', () => {
+                closedConnections += 1
+            })
+        })
+        const originPort = await listen(origin as never)
+        const proxy = await startProxy()
+        const fetchImpl = createPinnedFetch({ allowPrivateHosts: true, proxyUrl: proxy.url })
+        const waitClosed = async (count: number): Promise<void> => {
+            const deadline = Date.now() + 3000
+            while (closedConnections < count) {
+                if (Date.now() > deadline) throw new Error('tunnel socket was not released')
+                await new Promise((resolve) => setTimeout(resolve, 10))
+            }
+        }
+        try {
+            // Consumed body: the tunnel is not pooled, so it must be
+            // released even without close() — a keep-alive origin would
+            // otherwise hold the process open after the response.
+            const consumed = await fetchImpl(`http://127.0.0.1:${originPort}/`)
+            assert.equal(await consumed.text(), 'tunnel-ok')
+            await waitClosed(1)
+
+            // Unread body: only close() can release the tunnel socket.
+            const unread = await fetchImpl(`http://127.0.0.1:${originPort}/`)
+            assert.equal(unread.status, 200)
+            assert.equal(connections, 2)
+            fetchImpl.close()
+            fetchImpl.close()
+            await waitClosed(2)
+        } finally {
+            fetchImpl.close()
+            await proxy.close()
+            closeServer(origin)
+        }
+    })
+
     it('tunnels the node transport request through the proxy', async (t) => {
         if (!testCert) return t.skip('openssl unavailable')
         const origin = createHttpsServer(
