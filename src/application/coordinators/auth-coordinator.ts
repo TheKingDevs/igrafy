@@ -1763,7 +1763,8 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         twoStep.gate === 'submit_context' ||
         twoStep.gate === 'picker_params' ||
         twoStep.gate === 'picker_async_params' ||
-        twoStep.gate === 'approval_poll_action'
+        twoStep.gate === 'approval_poll_action' ||
+        twoStep.gate === 'direct_approval_only'
     ) {
         summary.gate = twoStep.gate
     }

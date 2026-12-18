@@ -116,6 +116,18 @@ try {
 }
 ```
 
+Algumas contas são roteadas do `entrypoint_async` direto para a aprovação, sem
+tela de código e sem seletor de método: nesse caso as opções expõem
+`screen: 'approve_from_another_device'` e `methods: ['AFAD']`, e selecionar
+`AFAD` abre a tela de aprovação com os parâmetros que o próprio entrypoint
+encadeou ao app de aprovação, devolvendo `number_match` como no caminho pelo
+seletor. Pedir `SMS`/`EMAIL` nesse estado retorna `unavailable` com
+`gate: 'direct_approval_only'`, sem emitir pedido ao seletor que o servidor
+não ofereceu e sem declarar tela de código; `AFAD` continua selecionável na
+mesma tentativa. Uma âncora de aprovação sem mapa de parâmetros encadeado a
+ela não basta: a navegação para no gate `code_entry_context`, sem emprestar
+parâmetros de outra ação.
+
 `TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
 `awaitTwoFactorApproval()` consulta a ação assíncrona embutida na própria tela
 de aprovação, com os parâmetros encadeados a ela e atualizados a cada

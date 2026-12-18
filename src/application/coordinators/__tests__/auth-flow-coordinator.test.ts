@@ -229,6 +229,42 @@ const pickerSelectionHarness = (
     return harness
 }
 
+/** Entrypoint routing straight to approval: no code entry, no picker. */
+const directApprovalEntrypoint = (): JsonRecord => ({
+    status: 'ok',
+    layout: {
+        bloks_payload: {
+            action: chainedMap(AP_APPROVE, {
+                context_data: 'direct-approve-ctx',
+                INTERNAL_INFRA_screen_id: 'approve_from_another_device'
+            })
+        }
+    }
+})
+
+const directApprovalHarness = (entrypoints?: JsonRecord[]): ReturnType<typeof makeHarness> => {
+    const harness = makeHarness({
+        ...(entrypoints
+            ? { responseQueue: { [`bloks/async_action/${AP_ENTRYPOINT}/`]: entrypoints } }
+            : {}),
+        responses: {
+            [`bloks/async_action/${AP_ENTRYPOINT}/`]: directApprovalEntrypoint(),
+            [`bloks/apps/${AP_APPROVE}/`]: {
+                status: 'ok',
+                layout: {
+                    bloks_payload: {
+                        action:
+                            '(bk.text "Tap 42 to verify") ' +
+                            chainedMap(`${AP_APPROVE}_async`, { context_data: 'poll-ctx' })
+                    }
+                }
+            }
+        }
+    })
+    harness.session.caaAac = 'aac-1'
+    return harness
+}
+
 const screenWithAction = (action: string): JsonRecord => ({
     status: 'ok',
     layout: { bloks_payload: { action } }
@@ -768,6 +804,170 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.equal(selection.screen, 'code_entry')
         assert.equal(selection.context, 'submit-ctx')
         assert.deepEqual(selection.methods, ['EMAIL', 'SMS', 'AFAD'])
+    })
+
+    it('exposes AFAD when the entrypoint routes straight to approval', async () => {
+        const harness = directApprovalHarness()
+
+        const options = await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        assert.equal(options.screen, 'approve_from_another_device')
+        assert.deepEqual(options.methods, ['AFAD'])
+        assert.equal(options.gate, undefined)
+        assert.equal(options.context_present, true)
+        assert.deepEqual(
+            harness.calls.map((call) => call.endpoint),
+            [`bloks/async_action/${AP_ENTRYPOINT}/`]
+        )
+    })
+
+    it('opens direct approval without picker or code-entry requests', async () => {
+        const harness = directApprovalHarness()
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('AFAD')
+
+        assert.equal(selection.screen, 'approve_from_another_device')
+        assert.equal(selection.method, 'AFAD')
+        assert.deepEqual(selection.methods, ['AFAD'])
+        assert.equal(selection.number_match, '42')
+        assert.equal(selection.context, 'direct-approve-ctx')
+        assert.equal(selection.approval_poll?.outcome, 'pending')
+        assert.equal(selection.approval_poll?.action_present, true)
+        assert.deepEqual(
+            harness.calls.map((call) => call.endpoint),
+            [`bloks/async_action/${AP_ENTRYPOINT}/`, `bloks/apps/${AP_APPROVE}/`]
+        )
+        const approveCall = parseParams(harness.calls[1]!)
+        assert.equal(asRecord(approveCall.server_params).context_data, 'direct-approve-ctx')
+        assert.equal(asRecord(approveCall.server_params).aac, undefined)
+        assert.equal(asRecord(approveCall.client_input_params).aac, 'aac-1')
+
+        const waiting = await harness.coordinator.caaWaitForTwoFactorApproval({
+            timeoutMs: 1,
+            intervalMs: 1
+        })
+        assert.equal(waiting.screen, 'approval_screen_changed')
+        assert.equal((waiting.approval_poll as JsonRecord).outcome, 'screen_changed')
+        assert.equal((waiting.approval_poll as JsonRecord).polls, 1)
+        assert.equal(
+            harness.calls.filter((call) => call.endpoint === `bloks/apps/${AP_APPROVE}/`).length,
+            1
+        )
+        assert.equal(harness.calls.at(-1)?.endpoint, `bloks/async_action/${AP_APPROVE}_async/`)
+        assert.equal(
+            asRecord(parseParams(harness.calls.at(-1)!).server_params).context_data,
+            'poll-ctx'
+        )
+    })
+
+    it('names direct approval only when SMS is picked without a picker', async () => {
+        const harness = directApprovalHarness()
+        await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+        const callsBefore = harness.calls.length
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('SMS')
+
+        assert.equal(selection.screen, 'unavailable')
+        assert.equal(selection.method, 'SMS')
+        assert.deepEqual(selection.methods, ['AFAD'])
+        assert.equal(selection.gate, 'direct_approval_only')
+        assert.deepEqual(selection.presence, {
+            code_entry_anchor_present: false,
+            code_entry_async_anchor_present: false,
+            challenge_picker_anchor_present: false,
+            approve_anchor_present: true,
+            param_map_present: true,
+            context_data_literal_present: true
+        })
+        assert.equal(harness.calls.length, callsBefore)
+
+        // The named refusal did not consume the direct route.
+        const approval = await harness.coordinator.caaSelectTwoFactor('AFAD')
+        assert.equal(approval.screen, 'approve_from_another_device')
+        assert.equal(approval.number_match, '42')
+    })
+
+    it('names direct approval only instead of submitting a code', async () => {
+        const harness = directApprovalHarness()
+
+        const result = await harness.coordinator.caaResolveTwoFactor('123456', {
+            entry: 'entry-ctx'
+        })
+
+        assert.equal(result.screen, 'unavailable')
+        assert.equal(result.gate, 'direct_approval_only')
+        assert.deepEqual(result.methods, ['AFAD'])
+        assert.deepEqual(
+            harness.calls.map((call) => call.endpoint),
+            [`bloks/async_action/${AP_ENTRYPOINT}/`]
+        )
+
+        const approval = await harness.coordinator.caaSelectTwoFactor('AFAD')
+        assert.equal(approval.screen, 'approve_from_another_device')
+        assert.equal(approval.number_match, '42')
+    })
+
+    it('keeps the code_entry_context gate for a bare approve anchor', async () => {
+        const { coordinator, calls, session } = makeHarness({
+            responses: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                `"${AP_APPROVE}" ` +
+                                chainedMap('com.bloks.www.unrelated.action', {
+                                    context_data: 'foreign-ctx'
+                                })
+                        }
+                    }
+                }
+            }
+        })
+        session.caaAac = 'aac-1'
+
+        const options = await coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+
+        assert.equal(options.screen, 'unavailable')
+        assert.equal(options.gate, 'code_entry_context')
+        assert.deepEqual(options.methods, ['AFAD'])
+        assert.deepEqual(options.presence, {
+            code_entry_anchor_present: false,
+            code_entry_async_anchor_present: false,
+            challenge_picker_anchor_present: false,
+            approve_anchor_present: true,
+            param_map_present: true,
+            context_data_literal_present: true
+        })
+        assert.ok(!JSON.stringify(options).includes('foreign-ctx'))
+        assert.equal(calls.length, 1)
+    })
+
+    it('drops direct approval parameters when re-preparing', async () => {
+        const bareEntrypoint: JsonRecord = {
+            status: 'ok',
+            layout: { bloks_payload: { action: `"${AP_APPROVE}"` } }
+        }
+        const harness = directApprovalHarness([
+            directApprovalEntrypoint(),
+            bareEntrypoint,
+            bareEntrypoint
+        ])
+        const first = await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+        assert.equal(first.screen, 'approve_from_another_device')
+
+        const second = await harness.coordinator.caaTwoFactorOptions({ entry: 'entry-ctx' })
+        assert.equal(second.screen, 'unavailable')
+        assert.equal(second.gate, 'code_entry_context')
+
+        const selection = await harness.coordinator.caaSelectTwoFactor('AFAD')
+        assert.equal(selection.screen, 'unavailable')
+        assert.equal(selection.gate, 'code_entry_context')
+        assert.equal(
+            harness.calls.filter((call) => call.endpoint === `bloks/apps/${AP_APPROVE}/`).length,
+            0
+        )
     })
 
     it('retains the submit context carried only by the SMS selection', async () => {

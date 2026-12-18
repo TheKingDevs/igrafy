@@ -238,7 +238,8 @@ export const sanitizeCaaOutcome = (
         value.gate === 'submit_context' ||
         value.gate === 'picker_params' ||
         value.gate === 'picker_async_params' ||
-        value.gate === 'approval_poll_action'
+        value.gate === 'approval_poll_action' ||
+        value.gate === 'direct_approval_only'
     ) {
         out.gate = value.gate
     }
