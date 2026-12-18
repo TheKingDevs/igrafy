@@ -116,6 +116,18 @@ try {
 }
 ```
 
+Algumas contas são roteadas do `entrypoint_async` direto para a aprovação, sem
+tela de código e sem seletor de método: nesse caso as opções expõem
+`screen: 'approve_from_another_device'` e `methods: ['AFAD']`, e selecionar
+`AFAD` abre a tela de aprovação com os parâmetros que o próprio entrypoint
+encadeou ao app de aprovação, devolvendo `number_match` como no caminho pelo
+seletor. Pedir `SMS`/`EMAIL` nesse estado retorna `unavailable` com
+`gate: 'direct_approval_only'`, sem emitir pedido ao seletor que o servidor
+não ofereceu e sem declarar tela de código; `AFAD` continua selecionável na
+mesma tentativa. Uma âncora de aprovação sem mapa de parâmetros encadeado a
+ela não basta: a navegação para no gate `code_entry_context`, sem emprestar
+parâmetros de outra ação.
+
 `TwoFactorRequired.data.two_step` expõe `screen`, `methods` e `number_match`.
 `awaitTwoFactorApproval()` consulta a ação assíncrona embutida na própria tela
 de aprovação, com os parâmetros encadeados a ela e atualizados a cada
@@ -126,13 +138,19 @@ identificadores do aparelho) são supridos da sessão e contexto/identificador
 da tela só completam o que a ação não encadeou. O resultado traz
 `approval_poll` sanitizado (desfecho fechado como `approved`, `denied`,
 `expired`, `poll_action_missing` ou `timeout`, número de consultas, tipo e
-sufixo fechados da ação, presença de parâmetros por chave conhecida e flags
-de presença da tela, sem valores de parâmetros nem contextos).
-Se a tela não embutir uma ação de consulta utilizável — inclusive quando os
-parâmetros encadeados a ela exigem avaliação de expressão no cliente que
-esta biblioteca não reproduz — a espera para de imediato com
+sufixo fechados da ação retida, `candidate_usable`/`ambiguous` e
+`candidate_kinds` fechados descrevendo o candidato da tela mais recente,
+presença de parâmetros por chave conhecida e flags de presença da tela, sem
+valores de parâmetros nem contextos).
+Se a tela inicial não embutir uma ação de consulta utilizável — inclusive
+quando os parâmetros encadeados a ela exigem avaliação de expressão no
+cliente que esta biblioteca não reproduz — a espera para de imediato com
 `poll_action_missing` em vez de invocar a ação incompleta ou repetir pedidos
-às cegas. Os parâmetros do seletor de método ficam retidos durante a espera,
+às cegas. Durante a espera, uma resposta que reembute um candidato da
+família de aprovação continua sendo tela de espera mesmo quando esse novo
+candidato não é invocável ou empata com outro: a ação utilizável já retida
+segue consultando até aprovação, negação, expiração, challenge ou timeout,
+sem parar como tela alterada após uma única consulta. Os parâmetros do seletor de método ficam retidos durante a espera,
 então outro canal, como `SMS`, continua selecionável na mesma tentativa
 depois de uma espera sem ação utilizável, rejeitada ou expirada.
 Para `EMAIL` ou `SMS`, use `{ twoFactorMethod: 'EMAIL' }`/`'SMS'` e depois

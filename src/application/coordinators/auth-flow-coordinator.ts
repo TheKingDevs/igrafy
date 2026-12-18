@@ -83,6 +83,7 @@ export type CaaTwoFactorGate =
     | 'picker_params'
     | 'picker_async_params'
     | 'approval_poll_action'
+    | 'direct_approval_only'
 
 /**
  * Presence-only flags describing the screen where navigation stopped:
@@ -191,12 +192,13 @@ export interface CaaApprovalScreenPresence {
 
 /**
  * Sanitized diagnostic for the number-matching approval wait: the closed
- * outcome and step, how many poll requests ran, whether the approval
- * screen embedded a usable async action (and its closed kind), how many
- * candidate and async actions the latest screen carried, whether the
- * latest screen refreshed the action parameters, and presence flags of
- * that screen. No endpoint, parameter or context value is included, so
- * it is safe to surface in login diagnostics.
+ * outcome and step, how many poll requests ran, whether a usable async
+ * action is retained for polling (and its closed kind), whether the
+ * latest screen's best candidate was itself usable or ambiguous, the
+ * closed kinds of that screen's candidates, how many candidate and
+ * async actions it carried, whether it refreshed the action parameters,
+ * and presence flags of that screen. No endpoint, parameter or context
+ * value is included, so it is safe to surface in login diagnostics.
  */
 export interface CaaApprovalPollDiagnostic {
     readonly outcome: CaaApprovalPollOutcome
@@ -206,6 +208,9 @@ export interface CaaApprovalPollDiagnostic {
     readonly action_kind: CaaApprovalPollActionKind
     readonly action_suffix: CaaApprovalPollActionSuffix
     readonly candidate_count: number
+    readonly candidate_usable: boolean
+    readonly ambiguous: boolean
+    readonly candidate_kinds: readonly CaaApprovalPollActionKind[]
     readonly async_action_count: number
     readonly params_refreshed: boolean
     readonly presence: CaaApprovalScreenPresence
@@ -850,6 +855,8 @@ interface ApprovalPollExtraction {
     readonly candidate?: ApprovalPollAction
     readonly ambiguous: boolean
     readonly candidateCount: number
+    /** Closed kinds of every candidate, deduplicated in score order. */
+    readonly candidateKinds: readonly CaaApprovalPollActionKind[]
     readonly asyncActionCount: number
     readonly presence: CaaApprovalScreenPresence
 }
@@ -1184,6 +1191,7 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
         ...(best ? { candidate: best } : {}),
         ambiguous,
         candidateCount: candidates.length,
+        candidateKinds: [...new Set(candidates.map((candidate) => candidate.kind))],
         asyncActionCount,
         presence
     }
@@ -1192,9 +1200,16 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
 /**
  * Classify one approval-screen response without retaining its text:
  * a named terminal state (denied, expired, challenge), still waiting,
- * or a screen that changed without a session. Denial and expiry are
+ * or a screen that changed without a session. Terminal markers are
  * checked before the waiting markers because a terminal screen may
- * still carry the approval anchor in a back/close action.
+ * still carry an approval candidate or anchor in a back/close action.
+ *
+ * A response that re-embeds an approval-family candidate is still a
+ * waiting screen even when that new candidate cannot be invoked (its
+ * chained values need client-side expression evaluation, or several
+ * candidates tie): the previously retained action keeps polling until
+ * approval, a named terminal state or the timeout, instead of the
+ * wait stopping after one poll as a changed screen.
  */
 const classifyApprovalScreen = (
     result: JsonRecord,
@@ -1212,20 +1227,24 @@ const classifyApprovalScreen = (
         return 'expired'
     }
     if (
-        extraction.presence.approve_anchor_present ||
-        extraction.presence.number_match_present ||
-        extraction.action ||
-        text.includes('waiting for approval') ||
-        text.includes('check your other device')
-    ) {
-        return 'waiting'
-    }
-    if (
         text.includes('challenge_required') ||
         text.includes('checkpoint') ||
         extraction.presence.challenge_anchor_present
     ) {
         return 'challenge'
+    }
+    const approvalCandidate =
+        extraction.candidateKinds.some((kind) => kind.startsWith('approve_')) ||
+        extraction.candidate?.suffix === 'approve_device_async'
+    if (
+        extraction.presence.approve_anchor_present ||
+        extraction.presence.number_match_present ||
+        extraction.action ||
+        approvalCandidate ||
+        text.includes('waiting for approval') ||
+        text.includes('check your other device')
+    ) {
+        return 'waiting'
     }
     return 'screen_changed'
 }
@@ -1385,6 +1404,14 @@ export class AuthFlowCoordinator {
     private twoFactorState: {
         entryContext: string
         pickerParams?: JsonRecord
+        /**
+         * Approval parameters chained to the approve app by an entrypoint
+         * that routes straight to approval, with no code-entry screen and
+         * no challenge picker in between.
+         */
+        directApprovalParams?: JsonRecord
+        /** Presence flags of that entrypoint screen, for diagnostics. */
+        directApprovalPresence?: CaaTwoFactorPresence
         methods: CaaTwoFactorMethod[]
         selectedMethod: CaaTwoFactorMethod | ''
         submitContext: string
@@ -1392,10 +1419,15 @@ export class AuthFlowCoordinator {
         submitPresence?: CaaTwoFactorPresence
         approvalParams?: JsonRecord
         approvalPoll?: ApprovalPollAction
-        /** Best candidate seen, for the diagnostic when it is not invocable. */
+        /** Best candidate on the latest screen, even when not invocable. */
         approvalCandidate?: ApprovalPollAction
+        /** Whether that latest candidate itself could be invoked. */
+        approvalCandidateUsable?: boolean
+        /** Whether the latest screen tied distinct candidate actions. */
         approvalPollAmbiguous?: boolean
         approvalCandidateCount?: number
+        /** Closed kinds of the latest screen's candidates. */
+        approvalCandidateKinds?: readonly CaaApprovalPollActionKind[]
         approvalAsyncActionCount?: number
         approvalParamsRefreshed?: boolean
         approvalPresence?: CaaApprovalScreenPresence
@@ -1955,24 +1987,20 @@ export class AuthFlowCoordinator {
     private rememberApprovalScreen(extraction: ApprovalPollExtraction): void {
         if (extraction.action) {
             this.twoFactorState.approvalPoll = extraction.action
-            this.twoFactorState.approvalCandidate = extraction.action
-            this.twoFactorState.approvalPollAmbiguous = false
             this.twoFactorState.approvalParamsRefreshed = true
-        } else if (!this.twoFactorState.approvalPoll) {
-            // No invocable action: keep the best candidate for the
-            // diagnostic (closed kind/suffix, param presence) so a
-            // screen whose action needs client-side expression
-            // evaluation is distinguishable from one with no action.
-            this.twoFactorState.approvalCandidate = extraction.candidate
-            this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
-            this.twoFactorState.approvalParamsRefreshed = false
         } else {
-            // The latest screen embedded no usable action; the previous
-            // action stays in use and the diagnostic says it was not
-            // refreshed by this screen.
+            // The latest screen embedded no usable action. Any action
+            // retained from an earlier screen stays in use for polling;
+            // the diagnostic below still describes this screen's own
+            // candidate, so a non-invocable or ambiguous re-embedded
+            // candidate is distinguishable from the retained action.
             this.twoFactorState.approvalParamsRefreshed = false
         }
+        this.twoFactorState.approvalCandidate = extraction.candidate
+        this.twoFactorState.approvalCandidateUsable = Boolean(extraction.action)
+        this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
         this.twoFactorState.approvalCandidateCount = extraction.candidateCount
+        this.twoFactorState.approvalCandidateKinds = extraction.candidateKinds
         this.twoFactorState.approvalAsyncActionCount = extraction.asyncActionCount
         this.twoFactorState.approvalPresence = extraction.presence
     }
@@ -2000,9 +2028,12 @@ export class AuthFlowCoordinator {
                   ? 'ambiguous'
                   : (state.approvalCandidate?.suffix ?? 'none'),
             candidate_count: state.approvalCandidateCount ?? 0,
+            candidate_usable: state.approvalCandidateUsable === true,
+            ambiguous: state.approvalPollAmbiguous === true,
+            candidate_kinds: [...(state.approvalCandidateKinds ?? [])],
             async_action_count: state.approvalAsyncActionCount ?? 0,
             params_refreshed: state.approvalParamsRefreshed === true,
-            param_presence: (state.approvalPoll ?? state.approvalCandidate)?.paramPresence ?? {
+            param_presence: (state.approvalCandidate ?? state.approvalPoll)?.paramPresence ?? {
                 context_data_present: false,
                 screen_id_present: false,
                 aac_present: false,
@@ -2137,14 +2168,47 @@ export class AuthFlowCoordinator {
         return true
     }
 
+    /**
+     * Retain the approval parameters an entrypoint chained directly to
+     * the approve app, replacing any picker/code/approval state from an
+     * earlier navigation. Only the map in the approve app's own segment
+     * counts; a bare anchor retains nothing.
+     */
+    private retainDirectApproval(
+        entryContext: string,
+        entryResult: JsonRecord,
+        entryMethods: readonly CaaTwoFactorMethod[]
+    ): boolean {
+        const directApprovalParams = extractParamMap(
+            entryResult,
+            AP_2SV_APPROVE_DEVICE,
+            'approve_from_another_device'
+        )
+        if (!directApprovalParams) return false
+        this.twoFactorState = {
+            entryContext,
+            directApprovalParams,
+            directApprovalPresence: twoFactorPresence(entryResult),
+            methods: entryMethods.includes('AFAD') ? [...entryMethods] : [...entryMethods, 'AFAD'],
+            selectedMethod: '',
+            submitContext: '',
+            numberMatch: ''
+        }
+        return true
+    }
+
     private async caaPrepareTwoFactorSteps(contexts: CaaTwoFactorContexts = {}): Promise<boolean> {
         const { session, context } = this.deps
         this.twoFactorGate = undefined
         // Re-navigating to the picker invalidates any code screen an
         // earlier selection opened: its submit context must never be
-        // reused for a channel chosen after this prepare.
+        // reused for a channel chosen after this prepare. Direct
+        // approval parameters from an earlier entrypoint are likewise
+        // dropped up front; only this prepare may retain fresh ones.
         this.twoFactorState.submitContext = ''
         this.twoFactorState.submitPresence = undefined
+        this.twoFactorState.directApprovalParams = undefined
+        this.twoFactorState.directApprovalPresence = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
@@ -2172,6 +2236,16 @@ export class AuthFlowCoordinator {
             const directPickerParams = extractParamMap(entryResult, AP_2SV_CHALLENGE_PICKER)
             if (directPickerParams) {
                 return this.openChallengePicker(entryContext, directPickerParams, entryMethods)
+            }
+            // Other accounts route straight from the entrypoint to
+            // approval on another device: no code-entry context and no
+            // picker parameters, only the parameter map chained to the
+            // approve app itself. Retain exactly that map — a bare
+            // approve anchor, or a map chained to another action, still
+            // stops at the gate below instead of borrowing parameters.
+            if (this.retainDirectApproval(entryContext, entryResult, entryMethods)) {
+                this.twoFactorGate = undefined
+                return true
             }
             return this.closeTwoFactorGate('code_entry_context', entryResult, entryMethods)
         }
@@ -2245,6 +2319,18 @@ export class AuthFlowCoordinator {
                     : 'missing two-step verification contexts'
             }
         }
+        if (this.twoFactorState.directApprovalParams) {
+            // The entrypoint routed straight to approval: AFAD is the
+            // available channel and selecting it opens the approval
+            // screen with the retained parameters. No picker was opened,
+            // so do not declare one.
+            return {
+                screen: 'approve_from_another_device',
+                methods: [...this.twoFactorState.methods],
+                context_present: this.twoFactorContextPresent(),
+                reason: 'two-factor method required'
+            }
+        }
         return {
             screen: 'challenge_picker',
             methods: this.twoFactorState.methods,
@@ -2284,6 +2370,65 @@ export class AuthFlowCoordinator {
         }
     }
 
+    /**
+     * Open the number-matching approval screen from its parameter map.
+     * Reached either through the challenge picker selection or directly
+     * from an entrypoint that chained the approve parameters itself;
+     * both paths retain the screen parameters and the async poll action
+     * the screen embeds, so the approval wait behaves identically.
+     */
+    private async openApprovalScreen(approvalParams: JsonRecord): Promise<CaaTwoFactorSelection> {
+        this.twoFactorGate = undefined
+        this.twoFactorState.selectedMethod = 'AFAD'
+        const screen = await this.twoFactorRequest(
+            'approve_from_another_device',
+            `bloks/apps/${AP_2SV_APPROVE_DEVICE}/`,
+            {
+                client_input_params: { aac: this.aac() },
+                server_params: omitAac(approvalParams)
+            }
+        )
+        const loggedIn = this.applyLoginResponse(screen)
+        this.twoFactorState.approvalParams = omitAac(approvalParams)
+        this.twoFactorState.approvalPoll = undefined
+        this.twoFactorState.approvalCandidate = undefined
+        this.twoFactorState.approvalCandidateUsable = false
+        this.twoFactorState.approvalPollAmbiguous = false
+        this.twoFactorState.approvalCandidateKinds = []
+        this.twoFactorState.numberMatch = extractNumberMatch(screen)
+        // The parameters that led here stay retained on purpose: with a
+        // picker, another channel such as SMS can still be selected in
+        // this same attempt if the approval wait cannot run; with
+        // direct approval, a coded channel is named unavailable instead
+        // of inventing a picker the server never offered.
+        // The approval wait polls the async action this screen itself
+        // embeds; retain it (with its own chained parameters) now,
+        // while the screen that issued it is in hand.
+        const extraction = extractApprovalPoll(screen)
+        this.rememberApprovalScreen(extraction)
+        return {
+            screen: 'approve_from_another_device',
+            methods: [...this.twoFactorState.methods],
+            method: 'AFAD',
+            number_match: this.twoFactorState.numberMatch,
+            context:
+                typeof approvalParams.context_data === 'string' ? approvalParams.context_data : '',
+            logged_in: loggedIn,
+            approval_poll: this.approvalPollDiagnostic(
+                loggedIn
+                    ? 'approved'
+                    : extraction.action
+                      ? 'pending'
+                      : extraction.ambiguous
+                        ? 'poll_action_ambiguous'
+                        : 'poll_action_missing',
+                'approve_from_another_device',
+                0
+            ),
+            reason: loggedIn ? '' : 'approval required'
+        }
+    }
+
     private async caaSelectTwoFactorSteps(
         method: CaaTwoFactorMethod | string,
         contexts: CaaTwoFactorContexts = {}
@@ -2306,7 +2451,11 @@ export class AuthFlowCoordinator {
         // against the previous channel's screen.
         this.twoFactorState.submitContext = ''
         this.twoFactorState.submitPresence = undefined
-        if (!this.twoFactorState.pickerParams && !(await this.caaPrepareTwoFactor(contexts))) {
+        if (
+            !this.twoFactorState.pickerParams &&
+            !this.twoFactorState.directApprovalParams &&
+            !(await this.caaPrepareTwoFactor(contexts))
+        ) {
             const failure = this.twoFactorFailure
             return {
                 screen: 'unavailable',
@@ -2326,6 +2475,33 @@ export class AuthFlowCoordinator {
             }
         }
         this.twoFactorGate = undefined
+
+        if (!this.twoFactorState.pickerParams && this.twoFactorState.directApprovalParams) {
+            // Direct approval: the entrypoint offered no picker and no
+            // code-entry screen, so a coded channel cannot be opened
+            // from here. Name that instead of issuing a picker request
+            // the server never offered or declaring a code screen. The
+            // direct parameters stay retained, so AFAD remains
+            // selectable in this same attempt.
+            if (selected !== 'AFAD') {
+                const presence =
+                    this.twoFactorState.directApprovalPresence ?? emptyTwoFactorPresence()
+                this.twoFactorGate = { gate: 'direct_approval_only', presence }
+                return {
+                    screen: 'unavailable',
+                    methods: [...this.twoFactorState.methods],
+                    method: selected as CaaTwoFactorMethod,
+                    number_match: '',
+                    context: '',
+                    logged_in: false,
+                    context_present: this.twoFactorContextPresent(),
+                    gate: 'direct_approval_only',
+                    presence: { ...presence },
+                    reason: 'two-factor navigation stopped at direct_approval_only'
+                }
+            }
+            return this.openApprovalScreen(this.twoFactorState.directApprovalParams)
+        }
 
         const selection = await this.twoFactorRequest(
             'challenge_picker_async',
@@ -2356,53 +2532,7 @@ export class AuthFlowCoordinator {
                     reason: 'missing approve_from_another_device parameters'
                 }
             }
-            const screen = await this.twoFactorRequest(
-                'approve_from_another_device',
-                `bloks/apps/${AP_2SV_APPROVE_DEVICE}/`,
-                {
-                    client_input_params: { aac: this.aac() },
-                    server_params: omitAac(approvalParams)
-                }
-            )
-            const loggedIn = this.applyLoginResponse(screen)
-            this.twoFactorState.approvalParams = omitAac(approvalParams)
-            this.twoFactorState.approvalPoll = undefined
-            this.twoFactorState.approvalCandidate = undefined
-            this.twoFactorState.approvalPollAmbiguous = false
-            this.twoFactorState.numberMatch = extractNumberMatch(screen)
-            // The picker parameters stay retained on purpose: if the
-            // approval wait cannot run (no invocable poll action, a
-            // rejected poll, a timeout), another channel such as SMS
-            // can still be selected in this same attempt instead of
-            // restarting the login.
-            // The approval wait polls the async action this screen itself
-            // embeds; retain it (with its own chained parameters) now,
-            // while the screen that issued it is in hand.
-            const extraction = extractApprovalPoll(screen)
-            this.rememberApprovalScreen(extraction)
-            return {
-                screen: 'approve_from_another_device',
-                methods: this.twoFactorState.methods,
-                method: 'AFAD',
-                number_match: this.twoFactorState.numberMatch,
-                context:
-                    typeof approvalParams.context_data === 'string'
-                        ? approvalParams.context_data
-                        : '',
-                logged_in: loggedIn,
-                approval_poll: this.approvalPollDiagnostic(
-                    loggedIn
-                        ? 'approved'
-                        : extraction.action
-                          ? 'pending'
-                          : extraction.ambiguous
-                            ? 'poll_action_ambiguous'
-                            : 'poll_action_missing',
-                    'approve_from_another_device',
-                    0
-                ),
-                reason: loggedIn ? '' : 'approval required'
-            }
+            return this.openApprovalScreen(approvalParams)
         }
 
         // A coded channel replaces any pending approval wait from an
@@ -2411,8 +2541,12 @@ export class AuthFlowCoordinator {
         this.twoFactorState.approvalParams = undefined
         this.twoFactorState.approvalPoll = undefined
         this.twoFactorState.approvalCandidate = undefined
+        this.twoFactorState.approvalCandidateUsable = false
         this.twoFactorState.approvalPollAmbiguous = false
+        this.twoFactorState.approvalCandidateKinds = []
         this.twoFactorState.numberMatch = ''
+        this.twoFactorState.directApprovalParams = undefined
+        this.twoFactorState.directApprovalPresence = undefined
         // The selection response can carry two distinct contexts: the
         // code-entry screen's own and the submit action's. Read them
         // separately and retain the submit candidate — using it to
@@ -2790,9 +2924,13 @@ export class AuthFlowCoordinator {
         const { session, context } = this.deps
         this.twoFactorGate = undefined
         // This direct profile-code path supersedes any picker-selected
-        // code screen; its submit context is no longer pending.
+        // code screen; its submit context is no longer pending. Direct
+        // approval parameters are likewise dropped until this
+        // entrypoint re-issues them.
         this.twoFactorState.submitContext = ''
         this.twoFactorState.submitPresence = undefined
+        this.twoFactorState.directApprovalParams = undefined
+        this.twoFactorState.directApprovalPresence = undefined
         const entryContext =
             contexts.entry ||
             this.twoFactorState.entryContext ||
@@ -2814,6 +2952,17 @@ export class AuthFlowCoordinator {
         const entryMethods = methodsFrom(entryResult)
         const codeContext = contexts.codeEntry || extractContextData(entryResult, AP_2SV_CODE_ENTRY)
         if (!codeContext) {
+            // A direct-approval entrypoint has no code screen to submit
+            // to; retain its approval parameters so AFAD can still be
+            // selected, and name why the code was not sent.
+            if (this.retainDirectApproval(entryContext, entryResult, entryMethods)) {
+                this.closeTwoFactorGate(
+                    'direct_approval_only',
+                    entryResult,
+                    this.twoFactorState.methods
+                )
+                return this.twoFactorGateOutcome()
+            }
             // A picker-direct entrypoint needs a method choice before a
             // code can be submitted; report the gate with the methods
             // and presence flags instead of inventing a submission.
