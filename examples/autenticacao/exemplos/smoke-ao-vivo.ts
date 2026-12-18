@@ -276,8 +276,29 @@ export const sanitizeCaaOutcome = (
                 clean[key] = approvalPoll[key]
             }
         }
-        for (const key of ['action_present', 'params_refreshed'] as const) {
+        for (const key of [
+            'action_present',
+            'candidate_usable',
+            'ambiguous',
+            'params_refreshed'
+        ] as const) {
             if (typeof approvalPoll[key] === 'boolean') clean[key] = approvalPoll[key]
+        }
+        if (Array.isArray(approvalPoll.candidate_kinds)) {
+            const kinds: string[] = []
+            for (const kind of approvalPoll.candidate_kinds) {
+                if (
+                    (kind === 'approve_async' ||
+                        kind === 'approve_poll' ||
+                        kind === 'approve_continue' ||
+                        kind === 'two_step_async' ||
+                        kind === 'continue_async') &&
+                    !kinds.includes(kind)
+                ) {
+                    kinds.push(kind)
+                }
+            }
+            clean.candidate_kinds = kinds
         }
         if (
             approvalPoll.action_kind === 'approve_async' ||

@@ -1635,8 +1635,29 @@ const sanitizeApprovalPoll = (value: unknown): Record<string, unknown> | undefin
             out[key] = value[key]
         }
     }
-    for (const key of ['action_present', 'params_refreshed'] as const) {
+    for (const key of [
+        'action_present',
+        'candidate_usable',
+        'ambiguous',
+        'params_refreshed'
+    ] as const) {
         if (typeof value[key] === 'boolean') out[key] = value[key]
+    }
+    if (Array.isArray(value.candidate_kinds)) {
+        const kinds: string[] = []
+        for (const kind of value.candidate_kinds) {
+            if (
+                (kind === 'approve_async' ||
+                    kind === 'approve_poll' ||
+                    kind === 'approve_continue' ||
+                    kind === 'two_step_async' ||
+                    kind === 'continue_async') &&
+                !kinds.includes(kind)
+            ) {
+                kinds.push(kind)
+            }
+        }
+        out.candidate_kinds = kinds
     }
     if (
         value.action_kind === 'approve_async' ||

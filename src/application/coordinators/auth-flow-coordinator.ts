@@ -192,12 +192,13 @@ export interface CaaApprovalScreenPresence {
 
 /**
  * Sanitized diagnostic for the number-matching approval wait: the closed
- * outcome and step, how many poll requests ran, whether the approval
- * screen embedded a usable async action (and its closed kind), how many
- * candidate and async actions the latest screen carried, whether the
- * latest screen refreshed the action parameters, and presence flags of
- * that screen. No endpoint, parameter or context value is included, so
- * it is safe to surface in login diagnostics.
+ * outcome and step, how many poll requests ran, whether a usable async
+ * action is retained for polling (and its closed kind), whether the
+ * latest screen's best candidate was itself usable or ambiguous, the
+ * closed kinds of that screen's candidates, how many candidate and
+ * async actions it carried, whether it refreshed the action parameters,
+ * and presence flags of that screen. No endpoint, parameter or context
+ * value is included, so it is safe to surface in login diagnostics.
  */
 export interface CaaApprovalPollDiagnostic {
     readonly outcome: CaaApprovalPollOutcome
@@ -207,6 +208,9 @@ export interface CaaApprovalPollDiagnostic {
     readonly action_kind: CaaApprovalPollActionKind
     readonly action_suffix: CaaApprovalPollActionSuffix
     readonly candidate_count: number
+    readonly candidate_usable: boolean
+    readonly ambiguous: boolean
+    readonly candidate_kinds: readonly CaaApprovalPollActionKind[]
     readonly async_action_count: number
     readonly params_refreshed: boolean
     readonly presence: CaaApprovalScreenPresence
@@ -851,6 +855,8 @@ interface ApprovalPollExtraction {
     readonly candidate?: ApprovalPollAction
     readonly ambiguous: boolean
     readonly candidateCount: number
+    /** Closed kinds of every candidate, deduplicated in score order. */
+    readonly candidateKinds: readonly CaaApprovalPollActionKind[]
     readonly asyncActionCount: number
     readonly presence: CaaApprovalScreenPresence
 }
@@ -1185,6 +1191,7 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
         ...(best ? { candidate: best } : {}),
         ambiguous,
         candidateCount: candidates.length,
+        candidateKinds: [...new Set(candidates.map((candidate) => candidate.kind))],
         asyncActionCount,
         presence
     }
@@ -1193,9 +1200,16 @@ const extractApprovalPoll = (result: JsonRecord): ApprovalPollExtraction => {
 /**
  * Classify one approval-screen response without retaining its text:
  * a named terminal state (denied, expired, challenge), still waiting,
- * or a screen that changed without a session. Denial and expiry are
+ * or a screen that changed without a session. Terminal markers are
  * checked before the waiting markers because a terminal screen may
- * still carry the approval anchor in a back/close action.
+ * still carry an approval candidate or anchor in a back/close action.
+ *
+ * A response that re-embeds an approval-family candidate is still a
+ * waiting screen even when that new candidate cannot be invoked (its
+ * chained values need client-side expression evaluation, or several
+ * candidates tie): the previously retained action keeps polling until
+ * approval, a named terminal state or the timeout, instead of the
+ * wait stopping after one poll as a changed screen.
  */
 const classifyApprovalScreen = (
     result: JsonRecord,
@@ -1213,20 +1227,24 @@ const classifyApprovalScreen = (
         return 'expired'
     }
     if (
-        extraction.presence.approve_anchor_present ||
-        extraction.presence.number_match_present ||
-        extraction.action ||
-        text.includes('waiting for approval') ||
-        text.includes('check your other device')
-    ) {
-        return 'waiting'
-    }
-    if (
         text.includes('challenge_required') ||
         text.includes('checkpoint') ||
         extraction.presence.challenge_anchor_present
     ) {
         return 'challenge'
+    }
+    const approvalCandidate =
+        extraction.candidateKinds.some((kind) => kind.startsWith('approve_')) ||
+        extraction.candidate?.suffix === 'approve_device_async'
+    if (
+        extraction.presence.approve_anchor_present ||
+        extraction.presence.number_match_present ||
+        extraction.action ||
+        approvalCandidate ||
+        text.includes('waiting for approval') ||
+        text.includes('check your other device')
+    ) {
+        return 'waiting'
     }
     return 'screen_changed'
 }
@@ -1401,10 +1419,15 @@ export class AuthFlowCoordinator {
         submitPresence?: CaaTwoFactorPresence
         approvalParams?: JsonRecord
         approvalPoll?: ApprovalPollAction
-        /** Best candidate seen, for the diagnostic when it is not invocable. */
+        /** Best candidate on the latest screen, even when not invocable. */
         approvalCandidate?: ApprovalPollAction
+        /** Whether that latest candidate itself could be invoked. */
+        approvalCandidateUsable?: boolean
+        /** Whether the latest screen tied distinct candidate actions. */
         approvalPollAmbiguous?: boolean
         approvalCandidateCount?: number
+        /** Closed kinds of the latest screen's candidates. */
+        approvalCandidateKinds?: readonly CaaApprovalPollActionKind[]
         approvalAsyncActionCount?: number
         approvalParamsRefreshed?: boolean
         approvalPresence?: CaaApprovalScreenPresence
@@ -1964,24 +1987,20 @@ export class AuthFlowCoordinator {
     private rememberApprovalScreen(extraction: ApprovalPollExtraction): void {
         if (extraction.action) {
             this.twoFactorState.approvalPoll = extraction.action
-            this.twoFactorState.approvalCandidate = extraction.action
-            this.twoFactorState.approvalPollAmbiguous = false
             this.twoFactorState.approvalParamsRefreshed = true
-        } else if (!this.twoFactorState.approvalPoll) {
-            // No invocable action: keep the best candidate for the
-            // diagnostic (closed kind/suffix, param presence) so a
-            // screen whose action needs client-side expression
-            // evaluation is distinguishable from one with no action.
-            this.twoFactorState.approvalCandidate = extraction.candidate
-            this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
-            this.twoFactorState.approvalParamsRefreshed = false
         } else {
-            // The latest screen embedded no usable action; the previous
-            // action stays in use and the diagnostic says it was not
-            // refreshed by this screen.
+            // The latest screen embedded no usable action. Any action
+            // retained from an earlier screen stays in use for polling;
+            // the diagnostic below still describes this screen's own
+            // candidate, so a non-invocable or ambiguous re-embedded
+            // candidate is distinguishable from the retained action.
             this.twoFactorState.approvalParamsRefreshed = false
         }
+        this.twoFactorState.approvalCandidate = extraction.candidate
+        this.twoFactorState.approvalCandidateUsable = Boolean(extraction.action)
+        this.twoFactorState.approvalPollAmbiguous = extraction.ambiguous
         this.twoFactorState.approvalCandidateCount = extraction.candidateCount
+        this.twoFactorState.approvalCandidateKinds = extraction.candidateKinds
         this.twoFactorState.approvalAsyncActionCount = extraction.asyncActionCount
         this.twoFactorState.approvalPresence = extraction.presence
     }
@@ -2009,9 +2028,12 @@ export class AuthFlowCoordinator {
                   ? 'ambiguous'
                   : (state.approvalCandidate?.suffix ?? 'none'),
             candidate_count: state.approvalCandidateCount ?? 0,
+            candidate_usable: state.approvalCandidateUsable === true,
+            ambiguous: state.approvalPollAmbiguous === true,
+            candidate_kinds: [...(state.approvalCandidateKinds ?? [])],
             async_action_count: state.approvalAsyncActionCount ?? 0,
             params_refreshed: state.approvalParamsRefreshed === true,
-            param_presence: (state.approvalPoll ?? state.approvalCandidate)?.paramPresence ?? {
+            param_presence: (state.approvalCandidate ?? state.approvalPoll)?.paramPresence ?? {
                 context_data_present: false,
                 screen_id_present: false,
                 aac_present: false,
@@ -2370,7 +2392,9 @@ export class AuthFlowCoordinator {
         this.twoFactorState.approvalParams = omitAac(approvalParams)
         this.twoFactorState.approvalPoll = undefined
         this.twoFactorState.approvalCandidate = undefined
+        this.twoFactorState.approvalCandidateUsable = false
         this.twoFactorState.approvalPollAmbiguous = false
+        this.twoFactorState.approvalCandidateKinds = []
         this.twoFactorState.numberMatch = extractNumberMatch(screen)
         // The parameters that led here stay retained on purpose: with a
         // picker, another channel such as SMS can still be selected in
@@ -2517,7 +2541,9 @@ export class AuthFlowCoordinator {
         this.twoFactorState.approvalParams = undefined
         this.twoFactorState.approvalPoll = undefined
         this.twoFactorState.approvalCandidate = undefined
+        this.twoFactorState.approvalCandidateUsable = false
         this.twoFactorState.approvalPollAmbiguous = false
+        this.twoFactorState.approvalCandidateKinds = []
         this.twoFactorState.numberMatch = ''
         this.twoFactorState.directApprovalParams = undefined
         this.twoFactorState.directApprovalPresence = undefined
