@@ -323,7 +323,7 @@ export class AuthCoordinator {
         if (success) return success
 
         if (caaResult && !verificationCode) {
-            this.throwIfTwoFactorRequired(caaResult)
+            this.throwIfTwoFactorRequired(caaResult, caaOutcome)
         }
 
         if (fallbackRequested || (caaResult && this.hasCaaFallback(caaResult))) {
@@ -390,7 +390,7 @@ export class AuthCoordinator {
                 }
                 const success = retry ? await this.finishCaaLogin(username, retry) : null
                 if (success) return success
-                if (retry) this.throwIfTwoFactorRequired(retry)
+                if (retry) this.throwIfTwoFactorRequired(retry, caaOutcome)
                 throw error
             }
             throw error
@@ -451,22 +451,53 @@ export class AuthCoordinator {
         return null
     }
 
-    /** Raise `TwoFactorRequired` when the CAA result carries a second factor. */
-    private throwIfTwoFactorRequired(caaResult: Record<string, unknown>): void {
+    /**
+     * Raise `TwoFactorRequired` when the CAA result carries a second
+     * factor. A navigation step rejected with a bare 404 after the
+     * credentials request asked for a second factor still counts: the
+     * error names the step and carries only sanitized markers (methods,
+     * screen, HTTP status, context presence) in its diagnostic outcome.
+     */
+    private throwIfTwoFactorRequired(
+        caaResult: Record<string, unknown>,
+        caaOutcome?: Record<string, unknown>
+    ): void {
         const twoStepContext = caaResult.two_step_verification_context
         const twoStep = isRecord(caaResult.two_step) ? caaResult.two_step : {}
-        const methods = Array.isArray(twoStep.methods) ? twoStep.methods : []
-        if ((typeof twoStepContext === 'string' && twoStepContext) || methods.length > 0) {
-            throw new TwoFactorRequired('Two-factor authentication code required', {
-                message: 'two_factor_required',
-                two_step_verification_context:
-                    typeof twoStepContext === 'string' ? twoStepContext : '',
-                reason: caaResult.reason ?? '',
-                two_step: twoStep,
-                screen: twoStep.screen ?? '',
-                methods,
-                number_match: twoStep.number_match ?? ''
-            })
+        const methods = Array.isArray(twoStep.methods)
+            ? twoStep.methods.filter(
+                  (method): method is string =>
+                      method === 'EMAIL' || method === 'SMS' || method === 'AFAD'
+              )
+            : []
+        const required =
+            twoStep.required === true ||
+            (typeof twoStepContext === 'string' && twoStepContext) ||
+            methods.length > 0
+        if (required) {
+            throw new TwoFactorRequired(
+                'Two-factor authentication code required',
+                {
+                    message: 'two_factor_required',
+                    two_step_verification_context:
+                        typeof twoStepContext === 'string' ? twoStepContext : '',
+                    reason: caaResult.reason ?? '',
+                    two_step: twoStep,
+                    screen: twoStep.screen ?? '',
+                    methods,
+                    number_match: twoStep.number_match ?? '',
+                    ...(typeof twoStep.step === 'string' ? { step: twoStep.step } : {}),
+                    ...(typeof twoStep.http_status === 'number'
+                        ? { http_status: twoStep.http_status }
+                        : {}),
+                    ...(typeof twoStep.context_present === 'boolean'
+                        ? { context_present: twoStep.context_present }
+                        : {})
+                },
+                undefined,
+                undefined,
+                { caaInitialOutcome: caaOutcome }
+            )
         }
     }
 
@@ -1580,11 +1611,36 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
     if (typeof value.logged_in === 'boolean') summary.logged_in = value.logged_in
     if (typeof value.reason === 'string' && value.reason) summary.reason = value.reason
     const twoStep = isRecord(value.two_step) ? value.two_step : {}
-    if (typeof twoStep.screen === 'string' && twoStep.screen) summary.screen = twoStep.screen
+    if (
+        twoStep.screen === 'challenge_picker' ||
+        twoStep.screen === 'code_entry' ||
+        twoStep.screen === 'approve_from_another_device' ||
+        twoStep.screen === 'unavailable'
+    ) {
+        summary.screen = twoStep.screen
+    }
     if (Array.isArray(twoStep.methods)) {
         summary.methods = twoStep.methods.filter(
-            (method): method is string => typeof method === 'string'
+            (method): method is string =>
+                method === 'EMAIL' || method === 'SMS' || method === 'AFAD'
         )
+    }
+    if (
+        twoStep.step === 'entrypoint' ||
+        twoStep.step === 'code_entry' ||
+        twoStep.step === 'try_another_way' ||
+        twoStep.step === 'challenge_picker' ||
+        twoStep.step === 'challenge_picker_async' ||
+        twoStep.step === 'approve_from_another_device' ||
+        twoStep.step === 'code_entry_async'
+    ) {
+        summary.step = twoStep.step
+    }
+    if (typeof twoStep.http_status === 'number' && Number.isFinite(twoStep.http_status)) {
+        summary.http_status = twoStep.http_status
+    }
+    if (typeof twoStep.context_present === 'boolean') {
+        summary.context_present = twoStep.context_present
     }
     // Device-registration diagnostic: rebuilt field by field from the
     // allow-list so injected extras never ride along into the error.
@@ -1600,7 +1656,8 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
         value.caa_stage === 'process' ||
         value.caa_stage === 'attestation' ||
         value.caa_stage === 'oauth' ||
-        value.caa_stage === 'send'
+        value.caa_stage === 'send' ||
+        value.caa_stage === 'two_factor'
     ) {
         summary.caa_stage = value.caa_stage
     }

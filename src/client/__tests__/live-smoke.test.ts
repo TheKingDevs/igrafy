@@ -136,4 +136,80 @@ describe('live smoke client options', () => {
         assert.equal(liveSmokeRequestLabel('users/123456789/info/'), 'other')
         assert.ok(!liveSmokeRequestLabel('users/123456789/info/').includes('123456789'))
     })
+
+    it('labels post-send two-factor and challenge steps with closed names', () => {
+        const cases: ReadonlyArray<readonly [string, string]> = [
+            [
+                'bloks/async_action/com.bloks.www.ap.two_step_verification.entrypoint_async/',
+                'two_factor/entrypoint'
+            ],
+            [
+                'bloks/apps/com.bloks.www.ap.two_step_verification.code_entry/',
+                'two_factor/code_entry'
+            ],
+            [
+                'bloks/async_action/com.bloks.www.ap.two_step_verification.code_entry_async/',
+                'two_factor/code_entry_async'
+            ],
+            [
+                'bloks/apps/com.bloks.www.ap.two_step_verification.challenge_picker/',
+                'two_factor/challenge_picker'
+            ],
+            [
+                'bloks/async_action/com.bloks.www.bloks.ap.two_step_verification.challenge_picker.async/',
+                'two_factor/challenge_picker_async'
+            ],
+            [
+                'bloks/apps/com.bloks.www.ap.two_step_verification.approve_from_another_device/',
+                'two_factor/approve_from_another_device'
+            ],
+            ['bloks/apps/com.bloks.www.two_step_verification.entrypoint/', 'two_factor/entrypoint'],
+            [
+                'bloks/apps/com.bloks.www.two_step_verification.method_picker/',
+                'two_factor/method_picker'
+            ],
+            [
+                'bloks/async_action/com.bloks.www.two_step_verification.method_picker.navigation.async/',
+                'two_factor/method_picker_async'
+            ],
+            [
+                'bloks/async_action/com.bloks.www.two_step_verification.verify_code.async/',
+                'two_factor/verify_code'
+            ],
+            [
+                'bloks/apps/com.instagram.challenge.navigation.take_challenge/',
+                'challenge/take_challenge'
+            ],
+            ['accounts/two_factor_login/', 'legacy/two_factor_login']
+        ]
+        for (const [endpoint, label] of cases) {
+            assert.equal(liveSmokeRequestLabel(endpoint), label, endpoint)
+        }
+    })
+
+    it('keeps only allow-listed two-factor markers in the CAA outcome', async () => {
+        const { sanitizeCaaOutcome } =
+            await import('@examples/autenticacao/exemplos/smoke-ao-vivo.js')
+        const clean = sanitizeCaaOutcome({
+            logged_in: false,
+            caa_stage: 'two_factor',
+            screen: 'unavailable',
+            methods: ['EMAIL', 'SMS', 'segredo'],
+            step: 'entrypoint',
+            http_status: 404,
+            context_present: true,
+            two_step_verification_context: 'ctx-secreto',
+            context_data: 'ctx-secreto'
+        })
+        assert.deepEqual(clean, {
+            logged_in: false,
+            caa_stage: 'two_factor',
+            screen: 'unavailable',
+            methods: ['EMAIL', 'SMS'],
+            step: 'entrypoint',
+            http_status: 404,
+            context_present: true
+        })
+        assert.ok(!JSON.stringify(clean).includes('secreto'))
+    })
 })

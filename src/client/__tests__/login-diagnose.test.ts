@@ -27,12 +27,19 @@ describe('login diagnose report', () => {
             new TwoFactorRequired('Two-factor authentication code required', {
                 message: 'two_factor_required',
                 two_step_verification_context: 'ctx-secret',
-                two_step: { screen: 'challenge_picker', methods: ['EMAIL', 'SMS'] }
+                two_step: {
+                    screen: 'unavailable',
+                    methods: ['EMAIL', 'SMS'],
+                    step: 'entrypoint',
+                    http_status: 404
+                }
             })
         )
         assert.equal(outcome.kind, 'two_factor')
-        assert.equal(outcome.twoStepScreen, 'challenge_picker')
+        assert.equal(outcome.twoStepScreen, 'unavailable')
         assert.deepEqual(outcome.twoStepMethods, ['EMAIL', 'SMS'])
+        assert.equal(outcome.twoStepStep, 'entrypoint')
+        assert.equal(outcome.httpStatus, 404)
         assert.ok(!JSON.stringify(outcome).includes('ctx-secret'))
     })
 

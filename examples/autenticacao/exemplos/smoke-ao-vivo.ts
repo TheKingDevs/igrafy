@@ -79,6 +79,47 @@ export const liveSmokeRequestLabel = (endpoint: string): string => {
     if (endpoint.includes('attestation/create_android_keystore')) return 'caa/attestation'
     if (endpoint.includes('caa.login.oauth.token.fetch')) return 'caa/oauth_token_fetch'
     if (endpoint.includes('send_login_request')) return 'caa/send_login_request'
+    // Passos de segundo fator pós-send: nomes fechados, na ordem do mais
+    // específico para o mais genérico (code_entry_async contém code_entry,
+    // challenge_picker.async contém challenge_picker).
+    if (endpoint.includes('ap.two_step_verification.entrypoint_async')) {
+        return 'two_factor/entrypoint'
+    }
+    if (endpoint.includes('ap.two_step_verification.code_entry_async')) {
+        return 'two_factor/code_entry_async'
+    }
+    if (endpoint.includes('ap.two_step_verification.code_entry')) {
+        return 'two_factor/code_entry'
+    }
+    if (endpoint.includes('ap.two_step_verification.challenge_picker.async')) {
+        return 'two_factor/challenge_picker_async'
+    }
+    if (endpoint.includes('ap.two_step_verification.challenge_picker')) {
+        return 'two_factor/challenge_picker'
+    }
+    if (endpoint.includes('ap.two_step_verification.approve_from_another_device')) {
+        return 'two_factor/approve_from_another_device'
+    }
+    if (endpoint.includes('two_step_verification.method_picker.navigation.async')) {
+        return 'two_factor/method_picker_async'
+    }
+    if (endpoint.includes('two_step_verification.method_picker')) {
+        return 'two_factor/method_picker'
+    }
+    if (endpoint.includes('two_step_verification.entrypoint')) {
+        return 'two_factor/entrypoint'
+    }
+    if (endpoint.includes('two_step_verification.verify_code.async')) {
+        return 'two_factor/verify_code'
+    }
+    if (endpoint.includes('two_factor_login.enter_totp_code')) return 'two_factor/enter_totp_code'
+    if (endpoint.includes('two_factor_login.enter_backup_code')) {
+        return 'two_factor/enter_backup_code'
+    }
+    if (endpoint.includes('challenge.navigation.take_challenge')) {
+        return 'challenge/take_challenge'
+    }
+    if (endpoint.includes('accounts/two_factor_login')) return 'legacy/two_factor_login'
     if (endpoint.includes('launcher/sync')) return 'launcher/sync'
     if (endpoint.includes('accounts/login')) return 'legacy/accounts_login'
     if (endpoint.includes('accounts/current_user')) return 'account/current_user'
@@ -135,9 +176,41 @@ export const sanitizeCaaOutcome = (
         value.caa_stage === 'process' ||
         value.caa_stage === 'attestation' ||
         value.caa_stage === 'oauth' ||
-        value.caa_stage === 'send'
+        value.caa_stage === 'send' ||
+        value.caa_stage === 'two_factor'
     ) {
         out.caa_stage = value.caa_stage
+    }
+    if (
+        value.screen === 'challenge_picker' ||
+        value.screen === 'code_entry' ||
+        value.screen === 'approve_from_another_device' ||
+        value.screen === 'unavailable'
+    ) {
+        out.screen = value.screen
+    }
+    if (Array.isArray(value.methods)) {
+        const methods = value.methods.filter(
+            (method) => method === 'EMAIL' || method === 'SMS' || method === 'AFAD'
+        )
+        if (methods.length > 0) out.methods = methods
+    }
+    if (
+        value.step === 'entrypoint' ||
+        value.step === 'code_entry' ||
+        value.step === 'try_another_way' ||
+        value.step === 'challenge_picker' ||
+        value.step === 'challenge_picker_async' ||
+        value.step === 'approve_from_another_device' ||
+        value.step === 'code_entry_async'
+    ) {
+        out.step = value.step
+    }
+    if (typeof value.http_status === 'number' && Number.isFinite(value.http_status)) {
+        out.http_status = value.http_status
+    }
+    if (typeof value.context_present === 'boolean') {
+        out.context_present = value.context_present
     }
     for (const key of [
         'aac_present',

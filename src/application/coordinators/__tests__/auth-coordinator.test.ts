@@ -7,6 +7,7 @@ import type { PrivateApiPort } from '@application/ports/private-api.js'
 import {
     BadPassword,
     ChallengeRequired,
+    ClientStatusFail,
     NeedsUpgradeError,
     RecaptchaChallengeForm,
     TwoFactorRequired
@@ -112,7 +113,11 @@ const loginAction = (): string =>
         cookies: 'sessionid=caa-session; csrftoken=csrf-caa'
     })
 
-const makeApi = (responses: Record<string, JsonRecord>, calls: string[]) => {
+const makeApi = (
+    responses: Record<string, JsonRecord>,
+    calls: string[],
+    errors: Record<string, Error> = {}
+) => {
     const context = { lastHeaders: encryptionHeaders() }
     return {
         context,
@@ -120,6 +125,8 @@ const makeApi = (responses: Record<string, JsonRecord>, calls: string[]) => {
         request: async (endpoint: string) => {
             calls.push(endpoint)
             if (endpoint === 'launcher/sync/') return {}
+            const failure = errors[endpoint]
+            if (failure) throw failure
             const response = responses[endpoint]
             if (!response) throw new Error(`Unexpected endpoint: ${endpoint}`)
             return response
@@ -186,6 +193,48 @@ describe('AuthCoordinator CAA login', () => {
                 return true
             }
         )
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
+    it('names the two-factor step when navigation after send returns 404', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        const entrypoint = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            context_data: 'foreign-ctx',
+            layout: {
+                bloks_payload: {
+                    action:
+                        `"${entrypoint}" (f4i (dkc "server_params") ` +
+                        '(dkc (f4i (dkc "context_data") (dkc "entry-ctx"))))'
+                }
+            }
+        }
+        const api = makeApi(responses, calls, {
+            [`bloks/async_action/${entrypoint}/`]: new ClientStatusFail('status fail', {}, 404)
+        })
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                assert.ok(error instanceof TwoFactorRequired)
+                assert.equal(error.data.step, 'entrypoint')
+                assert.equal(error.data.http_status, 404)
+                assert.equal(error.data.context_present, true)
+                assert.deepEqual(error.data.methods, [])
+                assert.equal(error.caaInitialOutcome?.caa_stage, 'two_factor')
+                assert.equal(error.caaInitialOutcome?.step, 'entrypoint')
+                assert.equal(error.caaInitialOutcome?.http_status, 404)
+                assert.equal(error.caaInitialOutcome?.context_present, true)
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('entry-ctx'))
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('foreign-ctx'))
+                return true
+            }
+        )
+        assert.equal(calls.at(-1), `bloks/async_action/${entrypoint}/`)
         assert.ok(!calls.includes('accounts/login/'))
     })
 

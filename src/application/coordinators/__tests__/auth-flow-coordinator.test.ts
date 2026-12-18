@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import type { SessionData } from '@domain/types/session.js'
 import type { RequestContext } from '@infra/http/private-api.js'
 import { AuthFlowCoordinator } from '@application/coordinators/auth-flow-coordinator.js'
+import { ClientStatusFail } from '@domain/errors.js'
 
 type JsonRecord = Record<string, unknown>
 
@@ -18,6 +19,7 @@ interface HarnessOptions {
     readonly response?: JsonRecord
     readonly headers?: Record<string, string>
     readonly throwOn?: readonly string[]
+    readonly throwErrorOn?: Readonly<Record<string, Error>>
 }
 
 const OPTION_KEYS = new Set([
@@ -112,6 +114,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
             const requestOptions = isOptions ? { ...optionsOrData, ...extra } : extra
             calls.push({ endpoint, data, options: requestOptions })
             if (options.throwOn?.includes(endpoint)) throw new Error('rejected')
+            const failure = options.throwErrorOn?.[endpoint]
+            if (failure) throw failure
             return options.responses?.[endpoint] ?? options.response ?? { status: 'ok' }
         }
     }
@@ -141,6 +145,49 @@ const embeddedLoginAction = (authorization: string): string =>
         headers: JSON.stringify({ 'IG-Set-Authorization': authorization }),
         cookies: 'sessionid=sid-99; ds_user_id=99'
     })
+
+const AP_ENTRYPOINT = 'com.bloks.www.ap.two_step_verification.entrypoint_async'
+const AP_CODE_ENTRY = 'com.bloks.www.ap.two_step_verification.code_entry'
+const AP_CODE_ENTRY_ASYNC = 'com.bloks.www.ap.two_step_verification.code_entry_async'
+const AP_PICKER = 'com.bloks.www.ap.two_step_verification.challenge_picker'
+const AP_PICKER_ASYNC = 'com.bloks.www.bloks.ap.two_step_verification.challenge_picker.async'
+
+/** Static parameter map chained to an exact app id, as screens embed it. */
+const chainedMap = (appId: string, entries: Readonly<Record<string, string>>): string => {
+    const keys = Object.keys(entries)
+        .map((key) => `"${key}"`)
+        .join(' ')
+    const values = Object.values(entries)
+        .map((value) => `"${value}"`)
+        .join(' ')
+    return `"${appId}" (f4i (dkc ${keys}) (dkc ${values}))`
+}
+
+/** Action program chaining one context to an app through its server params. */
+const chainedContext = (appId: string, context: string): string =>
+    `"${appId}" (f4i (dkc "server_params") (dkc (f4i (dkc "context_data") (dkc "${context}"))))`
+
+/** Preflight responses that leave the coordinator ready to send credentials. */
+const caaPreflightResponses = (): Record<string, JsonRecord> => ({
+    '/graphql_www': { data: { usdid_registration: { success: true } } },
+    'bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/': {
+        status: 'ok',
+        layout: {
+            bloks_payload: {
+                data: [
+                    {
+                        data: {
+                            key: 'CAA_ACCOUNT_ACCESS_CONTEXT:aac',
+                            initial: 'aac-1'
+                        }
+                    }
+                ]
+            }
+        }
+    },
+    'attestation/create_android_keystore/': { challenge_nonce: 'nonce-1' },
+    'bloks/async_action/com.bloks.www.caa.login.oauth.token.fetch.async/': { status: 'ok' }
+})
 
 describe('AuthFlowCoordinator two-step verification', () => {
     it('opens the entrypoint, picker and selected method with session fields', async () => {
@@ -417,22 +464,41 @@ describe('AuthFlowCoordinator CAA flows', () => {
                 'attestation/create_android_keystore/': { challenge_nonce: 'nonce-1' },
                 'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/': {
                     status: 'ok',
-                    action: JSON.stringify({ marker, context_data: 'entry-ctx' }),
+                    // A foreign context appears first, both as a JSON key
+                    // and chained to another action: neither may be sent
+                    // to the entrypoint screen.
+                    context_data: 'foreign-ctx',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                chainedContext('com.bloks.www.unrelated.action', 'wrong-ctx') +
+                                ' ' +
+                                chainedContext(marker, 'entry-ctx')
+                        }
+                    },
                     two_step_verification_context: 'ctx-2'
                 },
                 [`bloks/async_action/${marker}/`]: {
                     status: 'ok',
-                    action: JSON.stringify({
-                        marker: 'com.bloks.www.ap.two_step_verification.code_entry',
-                        context_data: 'code-ctx'
-                    })
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(
+                                'com.bloks.www.ap.two_step_verification.code_entry',
+                                'code-ctx'
+                            )
+                        }
+                    }
                 },
                 'bloks/apps/com.bloks.www.ap.two_step_verification.code_entry/': {
                     status: 'ok',
-                    action: JSON.stringify({
-                        marker: 'com.bloks.www.ap.two_step_verification.code_entry_async',
-                        context_data: 'submit-ctx'
-                    })
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(
+                                'com.bloks.www.ap.two_step_verification.code_entry_async',
+                                'submit-ctx'
+                            )
+                        }
+                    }
                 },
                 'bloks/async_action/com.bloks.www.ap.two_step_verification.code_entry_async/': {
                     status: 'ok',
@@ -452,6 +518,118 @@ describe('AuthFlowCoordinator CAA flows', () => {
             calls.at(-1)?.endpoint,
             'bloks/async_action/com.bloks.www.ap.two_step_verification.code_entry_async/'
         )
+        const entryCall = calls.find((call) => call.endpoint === `bloks/async_action/${marker}/`)!
+        assert.equal(asRecord(parseParams(entryCall).server_params).context_data, 'entry-ctx')
+        assert.equal(outcome.caa_stage, 'two_factor')
+        assert.equal(coordinator.lastCaaTwoFactorStep(), 'code_entry_async')
+    })
+
+    it('reports two-factor instead of a bare 404 from the entrypoint step', async () => {
+        const { coordinator, calls } = makeHarness({
+            responses: {
+                ...caaPreflightResponses(),
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/': {
+                    status: 'ok',
+                    context_data: 'foreign-ctx',
+                    layout: {
+                        bloks_payload: { action: chainedContext(AP_ENTRYPOINT, 'entry-ctx') }
+                    }
+                }
+            },
+            throwErrorOn: {
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: new ClientStatusFail(
+                    'status fail',
+                    {},
+                    404
+                )
+            }
+        })
+
+        const outcome = await coordinator.caaLogin('user@example.com', '')
+
+        assert.equal(outcome.logged_in, false)
+        assert.equal(outcome.caa_stage, 'two_factor')
+        const twoStep = outcome.two_step as JsonRecord
+        assert.equal(twoStep.required, true)
+        assert.equal(twoStep.screen, 'unavailable')
+        assert.deepEqual(twoStep.methods, [])
+        assert.equal(twoStep.step, 'entrypoint')
+        assert.equal(twoStep.http_status, 404)
+        assert.equal(twoStep.context_present, true)
+        assert.match(String(outcome.reason), /entrypoint/)
+        assert.ok(!JSON.stringify(twoStep).includes('entry-ctx'))
+        assert.ok(!JSON.stringify(twoStep).includes('foreign-ctx'))
+        assert.equal(calls.at(-1)?.endpoint, `bloks/async_action/${AP_ENTRYPOINT}/`)
+        const entryCall = calls.at(-1)!
+        assert.equal(asRecord(parseParams(entryCall).server_params).context_data, 'entry-ctx')
+    })
+
+    it('keeps known methods when selecting one is rejected with 404', async () => {
+        const { coordinator } = makeHarness({
+            responses: {
+                ...caaPreflightResponses(),
+                'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/': {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: { action: chainedContext(AP_ENTRYPOINT, 'entry-ctx') }
+                    }
+                },
+                [`bloks/async_action/${AP_ENTRYPOINT}/`]: {
+                    status: 'ok',
+                    layout: { bloks_payload: { action: chainedContext(AP_CODE_ENTRY, 'code-ctx') } }
+                },
+                [`bloks/apps/${AP_CODE_ENTRY}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedContext(AP_CODE_ENTRY_ASYNC, 'submit-ctx')
+                        }
+                    }
+                },
+                [`bloks/async_action/${AP_CODE_ENTRY_ASYNC}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action: chainedMap(AP_PICKER, {
+                                context_data: 'picker-ctx',
+                                aac: 'aac-1'
+                            })
+                        }
+                    }
+                },
+                [`bloks/apps/${AP_PICKER}/`]: {
+                    status: 'ok',
+                    layout: {
+                        bloks_payload: {
+                            action:
+                                chainedMap(AP_PICKER_ASYNC, { context_data: 'async-ctx' }) +
+                                ' (dqa "channel" "EMAIL") (dqa "channel" "SMS")'
+                        }
+                    }
+                }
+            },
+            throwErrorOn: {
+                [`bloks/async_action/${AP_PICKER_ASYNC}/`]: new ClientStatusFail(
+                    'status fail',
+                    {},
+                    404
+                )
+            }
+        })
+
+        const outcome = await coordinator.caaLogin('user@example.com', '', {
+            two_factor_method: 'EMAIL'
+        })
+
+        assert.equal(outcome.logged_in, false)
+        assert.equal(outcome.caa_stage, 'two_factor')
+        const twoStep = outcome.two_step as JsonRecord
+        assert.equal(twoStep.required, true)
+        assert.deepEqual(twoStep.methods, ['EMAIL', 'SMS'])
+        assert.equal(twoStep.step, 'challenge_picker_async')
+        assert.equal(twoStep.http_status, 404)
+        assert.equal(twoStep.context_present, true)
+        assert.match(String(outcome.reason), /challenge_picker_async/)
     })
 
     it('auto-prepares the access context when caaLoginSendRequest has none', async () => {
