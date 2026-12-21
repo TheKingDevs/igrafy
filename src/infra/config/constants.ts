@@ -38,14 +38,19 @@ export const IG_DEVICE_SETTINGS = Object.freeze({
 export const IG_DEFAULT_APP_VERSION = '459.1.0.56.68'
 
 export const IG_APP_SETTINGS = Object.freeze({
-    // Perfil corrente (publicado em 2026-12-17; build arm64 386514807).
-    // O bloksVersioningId não é derivável de fonte pública confiável e foi
+    // Perfil corrente (publicado em 2026-12-17). O versionCode é o código
+    // longo que o app anuncia no user agent (capturas reais de
+    // 2026-12-18/21: `...; 1141578544)`), NÃO o número de build do pacote
+    // dividido por arquitetura (386514807 no arm64): com o código do
+    // pacote, o servidor lê o cliente como versão antiga e rejeita o
+    // login como desatualizado mesmo com o appVersion corrente. O
+    // bloksVersioningId não é derivável de fonte pública confiável e foi
     // mantido do perfil anterior em vez de inventado: se o servidor passar a
     // exigir o id desta versão, as telas Bloks são o primeiro lugar a olhar
     // e o valor correto deve vir de uma captura real do app.
     '459.1.0.56.68': {
         appVersion: '459.1.0.56.68',
-        versionCode: '386514807',
+        versionCode: '1141578544',
         bloksVersioningId: '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
     },
     '449.0.0.52.84': {
