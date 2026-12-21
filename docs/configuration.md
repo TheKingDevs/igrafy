@@ -114,14 +114,19 @@ Exportadas de `igrafy` e do subpath correspondente:
 | `buildUserAgent`, `buildSoftware`                  | Montagem de cabeçalhos           |
 | `resolveAppSettings`, `isCurrentOrNewerAppVersion` | Seleção/hidratação de perfil     |
 
-O perfil padrão acompanha a versão corrente do app Android. O
-`bloksVersioningId` dessa versão não é derivável de fonte pública confiável e
-foi mantido do perfil anterior em vez de inventado; se as telas Bloks
-passarem a falhar, informe o trio completo via `setApp({ appVersion,
-versionCode, bloksVersioningId })` com valores de uma captura real. Sessões
-persistidas com um perfil conhecido mais antigo têm só o trio de versão
-atualizado na restauração (a identidade do dispositivo é preservada);
-perfis customizados, desconhecidos ou mais novos são mantidos como estão.
+O perfil padrão acompanha a versão corrente do app Android. O `versionCode`
+é o código longo que o app anuncia no user agent, não o número de build do
+pacote dividido por arquitetura: com o build do pacote o servidor lê o
+cliente como versão antiga e rejeita o login como desatualizado mesmo com o
+`appVersion` corrente. O `bloksVersioningId` dessa versão não é derivável de
+fonte pública confiável e foi mantido do perfil anterior em vez de
+inventado; se as telas Bloks passarem a falhar, informe o trio completo via
+`setApp({ appVersion, versionCode, bloksVersioningId })` com valores de uma
+captura real. Sessões persistidas com um perfil conhecido mais antigo têm só
+o trio de versão atualizado na restauração (a identidade do dispositivo é
+preservada), e uma sessão da versão corrente gravada com código abaixo do
+código da tabela tem o código reparado; versões desconhecidas são mantidas
+como estão.
 
 ## Logging
 

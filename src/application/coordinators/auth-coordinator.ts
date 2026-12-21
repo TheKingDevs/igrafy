@@ -339,6 +339,16 @@ export class AuthCoordinator {
             fallbackRequested = true
         }
 
+        // Sanitized profile actually presented on the wire, so an
+        // out-of-date rejection can be told apart from a stale persisted
+        // profile without capturing headers or bodies.
+        const { appVersion, versionCode } = this.deps.session.deviceSettings
+        caaOutcome = {
+            ...(caaOutcome ?? {}),
+            ...(/^[0-9.]{1,32}$/.test(appVersion) ? { app_version: appVersion } : {}),
+            ...(/^[0-9]{1,16}$/.test(versionCode) ? { version_code: versionCode } : {})
+        }
+
         const success = caaResult ? await this.finishCaaLogin(username, caaResult) : null
         if (success) return success
 

@@ -40,7 +40,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
             device: 'husky',
             cpu: 'husky',
             appVersion: '459.1.0.56.68',
-            versionCode: '386514807',
+            versionCode: '1141578544',
             bloksVersioningId: 'bloks-hash'
         },
         uuids: {

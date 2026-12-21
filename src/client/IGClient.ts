@@ -2142,22 +2142,43 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         // that profile is a known version older than the current default, the
         // server eventually rejects it as out of date even though the device
         // identity (uuids) is still valid. Upgrade only the version trio of
-        // known older profiles — custom, unknown or newer versions chosen by
-        // the caller are kept untouched.
+        // known older profiles. A known current version whose stored
+        // version code is below the table code is repaired to the table
+        // code: a mismatched code (for example a package build number
+        // instead of the code the app announces) reads as an old client
+        // even with a current appVersion. A caller-supplied Bloks id or a
+        // higher variant code for a known version is kept, as are unknown
+        // versions chosen by the caller.
         const restoredVersion = session.deviceSettings.appVersion
-        if (restoredVersion in IG_APP_SETTINGS && !isCurrentOrNewerAppVersion(restoredVersion)) {
-            const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
-            session.deviceSettings = {
-                ...session.deviceSettings,
-                appVersion: current.appVersion,
-                versionCode: current.versionCode,
-                bloksVersioningId: current.bloksVersioningId
-            }
-            if (session.userAgent?.includes(restoredVersion)) {
-                session.userAgent = buildUserAgent(
-                    session.deviceSettings,
-                    typeof stored.locale === 'string' ? stored.locale : this.env.locale
-                )
+        if (restoredVersion in IG_APP_SETTINGS) {
+            const known = IG_APP_SETTINGS[restoredVersion as keyof typeof IG_APP_SETTINGS]
+            const older = !isCurrentOrNewerAppVersion(restoredVersion)
+            const target = older ? IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION] : known
+            const storedCode = Number(session.deviceSettings.versionCode)
+            const incoherent =
+                older ||
+                !Number.isFinite(storedCode) ||
+                storedCode < Number(target.versionCode) ||
+                !session.deviceSettings.bloksVersioningId
+            if (incoherent) {
+                const staleVersionCode = session.deviceSettings.versionCode
+                session.deviceSettings = {
+                    ...session.deviceSettings,
+                    appVersion: target.appVersion,
+                    versionCode: target.versionCode,
+                    bloksVersioningId: older
+                        ? target.bloksVersioningId
+                        : session.deviceSettings.bloksVersioningId || target.bloksVersioningId
+                }
+                if (
+                    session.userAgent?.includes(restoredVersion) ||
+                    (staleVersionCode && session.userAgent?.includes(staleVersionCode))
+                ) {
+                    session.userAgent = buildUserAgent(
+                        session.deviceSettings,
+                        typeof stored.locale === 'string' ? stored.locale : this.env.locale
+                    )
+                }
             }
         }
         session.authorization = stored.authorization
@@ -2228,6 +2249,7 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         // device than the one the session was saved with.
         context.uuids = session.uuids
         context.device = session.deviceSettings
+        this.env.device = session.deviceSettings
         context.cookies = session.cookies
         context.cookieScopes = session.cookieScopes
         context.userId = session.userId

@@ -95,6 +95,57 @@ describe('settings import', () => {
         await client.close()
     })
 
+    it('repairs a package build number stored as the version code', async () => {
+        // Regression: the current profile once shipped the split-package
+        // build number (386514807) instead of the long code the app
+        // announces in its user agent, and sessions persisted with it read
+        // as an old client. Restoring must repair the code (and the user
+        // agent carrying it) while preserving device identity and a
+        // caller-supplied Bloks id.
+        const store = new MemorySessionStore()
+        const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+        await store.save({
+            version: 1,
+            cookies: {},
+            deviceSettings: {
+                ...IG_DEFAULT_DEVICE,
+                versionCode: '386514807',
+                bloksVersioningId: 'custom-bloks'
+            },
+            uuids: {
+                phoneId: 'phone-repair',
+                uuid: 'uuid-repair',
+                clientSessionId: 'client-repair',
+                advertisingId: 'ad-repair',
+                androidDeviceId: 'android-repair',
+                requestId: 'request-repair',
+                traySessionId: 'tray-repair'
+            },
+            userAgent: `Instagram ${current.appVersion} Android (34/14; 480dpi; 1344x2992; Google/google; Pixel 8 Pro; husky; husky; en_US; 386514807)`
+        })
+        const client = new IGClient({ sessionStore: store, realtime: { autoConnect: false } })
+        await client.init()
+        const device = client.getSettings().deviceSettings as Record<string, unknown>
+        assert.equal(device.appVersion, current.appVersion)
+        assert.equal(device.versionCode, current.versionCode)
+        assert.equal(device.bloksVersioningId, 'custom-bloks')
+        const uuids = client.getSettings().uuids as Record<string, unknown>
+        assert.equal(uuids.phoneId, 'phone-repair')
+        assert.ok(client.userAgent.includes(current.versionCode))
+        assert.ok(!client.userAgent.includes('386514807'))
+        await client.close()
+    })
+
+    it('announces a version code newer than the previous known profile', () => {
+        // The announced code grows with the app version; a default profile
+        // whose code falls below the previous known profile is a package
+        // build number mistaken for the announced code.
+        const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+        const previous = IG_APP_SETTINGS['449.0.0.52.84']
+        assert.ok(Number(current.versionCode) > Number(previous.versionCode))
+        assert.ok(IG_DEFAULT_DEVICE.versionCode === current.versionCode)
+    })
+
     it('keeps a custom app profile when restoring a session', async () => {
         const store = new MemorySessionStore()
         await store.save({

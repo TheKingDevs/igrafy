@@ -36,7 +36,7 @@ const makeSession = (): SessionData => ({
         device: 'husky',
         cpu: 'husky',
         appVersion: '459.1.0.56.68',
-        versionCode: '386514807',
+        versionCode: '1141578544',
         bloksVersioningId: 'bloks-hash'
     },
     uuids: {
@@ -640,7 +640,9 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                     aac_present: true,
                     attestation_nonce_present: true,
                     bloks_versioning_id_present: true,
-                    usdid: { attempted: true, registered: true }
+                    usdid: { attempted: true, registered: true },
+                    app_version: '459.1.0.56.68',
+                    version_code: '1141578544'
                 })
                 assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('caa-session'))
                 return true
