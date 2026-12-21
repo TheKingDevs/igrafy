@@ -96,7 +96,8 @@ As mesmas funções existem como exports nomeados (`send`, `sendText`, `uploadMe
 Arquivos arbitrários vão como anexo de documento via
 `sendDocumentFromFile`, `sendDocument` (bytes) ou `sendDocumentFromURL`. O upload usa
 `rupload.facebook.com/messenger_file/` e o broadcast `file_attachment`; o item chega como
-`media_type: 26`. Veja [Documentos no Direct](./documents.md) para o contrato completo e limitações.
+`media_type: 26`. O fluxo é experimental: o contrato ainda não foi confirmado de ponta a
+ponta ao vivo. Veja [Documentos no Direct](./documents.md) para o contrato completo e limitações.
 
 ```ts
 const anexo = await client.sendDocumentFromFile(threadId, './contrato.pdf', {
