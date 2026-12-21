@@ -99,8 +99,11 @@ import {
 } from '@shared/utils.js'
 import {
     buildUserAgent,
+    IG_APP_SETTINGS,
+    IG_DEFAULT_APP_VERSION,
     IG_FBNS_CONSTANTS,
-    IG_REALTIME_CONSTANTS
+    IG_REALTIME_CONSTANTS,
+    isCurrentOrNewerAppVersion
 } from '@infra/config/constants.js'
 import { RuploadClient } from '@infra/media/rupload-client.js'
 import {
@@ -2135,6 +2138,28 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         session.deviceSettings = { ...session.deviceSettings, ...stored.deviceSettings }
         session.uuids = { ...session.uuids, ...stored.uuids }
         session.userAgent = stored.userAgent ?? session.userAgent
+        // A persisted session freezes the app profile it was saved with; when
+        // that profile is a known version older than the current default, the
+        // server eventually rejects it as out of date even though the device
+        // identity (uuids) is still valid. Upgrade only the version trio of
+        // known older profiles — custom, unknown or newer versions chosen by
+        // the caller are kept untouched.
+        const restoredVersion = session.deviceSettings.appVersion
+        if (restoredVersion in IG_APP_SETTINGS && !isCurrentOrNewerAppVersion(restoredVersion)) {
+            const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+            session.deviceSettings = {
+                ...session.deviceSettings,
+                appVersion: current.appVersion,
+                versionCode: current.versionCode,
+                bloksVersioningId: current.bloksVersioningId
+            }
+            if (session.userAgent?.includes(restoredVersion)) {
+                session.userAgent = buildUserAgent(
+                    session.deviceSettings,
+                    typeof stored.locale === 'string' ? stored.locale : this.env.locale
+                )
+            }
+        }
         session.authorization = stored.authorization
         session.authorizationData = stored.authorizationData
         session.mid = stored.mid
@@ -2256,9 +2281,9 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
             context.requestTimeout = stored.requestTimeout
         }
         if (typeof stored.retries === 'number') context.retries = stored.retries
-        if (typeof stored.userAgent === 'string' && stored.userAgent) {
-            this.env.userAgent = stored.userAgent
-            context.userAgent = stored.userAgent
+        if (typeof session.userAgent === 'string' && session.userAgent) {
+            this.env.userAgent = session.userAgent
+            context.userAgent = session.userAgent
         }
         this.env.logger.info('session restored', { userId: session.userId ?? null })
     }
