@@ -35,9 +35,19 @@ export const IG_DEVICE_SETTINGS = Object.freeze({
     cpu: 'husky'
 } as const)
 
-export const IG_DEFAULT_APP_VERSION = '449.0.0.52.84'
+export const IG_DEFAULT_APP_VERSION = '459.1.0.56.68'
 
 export const IG_APP_SETTINGS = Object.freeze({
+    // Perfil corrente (publicado em 2026-12-17; build arm64 386514807).
+    // O bloksVersioningId não é derivável de fonte pública confiável e foi
+    // mantido do perfil anterior em vez de inventado: se o servidor passar a
+    // exigir o id desta versão, as telas Bloks são o primeiro lugar a olhar
+    // e o valor correto deve vir de uma captura real do app.
+    '459.1.0.56.68': {
+        appVersion: '459.1.0.56.68',
+        versionCode: '386514807',
+        bloksVersioningId: '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
+    },
     '449.0.0.52.84': {
         appVersion: '449.0.0.52.84',
         versionCode: '1079242191',
@@ -158,7 +168,7 @@ export const buildSoftware = (device: DeviceSettings): string =>
         device.androidRelease
     )
 
-/** Resolve an reference implementation app version to its version code and Bloks id. */
+/** Resolve a known app version to its version code and Bloks id. */
 export const resolveAppSettings = (appVersion: string): DeviceSettings => {
     const known = IG_APP_SETTINGS[appVersion as keyof typeof IG_APP_SETTINGS]
     return {
@@ -168,7 +178,7 @@ export const resolveAppSettings = (appVersion: string): DeviceSettings => {
     }
 }
 
-/** Semantic comparison used by the reference implementation's `is_current_or_newer_app_version`. */
+/** Semantic comparison against the default app version. */
 export const isCurrentOrNewerAppVersion = (version: string): boolean => {
     const parts = (value: string): number[] =>
         value.split('.').map((part) => {

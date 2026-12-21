@@ -63,8 +63,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
             model: 'Pixel 8 Pro',
             device: 'husky',
             cpu: 'husky',
-            appVersion: '449.0.0.52.84',
-            versionCode: '1079242191',
+            appVersion: '459.1.0.56.68',
+            versionCode: '386514807',
             bloksVersioningId: 'bloks-hash'
         },
         uuids: {

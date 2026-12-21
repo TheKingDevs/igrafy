@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { IGClient } from '@client/IGClient.js'
-import { IG_APP_SETTINGS } from '@infra/config/constants.js'
+import {
+    IG_APP_SETTINGS,
+    IG_DEFAULT_APP_VERSION,
+    IG_DEFAULT_DEVICE
+} from '@infra/config/constants.js'
+import { MemorySessionStore } from '@infra/session/session-store.js'
 
 describe('settings import', () => {
     it('recognizes snake-case identity fields', async () => {
@@ -56,6 +61,68 @@ describe('settings import', () => {
         assert.equal(device.appVersion, '999.0.0.0.1')
         assert.equal(device.versionCode, '')
         assert.equal(device.bloksVersioningId, '')
+    })
+
+    it('upgrades a known older app profile when restoring a session', async () => {
+        const store = new MemorySessionStore()
+        const older = IG_APP_SETTINGS['449.0.0.52.84']
+        await store.save({
+            version: 1,
+            cookies: {},
+            deviceSettings: { ...IG_DEFAULT_DEVICE, ...older },
+            uuids: {
+                phoneId: 'phone-old',
+                uuid: 'uuid-old',
+                clientSessionId: 'client-old',
+                advertisingId: 'ad-old',
+                androidDeviceId: 'android-old',
+                requestId: 'request-old',
+                traySessionId: 'tray-old'
+            },
+            userAgent: `Instagram ${older.appVersion} Android (34/14; 480dpi; 1344x2992; Google/google; Pixel 8 Pro; husky; husky; en_US; ${older.versionCode})`
+        })
+        const client = new IGClient({ sessionStore: store, realtime: { autoConnect: false } })
+        await client.init()
+        const device = client.getSettings().deviceSettings as Record<string, unknown>
+        const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+        assert.equal(device.appVersion, current.appVersion)
+        assert.equal(device.versionCode, current.versionCode)
+        assert.equal(device.bloksVersioningId, current.bloksVersioningId)
+        const uuids = client.getSettings().uuids as Record<string, unknown>
+        assert.equal(uuids.phoneId, 'phone-old')
+        assert.ok(client.userAgent.includes(current.appVersion))
+        assert.ok(!client.userAgent.includes(older.appVersion))
+        await client.close()
+    })
+
+    it('keeps a custom app profile when restoring a session', async () => {
+        const store = new MemorySessionStore()
+        await store.save({
+            version: 1,
+            cookies: {},
+            deviceSettings: {
+                ...IG_DEFAULT_DEVICE,
+                appVersion: '999.0.0.0.1',
+                versionCode: 'custom-code',
+                bloksVersioningId: 'custom-bloks'
+            },
+            uuids: {
+                phoneId: 'phone-custom',
+                uuid: 'uuid-custom',
+                clientSessionId: 'client-custom',
+                advertisingId: 'ad-custom',
+                androidDeviceId: 'android-custom',
+                requestId: 'request-custom',
+                traySessionId: 'tray-custom'
+            }
+        })
+        const client = new IGClient({ sessionStore: store, realtime: { autoConnect: false } })
+        await client.init()
+        const device = client.getSettings().deviceSettings as Record<string, unknown>
+        assert.equal(device.appVersion, '999.0.0.0.1')
+        assert.equal(device.versionCode, 'custom-code')
+        assert.equal(device.bloksVersioningId, 'custom-bloks')
+        await client.close()
     })
 
     it('keeps public and private retry budgets separate', async () => {

@@ -47,11 +47,13 @@ A resolução local reconhece PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV e ZIP.
   ainda retornam ACK; se uma sequência de documentos não aparecer no histórico, aguarde antes de
   repetir para não intensificar o throttling.
 
-## Contrato validado
+## Estado do contrato
 
-O fluxo foi validado com uma sessão de teste enviando um PDF real para uma thread: o upload em
-`messenger_file` retornou `media_id`, o broadcast respondeu `item_ack` e a thread passou a exibir
-o item `media_type: 26` com `file_extension: "pdf"`, `title_text` e `playable_url` preenchidos.
+O contrato acima descreve o formato implementado e coberto por testes offline
+(payload, upload e broadcast com respostas simuladas). Ele ainda **não** foi
+confirmado de ponta a ponta contra uma conta ao vivo: não há registro
+rastreável de um envio real aceito e exibido na thread. Até essa confirmação,
+trate o recurso como experimental.
 
 > Estado: experimental. O envio usa o `upload_id` real do anexo e rejeita id
 > ausente ou zero, mas o contrato completo de documento ainda deve ser

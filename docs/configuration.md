@@ -106,13 +106,22 @@ Exportadas de `igrafy` e do subpath correspondente:
 | -------------------------------------------------- | -------------------------------- |
 | `IG_API_CONSTANTS`                                 | App id, capabilities e endpoints |
 | `IG_DEFAULT_DEVICE`                                | Dispositivo padrão               |
-| `IG_APP_SETTINGS`                                  | Seis perfis de versão do app     |
-| `IG_DEFAULT_APP_VERSION`                           | `449.0.0.52.84`                  |
+| `IG_APP_SETTINGS`                                  | Sete perfis de versão do app     |
+| `IG_DEFAULT_APP_VERSION`                           | `459.1.0.56.68`                  |
 | `IG_LOGIN_EXPERIMENTS`                             | Experimentos do login CAA        |
 | `IG_SUPPORTED_CAPABILITIES`                        | Capacidades anunciadas           |
 | `IG_REALTIME_CONSTANTS`, `IG_FBNS_CONSTANTS`       | MQTT e push                      |
 | `buildUserAgent`, `buildSoftware`                  | Montagem de cabeçalhos           |
 | `resolveAppSettings`, `isCurrentOrNewerAppVersion` | Seleção/hidratação de perfil     |
+
+O perfil padrão acompanha a versão corrente do app Android. O
+`bloksVersioningId` dessa versão não é derivável de fonte pública confiável e
+foi mantido do perfil anterior em vez de inventado; se as telas Bloks
+passarem a falhar, informe o trio completo via `setApp({ appVersion,
+versionCode, bloksVersioningId })` com valores de uma captura real. Sessões
+persistidas com um perfil conhecido mais antigo têm só o trio de versão
+atualizado na restauração (a identidade do dispositivo é preservada);
+perfis customizados, desconhecidos ou mais novos são mantidos como estão.
 
 ## Logging
 
