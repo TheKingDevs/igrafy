@@ -118,14 +118,17 @@ O perfil padrão acompanha a versão corrente do app Android. O `versionCode`
 é o código longo que o app anuncia no user agent, não o número de build do
 pacote dividido por arquitetura: com o build do pacote o servidor lê o
 cliente como versão antiga e rejeita o login como desatualizado mesmo com o
-`appVersion` corrente. O `bloksVersioningId` dessa versão não é derivável de
-fonte pública confiável e foi mantido do perfil anterior em vez de
-inventado; se as telas Bloks passarem a falhar, informe o trio completo via
+`appVersion` corrente. O `bloksVersioningId` padrão é o da versão corrente,
+capturado do pacote do app oficial: casar o id da versão anterior com o app
+corrente faz o servidor não executar o fluxo de login novo e devolver
+fallback. Para outro perfil, informe o trio completo via
 `setApp({ appVersion, versionCode, bloksVersioningId })` com valores de uma
 captura real. Sessões persistidas com um perfil conhecido mais antigo têm só
 o trio de versão atualizado na restauração (a identidade do dispositivo é
 preservada), e uma sessão da versão corrente gravada com código abaixo do
-código da tabela tem o código reparado; versões desconhecidas são mantidas
+código da tabela tem o código reparado, e uma sessão gravada com o
+`bloksVersioningId` de outro perfil conhecido tem o id reparado para o da
+versão restaurada (um id customizado do chamador é preservado); versões desconhecidas são mantidas
 como estão.
 
 ## Logging

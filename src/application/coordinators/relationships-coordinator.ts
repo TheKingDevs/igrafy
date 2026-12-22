@@ -62,7 +62,7 @@ const SPC_FLOW = {
     flow_type: 'spc',
     flow_name: 'secondary_profile_creation_ig_default'
 }
-const DEFAULT_BLOKS_VERSION_ID = '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
+const DEFAULT_BLOKS_VERSION_ID = '8bebbc110307073233656fc1020224abeb2ba94dd871ef3e5edcd9b2bceaa62d'
 
 const MAX_WALK_DEPTH = 12
 const MAX_WALK_NODES = 2000
