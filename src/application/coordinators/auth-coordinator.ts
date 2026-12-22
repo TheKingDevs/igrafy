@@ -407,7 +407,9 @@ export class AuthCoordinator {
                 options
             )
         } catch (error) {
-            attachCaaOutcome(error, caaOutcome)
+            // Name the leg that produced the final error so a legacy
+            // rejection is never read as a CAA rejection (or vice versa).
+            attachCaaOutcome(error, { ...(caaOutcome ?? {}), final_leg: 'legacy' })
             if (error instanceof BadPassword || error instanceof ClientNeedsUpgradeError) {
                 // The legacy endpoint rejected the credentials, but the CAA
                 // flow uses a different password envelope: retry it once
@@ -421,6 +423,15 @@ export class AuthCoordinator {
                 const success = retry ? await this.finishCaaLogin(username, retry) : null
                 if (success) return success
                 if (retry) this.throwIfTwoFactorRequired(retry, caaOutcome)
+                // The retry also issued no session: retain its sanitized
+                // send shape beside the initial one before rethrowing the
+                // legacy error, so both legs are attributable.
+                const retrySend = retry ? caaSendSummary(retry.result) : undefined
+                attachCaaOutcome(error, {
+                    ...(caaOutcome ?? {}),
+                    final_leg: 'legacy',
+                    ...(retrySend ? { retry_send: retrySend } : {})
+                })
                 throw error
             }
             throw error
@@ -1867,7 +1878,101 @@ const caaOutcomeSummary = (value: unknown): Record<string, unknown> | undefined 
     }
     const usdid = sanitizeUsdidOutcome(value.usdid)
     if (usdid) summary.usdid = usdid
+    // Sanitized shape of the credentials (`send_login_request`) response:
+    // presence flags and closed enums only, never values, bodies or ids.
+    // This is what distinguishes a fallback instruction from a challenge,
+    // a second factor or an error dialog when no session was issued.
+    const send = caaSendSummary(value.result)
+    if (send) summary.send = send
     return Object.keys(summary).length > 0 ? summary : undefined
+}
+
+/**
+ * Closed-enum summary of a CAA credentials response. The scan is bounded
+ * and only records which known markers, anchors and fields were present;
+ * no string value from the payload is retained beyond allow-listed
+ * marker names (`CAA_<NAME>:<suffix>` with a strict shape).
+ */
+const caaSendSummary = (value: unknown): Record<string, unknown> | undefined => {
+    if (!isRecord(value)) return undefined
+    const markers = new Set<string>()
+    const presence = {
+        status_ok: false,
+        status_fail: false,
+        challenge_present: false,
+        checkpoint_present: false,
+        two_factor_present: false,
+        bloks_payload_present: false,
+        entrypoint_anchor_present: false,
+        code_entry_anchor_present: false,
+        picker_anchor_present: false,
+        approve_anchor_present: false,
+        login_success_anchor_present: false,
+        error_anchor_present: false
+    }
+    let errorType: string | undefined
+    let budget = 4000
+    const visit = (node: unknown, depth: number): void => {
+        if (budget-- <= 0 || depth > 12) return
+        if (typeof node === 'string') {
+            if (/^CAA_[A-Z][A-Z0-9_]{1,48}:[a-z][a-z0-9_]{0,48}$/.test(node)) markers.add(node)
+            if (node.includes('two_step_verification.entrypoint')) {
+                presence.entrypoint_anchor_present = true
+            }
+            if (node.includes('two_step_verification.code_entry')) {
+                presence.code_entry_anchor_present = true
+            }
+            if (node.includes('challenge_picker')) presence.picker_anchor_present = true
+            if (node.includes('approve_from_another_device')) {
+                presence.approve_anchor_present = true
+            }
+            if (node.includes('login_success') || node.includes('two_fac_redirect')) {
+                presence.login_success_anchor_present = true
+            }
+            if (node.includes('CAA_LOGIN_OCL_ERROR')) presence.error_anchor_present = true
+            return
+        }
+        if (Array.isArray(node)) {
+            for (const item of node) visit(item, depth + 1)
+            return
+        }
+        if (!isRecord(node)) return
+        for (const [key, item] of Object.entries(node)) {
+            if (key === 'status' && item === 'ok') presence.status_ok = true
+            if (key === 'status' && item === 'fail') presence.status_fail = true
+            if (key === 'challenge' && item) presence.challenge_present = true
+            if ((key === 'checkpoint' || key === 'checkpoint_url') && item) {
+                presence.checkpoint_present = true
+            }
+            if (
+                (key === 'two_factor_required' && item === true) ||
+                key === 'two_factor_info' ||
+                (key === 'two_step_verification_context' && typeof item === 'string' && item !== '')
+            ) {
+                presence.two_factor_present = true
+            }
+            if (key === 'bloks_payload' || key === 'layout') {
+                presence.bloks_payload_present = true
+            }
+            if (
+                key === 'error_type' &&
+                typeof item === 'string' &&
+                /^[a-z][a-z0-9_]{1,48}$/.test(item)
+            ) {
+                errorType = item
+            }
+            visit(item, depth + 1)
+        }
+    }
+    visit(value, 0)
+    const summary: Record<string, unknown> = { ...presence }
+    if (errorType) summary.error_type = errorType
+    const sorted = [...markers].sort().slice(0, 8)
+    if (sorted.length > 0) summary.markers = sorted
+    summary.fallback_marker_present = sorted.some((marker) =>
+        marker.startsWith('CAA_LOGIN_FALLBACK:')
+    )
+    return summary
 }
 
 /** Rebuild a device-registration outcome from allow-listed scalars only. */

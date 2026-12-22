@@ -426,6 +426,56 @@ export const sanitizeCaaOutcome = (
         }
         if (Object.keys(clean).length > 0) out.usdid = clean
     }
+    if (typeof value.app_version === 'string' && /^[0-9.]{1,32}$/.test(value.app_version)) {
+        out.app_version = value.app_version
+    }
+    if (typeof value.version_code === 'string' && /^[0-9]{1,16}$/.test(value.version_code)) {
+        out.version_code = value.version_code
+    }
+    if (value.final_leg === 'caa' || value.final_leg === 'legacy') {
+        out.final_leg = value.final_leg
+    }
+    // Forma sanitizada da resposta de credenciais (e do retry): só flags de
+    // presença, enums fechados e marcadores com formato estrito.
+    for (const key of ['send', 'retry_send'] as const) {
+        const send =
+            typeof value[key] === 'object' && value[key] !== null
+                ? (value[key] as Record<string, unknown>)
+                : undefined
+        if (!send) continue
+        const clean: Record<string, unknown> = {}
+        for (const flag of [
+            'status_ok',
+            'status_fail',
+            'challenge_present',
+            'checkpoint_present',
+            'two_factor_present',
+            'bloks_payload_present',
+            'entrypoint_anchor_present',
+            'code_entry_anchor_present',
+            'picker_anchor_present',
+            'approve_anchor_present',
+            'login_success_anchor_present',
+            'error_anchor_present',
+            'fallback_marker_present'
+        ] as const) {
+            if (typeof send[flag] === 'boolean') clean[flag] = send[flag]
+        }
+        if (typeof send.error_type === 'string' && /^[a-z][a-z0-9_]{1,48}$/.test(send.error_type)) {
+            clean.error_type = send.error_type
+        }
+        if (Array.isArray(send.markers)) {
+            const markers = send.markers
+                .filter(
+                    (marker): marker is string =>
+                        typeof marker === 'string' &&
+                        /^CAA_[A-Z][A-Z0-9_]{1,48}:[a-z][a-z0-9_]{0,48}$/.test(marker)
+                )
+                .slice(0, 8)
+            if (markers.length > 0) clean.markers = markers
+        }
+        if (Object.keys(clean).length > 0) out[key] = clean
+    }
     return Object.keys(out).length > 0 ? out : undefined
 }
 

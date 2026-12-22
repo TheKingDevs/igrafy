@@ -67,7 +67,14 @@ Se o preflight falhar, `client.lastUsdidRegistrationOutcome()` devolve o
 diagnóstico sanitizado do registro de dispositivo (`attempted`,
 `registered`, `alreadyRegistered`, código de erro GraphQL, status HTTP e
 tipo de erro, sem a mensagem do servidor). Erros de login também carregam
-esse resumo em `caaInitialOutcome`, junto de `preflight_stage`. Para
+esse resumo em `caaInitialOutcome`, junto de `preflight_stage`. Quando a
+resposta de credenciais não emite sessão, o mesmo resumo traz `send` (e
+`retry_send` se o retry após o fallback legado também não emitir) só com
+flags de presença e enums fechados — status, `error_type`, challenge,
+checkpoint, segundo fator, âncoras de tela, marcadores `CAA_*` e
+`fallback_marker_present` — e `final_leg` (`caa` ou `legacy`) nomeando a
+perna que produziu o erro final, sem reter valores nem corpos do payload.
+Para
 inspecionar ou substituir a identidade guardada, use
 `client.authFlow.getUsdidSettings()`/`setUsdidSettings()`.
 
