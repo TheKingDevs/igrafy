@@ -44,14 +44,14 @@ export const IG_APP_SETTINGS = Object.freeze({
     // dividido por arquitetura (386514807 no arm64): com o código do
     // pacote, o servidor lê o cliente como versão antiga e rejeita o
     // login como desatualizado mesmo com o appVersion corrente. O
-    // bloksVersioningId não é derivável de fonte pública confiável e foi
-    // mantido do perfil anterior em vez de inventado: se o servidor passar a
-    // exigir o id desta versão, as telas Bloks são o primeiro lugar a olhar
-    // e o valor correto deve vir de uma captura real do app.
+    // bloksVersioningId é o desta versão, capturado do pacote do app
+    // oficial instalado (bundles.json e a constante do provedor do id
+    // concordam); casar o id da versão anterior com o app corrente faz o
+    // servidor não executar o fluxo de login novo e devolver fallback.
     '459.1.0.56.68': {
         appVersion: '459.1.0.56.68',
         versionCode: '1141578544',
-        bloksVersioningId: '799db3e387d7a21a19c72918b8698b6cd28a1516ade363792c100ed45a0f9f0b'
+        bloksVersioningId: '8bebbc110307073233656fc1020224abeb2ba94dd871ef3e5edcd9b2bceaa62d'
     },
     '449.0.0.52.84': {
         appVersion: '449.0.0.52.84',

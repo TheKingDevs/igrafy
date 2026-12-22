@@ -136,6 +136,43 @@ describe('settings import', () => {
         await client.close()
     })
 
+    it('repairs a Bloks id from another known profile', async () => {
+        // Regression: the current profile once shipped the previous
+        // version's Bloks id, and sessions persisted with that pairing
+        // never received a session from the login flow. Restoring must
+        // repair the id to the restored version's own, preserving device
+        // identity.
+        const store = new MemorySessionStore()
+        const current = IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION]
+        const previous = IG_APP_SETTINGS['449.0.0.52.84']
+        await store.save({
+            version: 1,
+            cookies: {},
+            deviceSettings: {
+                ...IG_DEFAULT_DEVICE,
+                bloksVersioningId: previous.bloksVersioningId
+            },
+            uuids: {
+                phoneId: 'phone-bloks',
+                uuid: 'uuid-bloks',
+                clientSessionId: 'client-bloks',
+                advertisingId: 'ad-bloks',
+                androidDeviceId: 'android-bloks',
+                requestId: 'request-bloks',
+                traySessionId: 'tray-bloks'
+            }
+        })
+        const client = new IGClient({ sessionStore: store, realtime: { autoConnect: false } })
+        await client.init()
+        const device = client.getSettings().deviceSettings as Record<string, unknown>
+        assert.equal(device.appVersion, current.appVersion)
+        assert.equal(device.versionCode, current.versionCode)
+        assert.equal(device.bloksVersioningId, current.bloksVersioningId)
+        const uuids = client.getSettings().uuids as Record<string, unknown>
+        assert.equal(uuids.phoneId, 'phone-bloks')
+        await client.close()
+    })
+
     it('announces a version code newer than the previous known profile', () => {
         // The announced code grows with the app version; a default profile
         // whose code falls below the previous known profile is a package

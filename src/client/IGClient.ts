@@ -2146,29 +2146,41 @@ class IGClientImpl extends EventEmitter implements IGRealtimeSession {
         // version code is below the table code is repaired to the table
         // code: a mismatched code (for example a package build number
         // instead of the code the app announces) reads as an old client
-        // even with a current appVersion. A caller-supplied Bloks id or a
-        // higher variant code for a known version is kept, as are unknown
-        // versions chosen by the caller.
+        // even with a current appVersion. The same applies to a Bloks id
+        // belonging to another known profile: pairing a previous
+        // version's id with the current app makes the server skip the new
+        // login flow and answer with a fallback marker instead of a
+        // session. A caller-supplied custom Bloks id or a higher variant
+        // code for a known version is kept, as are unknown versions chosen
+        // by the caller.
         const restoredVersion = session.deviceSettings.appVersion
         if (restoredVersion in IG_APP_SETTINGS) {
             const known = IG_APP_SETTINGS[restoredVersion as keyof typeof IG_APP_SETTINGS]
             const older = !isCurrentOrNewerAppVersion(restoredVersion)
             const target = older ? IG_APP_SETTINGS[IG_DEFAULT_APP_VERSION] : known
             const storedCode = Number(session.deviceSettings.versionCode)
+            const storedBloks = session.deviceSettings.bloksVersioningId
+            const staleBloks =
+                storedBloks !== target.bloksVersioningId &&
+                Object.values(IG_APP_SETTINGS).some(
+                    (profile) => profile.bloksVersioningId === storedBloks
+                )
             const incoherent =
                 older ||
                 !Number.isFinite(storedCode) ||
                 storedCode < Number(target.versionCode) ||
-                !session.deviceSettings.bloksVersioningId
+                !storedBloks ||
+                staleBloks
             if (incoherent) {
                 const staleVersionCode = session.deviceSettings.versionCode
                 session.deviceSettings = {
                     ...session.deviceSettings,
                     appVersion: target.appVersion,
                     versionCode: target.versionCode,
-                    bloksVersioningId: older
-                        ? target.bloksVersioningId
-                        : session.deviceSettings.bloksVersioningId || target.bloksVersioningId
+                    bloksVersioningId:
+                        older || staleBloks
+                            ? target.bloksVersioningId
+                            : storedBloks || target.bloksVersioningId
                 }
                 if (
                     session.userAgent?.includes(restoredVersion) ||
