@@ -112,7 +112,18 @@ describe('live smoke client options', () => {
             aac_present: false,
             attestation_nonce_present: true,
             bloks_versioning_id_present: true,
-            usdid: { attempted: true, registered: false, note: 'segredo' }
+            usdid: { attempted: true, registered: false, note: 'segredo' },
+            app_version: '459.1.0.56.68',
+            version_code: '1141578544',
+            final_leg: 'legacy',
+            send: {
+                status_fail: true,
+                challenge_present: false,
+                fallback_marker_present: true,
+                error_type: 'needs_upgrade',
+                markers: ['CAA_LOGIN_FALLBACK:fallback_triggered', 'CAA_EVIL:../segredo'],
+                raw: 'segredo'
+            }
         })
         assert.deepEqual(clean, {
             logged_in: false,
@@ -127,7 +138,17 @@ describe('live smoke client options', () => {
             aac_present: false,
             attestation_nonce_present: true,
             bloks_versioning_id_present: true,
-            usdid: { attempted: true, registered: false }
+            usdid: { attempted: true, registered: false },
+            app_version: '459.1.0.56.68',
+            version_code: '1141578544',
+            final_leg: 'legacy',
+            send: {
+                status_fail: true,
+                challenge_present: false,
+                fallback_marker_present: true,
+                error_type: 'needs_upgrade',
+                markers: ['CAA_LOGIN_FALLBACK:fallback_triggered']
+            }
         })
         assert.ok(!JSON.stringify(clean).includes('secreto'))
         assert.ok(!JSON.stringify(clean).includes('segredo'))

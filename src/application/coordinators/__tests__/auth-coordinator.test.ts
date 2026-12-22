@@ -641,14 +641,132 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                     attestation_nonce_present: true,
                     bloks_versioning_id_present: true,
                     usdid: { attempted: true, registered: true },
+                    send: {
+                        status_ok: false,
+                        status_fail: false,
+                        challenge_present: false,
+                        checkpoint_present: false,
+                        two_factor_present: false,
+                        bloks_payload_present: true,
+                        entrypoint_anchor_present: false,
+                        code_entry_anchor_present: false,
+                        picker_anchor_present: false,
+                        approve_anchor_present: false,
+                        login_success_anchor_present: false,
+                        error_anchor_present: false,
+                        markers: ['CAA_LOGIN_FALLBACK:accounts_login'],
+                        fallback_marker_present: true
+                    },
                     app_version: '459.1.0.56.68',
-                    version_code: '1141578544'
+                    version_code: '1141578544',
+                    final_leg: 'legacy',
+                    retry_send: {
+                        status_ok: false,
+                        status_fail: false,
+                        challenge_present: false,
+                        checkpoint_present: false,
+                        two_factor_present: false,
+                        bloks_payload_present: false,
+                        entrypoint_anchor_present: false,
+                        code_entry_anchor_present: false,
+                        picker_anchor_present: false,
+                        approve_anchor_present: false,
+                        login_success_anchor_present: false,
+                        error_anchor_present: false,
+                        fallback_marker_present: false
+                    }
                 })
                 assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('caa-session'))
                 return true
             }
         )
         assert.equal(sendLoginAttempts, 2)
+    })
+
+    it('names challenge and error shape in the sanitized send summary', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'fail',
+            error_type: 'checkpoint_challenge_required',
+            challenge: { url: 'https://example.invalid/challenge/secret-path' },
+            layout: {
+                bloks_payload: {
+                    data: [
+                        { data: { key: 'CAA_LOGIN_FALLBACK:fallback_triggered' } },
+                        { data: { key: 'CAA_LOGIN_OCL_ERROR:dialog' } },
+                        { data: { key: 'CAA_EVIL:../../etc/passwd' } }
+                    ]
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+        const originalRequest = api.request.bind(api)
+        api.request = async (endpoint: string) => {
+            calls.push(endpoint)
+            if (endpoint === 'launcher/sync/') return {}
+            if (endpoint === 'accounts/login/') {
+                throw new NeedsUpgradeError('needs upgrade', { error_type: 'needs_upgrade' }, 400)
+            }
+            return originalRequest(endpoint)
+        }
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                assert.ok(error instanceof NeedsUpgradeError)
+                const send = error.caaInitialOutcome?.send as Record<string, unknown>
+                assert.equal(send.status_fail, true)
+                assert.equal(send.error_type, 'checkpoint_challenge_required')
+                assert.equal(send.challenge_present, true)
+                assert.equal(send.error_anchor_present, true)
+                assert.equal(send.fallback_marker_present, true)
+                assert.deepEqual(send.markers, [
+                    'CAA_LOGIN_FALLBACK:fallback_triggered',
+                    'CAA_LOGIN_OCL_ERROR:dialog'
+                ])
+                assert.equal(error.caaInitialOutcome?.final_leg, 'legacy')
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('secret-path'))
+                assert.ok(!JSON.stringify(error.caaInitialOutcome).includes('passwd'))
+                return true
+            }
+        )
+    })
+
+    it('names second-factor anchors without retaining their context', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            layout: {
+                bloks_payload: {
+                    action: '(bk.action.bloks.OpenApp com.bloks.www.ap.two_step_verification.entrypoint_async (f4i context_data secret-ctx))'
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+        const originalRequest = api.request.bind(api)
+        api.request = async (endpoint: string) => {
+            calls.push(endpoint)
+            if (endpoint === 'launcher/sync/') return {}
+            return originalRequest(endpoint)
+        }
+
+        await assert.rejects(
+            () => coordinatorFor(api, context, session).login('tester', 'secret'),
+            (error: unknown) => {
+                const outcome = (error as { caaInitialOutcome?: Record<string, unknown> })
+                    .caaInitialOutcome
+                const send = outcome?.send as Record<string, unknown> | undefined
+                assert.equal(send?.entrypoint_anchor_present, true)
+                assert.equal(send?.fallback_marker_present, false)
+                assert.ok(!JSON.stringify(outcome).includes('secret-ctx'))
+                return true
+            }
+        )
     })
 
     it('clears stale authorization when the stored session fails validation', async () => {
