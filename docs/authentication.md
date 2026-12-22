@@ -240,7 +240,11 @@ Captcha pode ser resolvido por um handler: defina com
 precedência sobre a opção `captchaHandler` do construtor; handler por
 chamada em `login(..., { captchaHandler })` continua vencendo), limpe com
 `client.setCaptchaHandler(null)` e resolva um desafio isolado com
-`client.captchaResolve({ siteKey, pageUrl })`.
+`client.captchaResolve({ siteKey, pageUrl })`. Quando o login é
+interrompido por um desafio de captcha e o handler devolve um token, a
+tentativa é repetida uma vez com o token em `captcha_token` nos
+parâmetros de cliente do `send_login_request`; sem captcha, o campo não
+é enviado.
 
 ## Cadastro
 

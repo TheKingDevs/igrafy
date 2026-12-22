@@ -1006,7 +1006,8 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         const originalRequest = api.request.bind(api)
         let sendLoginAttempts = 0
         let handlerCalls = 0
-        api.request = async (endpoint: string) => {
+        const sendClientParams: JsonRecord[] = []
+        api.request = async (endpoint: string, requestOptions?: JsonRecord) => {
             calls.push(endpoint)
             if (endpoint === 'launcher/sync/') return {}
             if (
@@ -1014,6 +1015,9 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                 'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'
             ) {
                 sendLoginAttempts += 1
+                const data = requestOptions?.data as JsonRecord | undefined
+                const params = JSON.parse(String(data?.params)) as JsonRecord
+                sendClientParams.push(params.client_input_params as JsonRecord)
                 if (sendLoginAttempts === 1) {
                     throw new RecaptchaChallengeForm('challenge_required', {
                         message: 'challenge_required',
@@ -1036,6 +1040,11 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         assert.equal(result.userId, '42')
         assert.equal(handlerCalls, 1)
         assert.equal(sendLoginAttempts, 2)
+        // Regression: the token must reach the send body on the retry —
+        // and must not be present before any captcha was solved.
+        assert.equal(sendClientParams.length, 2)
+        assert.ok(!('captcha_token' in sendClientParams[0]!))
+        assert.equal(sendClientParams[1]?.captcha_token, 'captcha-token-1')
     })
 
     it('keeps the captcha error when no handler is configured', async () => {
