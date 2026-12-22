@@ -480,6 +480,32 @@ describe('AuthFlowCoordinator CAA flows', () => {
         assert.match(timestamp, /^\d+$/)
     })
 
+    it('forwards a top-level captcha token into the send client params', async () => {
+        const { coordinator, calls, session } = makeHarness()
+        session.caaAac = 'aac-1'
+        const sendClientParams = (): JsonRecord =>
+            asRecord(parseParams(calls.at(-1)!).client_input_params)
+
+        await coordinator.caaLoginSendRequest('user@example.com', { password: '' })
+        assert.ok(!('captcha_token' in sendClientParams()))
+
+        await coordinator.caaLoginSendRequest('user@example.com', {
+            password: '',
+            clientData: { captcha_token: 'captcha-token-1' }
+        })
+        assert.equal(sendClientParams().captcha_token, 'captcha-token-1')
+
+        // An explicit caller override wins over the top-level token.
+        await coordinator.caaLoginSendRequest('user@example.com', {
+            password: '',
+            clientData: {
+                captcha_token: 'captcha-token-1',
+                client_input_params: { captcha_token: 'explicit-token' }
+            }
+        })
+        assert.equal(sendClientParams().captcha_token, 'explicit-token')
+    })
+
     it('drives the CAA profile-code challenge through its three screens', async () => {
         const { coordinator, calls, session } = makeHarness()
         session.caaAac = 'aac-1'

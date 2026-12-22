@@ -1772,6 +1772,10 @@ export class AuthFlowCoordinator {
      * When no account access context is available yet, the preflight
      * (`caaLoginPrepare`) runs first instead of failing: callers such as
      * `login-caa.ts` can send credentials without preparing explicitly.
+     *
+     * A top-level `clientData.captcha_token` (set by the captcha retry in
+     * `login()`) is forwarded into `client_input_params`; an explicit
+     * `clientData.client_input_params.captcha_token` override wins.
      */
     public async caaLoginSendRequest(
         email: string,
@@ -1796,6 +1800,10 @@ export class AuthFlowCoordinator {
         const inputId = randomUUID().replace(/-/g, '').slice(0, 4) + 'ig'
         const clientOverrides = asRecord(options.clientData?.client_input_params)
         const serverOverrides = asRecord(options.clientData?.server_params)
+        const captchaToken =
+            typeof options.clientData?.captcha_token === 'string'
+                ? options.clientData.captcha_token
+                : ''
         const nonce = this.attestationNonce()
 
         this.lastStage = 'send'
@@ -1848,6 +1856,7 @@ export class AuthFlowCoordinator {
                     headers_infra_flow_id: '',
                     openid_tokens: {},
                     contact_point: email,
+                    ...(captchaToken ? { captcha_token: captchaToken } : {}),
                     ...clientOverrides
                 },
                 server_params: {
