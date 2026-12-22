@@ -457,6 +457,11 @@ export const sanitizeCaaOutcome = (
             'approve_anchor_present',
             'login_success_anchor_present',
             'error_anchor_present',
+            'login_response_present',
+            'authorization_present',
+            'sessionid_present',
+            'ds_user_id_present',
+            'logged_in_user_present',
             'fallback_marker_present'
         ] as const) {
             if (typeof send[flag] === 'boolean') clean[flag] = send[flag]
