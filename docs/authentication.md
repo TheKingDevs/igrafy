@@ -71,9 +71,15 @@ esse resumo em `caaInitialOutcome`, junto de `preflight_stage`. Quando a
 resposta de credenciais não emite sessão, o mesmo resumo traz `send` (e
 `retry_send` se o retry após o fallback legado também não emitir) só com
 flags de presença e enums fechados — status, `error_type`, challenge,
-checkpoint, segundo fator, âncoras de tela, marcadores `CAA_*` e
-`fallback_marker_present` — e `final_leg` (`caa` ou `legacy`) nomeando a
-perna que produziu o erro final, sem reter valores nem corpos do payload.
+checkpoint, segundo fator, âncoras de tela, marcadores `CAA_*`,
+`fallback_marker_present` e presença de campos de sessão por nome
+(`login_response_present`, `authorization_present`, `sessionid_present`,
+`ds_user_id_present`, `logged_in_user_present`) — e `final_leg` (`caa`
+ou `legacy`) nomeando a perna que produziu o erro final, sem reter
+valores nem corpos do payload. Sessão extraível no payload (autorização
+ou cookie de sessão) conclui o login mesmo que o mesmo payload também
+referencie um marcador de fallback; o marcador só manda quando não há
+sessão nem segundo fator.
 Para
 inspecionar ou substituir a identidade guardada, use
 `client.authFlow.getUsdidSettings()`/`setUsdidSettings()`.

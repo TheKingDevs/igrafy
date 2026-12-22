@@ -484,7 +484,10 @@ export class AuthCoordinator {
         session.token = session.cookies.csrftoken ?? context.token
         context.token = session.token
         if (!session.username) session.username = username
-        if (session.userId && session.cookies.sessionid) {
+        // Extractable session material beats any fallback marker the
+        // same payload may reference: an authorization header is a
+        // complete session even when no sessionid cookie was issued.
+        if (session.userId && (session.cookies.sessionid || session.authorization)) {
             this.deps.logger.info('login successful', { userId: session.userId, flow: 'caa' })
             await this.deps.persist()
             return this.credentials()
@@ -1908,7 +1911,15 @@ const caaSendSummary = (value: unknown): Record<string, unknown> | undefined => 
         picker_anchor_present: false,
         approve_anchor_present: false,
         login_success_anchor_present: false,
-        error_anchor_present: false
+        error_anchor_present: false,
+        // Session-field presence by name only: distinguishes an
+        // executed success branch (material issued) from a success
+        // anchor that is merely referenced beside a fallback marker.
+        login_response_present: false,
+        authorization_present: false,
+        sessionid_present: false,
+        ds_user_id_present: false,
+        logged_in_user_present: false
     }
     let errorType: string | undefined
     let budget = 4000
@@ -1930,6 +1941,13 @@ const caaSendSummary = (value: unknown): Record<string, unknown> | undefined => 
                 presence.login_success_anchor_present = true
             }
             if (node.includes('CAA_LOGIN_OCL_ERROR')) presence.error_anchor_present = true
+            if (node.includes('login_response')) presence.login_response_present = true
+            if (node.toLowerCase().includes('ig-set-authorization')) {
+                presence.authorization_present = true
+            }
+            if (node.includes('sessionid')) presence.sessionid_present = true
+            if (node.includes('ds_user_id')) presence.ds_user_id_present = true
+            if (node.includes('logged_in_user')) presence.logged_in_user_present = true
             return
         }
         if (Array.isArray(node)) {
@@ -1954,6 +1972,13 @@ const caaSendSummary = (value: unknown): Record<string, unknown> | undefined => 
             if (key === 'bloks_payload' || key === 'layout') {
                 presence.bloks_payload_present = true
             }
+            if (key === 'login_response') presence.login_response_present = true
+            if (key.toLowerCase() === 'ig-set-authorization' && item) {
+                presence.authorization_present = true
+            }
+            if (key === 'sessionid' && item) presence.sessionid_present = true
+            if (key === 'ds_user_id' && item) presence.ds_user_id_present = true
+            if (key === 'logged_in_user' && item) presence.logged_in_user_present = true
             if (
                 key === 'error_type' &&
                 typeof item === 'string' &&

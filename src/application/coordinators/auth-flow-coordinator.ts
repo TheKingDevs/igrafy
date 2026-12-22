@@ -1280,32 +1280,65 @@ const extractAac = (result: JsonRecord): string => {
     return ''
 }
 
-/** Decode an embedded login payload without changing the raw response. */
+/**
+ * Decode an embedded login payload without changing the raw response.
+ * A Bloks payload can reference several branches at once (a success
+ * action beside a fallback instruction), so every candidate string is
+ * examined and the first one carrying extractable session material
+ * (authorization header or sessionid cookie) wins; a bare reference
+ * with neither never masks a later executable branch. The embedded
+ * fields are accepted as JSON strings or already-decoded records, and
+ * cookies as a header string, a record or a list of header strings.
+ */
 const extractLoginPayload = (result: JsonRecord): JsonRecord => {
+    let first: JsonRecord | undefined
     for (const text of collectStrings(result)) {
         if (!text.includes('login_response')) continue
         const parsed = parseJson(text)
-        if (!isRecord(parsed) || typeof parsed.login_response !== 'string') continue
-        const login = parseJson(parsed.login_response)
-        const headers = parseJson(typeof parsed.headers === 'string' ? parsed.headers : '')
+        if (!isRecord(parsed) || !('login_response' in parsed)) continue
+        const login =
+            typeof parsed.login_response === 'string'
+                ? parseJson(parsed.login_response)
+                : parsed.login_response
+        const headers =
+            typeof parsed.headers === 'string' ? parseJson(parsed.headers) : parsed.headers
         const cookies: JsonRecord = {}
-        if (typeof parsed.cookies === 'string') {
-            for (const part of parsed.cookies.split(';')) {
-                const pair = part.trim().replace(/^Set-Cookie:\s*/i, '')
-                const separator = pair.indexOf('=')
-                if (separator < 1) continue
-                const name = pair.slice(0, separator).trim()
-                if (name) cookies[name] = pair.slice(separator + 1).trim()
+        const cookieParts: string[] = []
+        if (typeof parsed.cookies === 'string') cookieParts.push(...parsed.cookies.split(';'))
+        if (Array.isArray(parsed.cookies)) {
+            for (const entry of parsed.cookies) {
+                if (typeof entry === 'string') cookieParts.push(...entry.split(';'))
             }
         }
-        return {
+        if (isRecord(parsed.cookies)) {
+            for (const [name, value] of Object.entries(parsed.cookies)) {
+                if (typeof value === 'string' && value) cookies[name] = value
+            }
+        }
+        for (const part of cookieParts) {
+            const pair = part.trim().replace(/^Set-Cookie:\s*/i, '')
+            const separator = pair.indexOf('=')
+            if (separator < 1) continue
+            const name = pair.slice(0, separator).trim()
+            if (name) cookies[name] = pair.slice(separator + 1).trim()
+        }
+        const candidate: JsonRecord = {
             login_response: isRecord(login) ? login : {},
             headers: isRecord(headers) ? headers : {},
             cookies,
             raw: parsed
         }
+        first ??= candidate
+        const headerRecord = candidate.headers as JsonRecord
+        const hasAuthorization = Object.entries(headerRecord).some(
+            ([name, value]) =>
+                name.toLowerCase() === 'ig-set-authorization' &&
+                typeof value === 'string' &&
+                value !== ''
+        )
+        if (hasAuthorization || typeof cookies.sessionid === 'string') return candidate
     }
-    return {}
+    return first ?? {}
 }
 
 const parseAuthorization = (header: string): JsonRecord => {
@@ -3499,6 +3532,32 @@ export class AuthFlowCoordinator {
             if (typeof value !== 'string') continue
             this.deps.session.cookies[name] = value
             this.deps.context.cookies[name] = value
+        }
+        // An authorization-only success branch carries the session id
+        // inside the authorization data instead of a cookie; mirror it
+        // so the issued session is complete either way. The user id can
+        // likewise arrive only in the embedded login response or the
+        // ds_user_id cookie.
+        const authData = this.deps.session.authorizationData
+        if (
+            authorization &&
+            authData &&
+            typeof authData.sessionid === 'string' &&
+            authData.sessionid &&
+            !this.deps.session.cookies.sessionid
+        ) {
+            this.deps.session.cookies.sessionid = authData.sessionid
+            this.deps.context.cookies.sessionid = authData.sessionid
+        }
+        if (!this.deps.session.userId) {
+            const login = asRecord(parsed.login_response)
+            const loggedInUser = asRecord(login.logged_in_user)
+            const candidate =
+                loggedInUser.pk ?? login.userId ?? cookies.ds_user_id ?? login.ds_user_id
+            if (typeof candidate === 'string' || typeof candidate === 'number') {
+                this.deps.session.userId = String(candidate)
+                this.deps.context.userId = String(candidate)
+            }
         }
         const regionHint =
             headers['ig-set-ig-u-rur'] ?? headers['IG-Set-IG-U-RUR'] ?? headers['ig-set-IG-U-RUR']

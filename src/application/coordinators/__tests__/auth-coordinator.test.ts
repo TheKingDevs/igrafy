@@ -174,6 +174,77 @@ describe('AuthCoordinator CAA login', () => {
         assert.ok(!calls.includes('accounts/login/'))
     })
 
+    it('extractable session beats a fallback marker in the same payload', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        // Success branch referenced beside the fallback instruction,
+        // authorization-only (no sessionid cookie issued).
+        const authorizationOnly = JSON.stringify({
+            login_response: '{"status":"ok","logged_in_user":{"pk":"42"}}',
+            headers: JSON.stringify({
+                'IG-Set-Authorization': `Bearer:${Buffer.from(
+                    JSON.stringify({ ds_user_id: '42', sessionid: 'auth-only-session' })
+                ).toString('base64')}`
+            })
+        })
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    data: [
+                        { data: { key: 'CAA_LOGIN_FALLBACK:fallback_triggered' } },
+                        { data: { action: 'login_success', payload: authorizationOnly } }
+                    ]
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+
+        const result = await coordinatorFor(api, context, session).login('tester', 'secret')
+
+        assert.equal(result.userId, '42')
+        assert.equal(result.sessionId, 'auth-only-session')
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
+    it('decodes an already-decoded login payload beside a bare reference', async () => {
+        const session = makeSession()
+        const context = makeContext(session, encryptionHeaders())
+        const calls: string[] = []
+        const responses = caaPreflight()
+        const bareReference = JSON.stringify({ login_response: '{"status":"ok"}' })
+        const decoded = JSON.stringify({
+            login_response: { status: 'ok', logged_in_user: { pk: 43 } },
+            headers: {
+                'ig-set-authorization': `Bearer:${Buffer.from(
+                    JSON.stringify({ ds_user_id: '43', sessionid: 'decoded-session' })
+                ).toString('base64')}`
+            },
+            cookies: { csrftoken: 'csrf-decoded' }
+        })
+        responses['bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'] = {
+            status: 'ok',
+            layout: {
+                bloks_payload: {
+                    data: [
+                        { data: { key: 'CAA_LOGIN_FALLBACK:fallback_triggered' } },
+                        { data: { action: 'login_success', first: bareReference, second: decoded } }
+                    ]
+                }
+            }
+        }
+        const api = makeApi(responses, calls)
+
+        const result = await coordinatorFor(api, context, session).login('tester', 'secret')
+
+        assert.equal(result.userId, '43')
+        assert.equal(result.sessionId, 'decoded-session')
+        assert.equal(session.token, 'csrf-decoded')
+        assert.ok(!calls.includes('accounts/login/'))
+    })
+
     it('reports a missing verification code as TwoFactorRequired', async () => {
         const session = makeSession()
         const context = makeContext(session, encryptionHeaders())
@@ -654,6 +725,11 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                         approve_anchor_present: false,
                         login_success_anchor_present: false,
                         error_anchor_present: false,
+                        login_response_present: false,
+                        authorization_present: false,
+                        sessionid_present: false,
+                        ds_user_id_present: false,
+                        logged_in_user_present: false,
                         markers: ['CAA_LOGIN_FALLBACK:accounts_login'],
                         fallback_marker_present: true
                     },
@@ -673,6 +749,11 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
                         approve_anchor_present: false,
                         login_success_anchor_present: false,
                         error_anchor_present: false,
+                        login_response_present: false,
+                        authorization_present: false,
+                        sessionid_present: false,
+                        ds_user_id_present: false,
+                        logged_in_user_present: false,
                         fallback_marker_present: false
                     }
                 })
