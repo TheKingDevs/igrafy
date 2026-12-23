@@ -142,3 +142,36 @@ export const parseSetCookie = (
         }
     }
 }
+
+/**
+ * Apply every `Set-Cookie` from a response to a cookie jar, recording the
+ * scope of each cookie so later requests only present it to matching
+ * hosts. Returns the names that changed (set or deleted).
+ */
+export const applySetCookies = (
+    cookies: Record<string, string>,
+    scopes: Record<string, CookieScope>,
+    response: Response,
+    responseUrl: string | URL
+): string[] => {
+    const headers = response.headers as Headers & { getSetCookie?: () => string[] }
+    let values = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : []
+    if (!values.length) {
+        const fallback = response.headers.get('set-cookie')
+        values = fallback ? [fallback] : []
+    }
+    const changed: string[] = []
+    for (const value of values) {
+        const parsed = parseSetCookie(value, responseUrl)
+        if (!parsed) continue
+        if (parsed.deleted) {
+            delete cookies[parsed.name]
+            delete scopes[parsed.name]
+        } else {
+            cookies[parsed.name] = parsed.value
+            scopes[parsed.name] = parsed.scope
+        }
+        changed.push(parsed.name)
+    }
+    return changed
+}

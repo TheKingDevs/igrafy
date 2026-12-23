@@ -120,6 +120,40 @@ describe('user variants', () => {
         )
     })
 
+    it('web profile variants go through the web transport when available', async () => {
+        const { api, calls } = makeApi(() => ({ status: 'ok' }))
+        const webCalls: string[] = []
+        let bootstraps = 0
+        const publicApi = {
+            docIdGraphqlRequest: async () => ({}),
+            ensureWebSession: async () => {
+                bootstraps += 1
+                return true
+            },
+            request: async (url: string) => {
+                webCalls.push(url)
+                return { data: { user: { pk: 7, username: 'ana' } } }
+            }
+        }
+        const users = new UsersCoordinator({
+            api,
+            session: makeSession(),
+            publicApi: publicApi as never
+        })
+
+        assert.deepEqual(await users.webProfileInfoV1('ana'), {
+            user: { pk: 7, username: 'ana' }
+        })
+        assert.equal((await users.infoByUsernameGql('ana')).pk, 7)
+        assert.equal(bootstraps, 2)
+        assert.equal(webCalls.length, 2)
+        assert.match(
+            webCalls[0] ?? '',
+            /^https:\/\/www\.instagram\.com\/api\/v1\/users\/web_profile_info\//
+        )
+        assert.equal(calls.length, 0)
+    })
+
     it('about, friendship, guides, suggested and related variants', async () => {
         const { api, calls } = makeApi((endpoint, options) => {
             if (endpoint.startsWith('bloks/apps/com.instagram.interactions.about_this_account')) {
