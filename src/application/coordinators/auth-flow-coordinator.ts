@@ -1788,8 +1788,6 @@ export class AuthFlowCoordinator {
                 throw new Error('CAA login requires a prepared account access context')
             }
         }
-        const aac = this.aac()
-
         const password = options.password ?? ''
         const encrypted = password.startsWith('#PWD_')
             ? password
@@ -1797,7 +1795,6 @@ export class AuthFlowCoordinator {
               ? await this.passwordEncrypt(password)
               : ''
         const waterfallId = this.waterfallId()
-        const inputId = randomUUID().replace(/-/g, '').slice(0, 4) + 'ig'
         const clientOverrides = asRecord(options.clientData?.client_input_params)
         const serverOverrides = asRecord(options.clientData?.server_params)
         const captchaToken =
@@ -1805,95 +1802,41 @@ export class AuthFlowCoordinator {
                 ? options.clientData.captcha_token
                 : ''
         const nonce = this.attestationNonce()
+        // The manual credentials request carries only the lean
+        // server_params map the current app declares: credential,
+        // contact point, attempt counter as a string, device identity,
+        // waterfall, machine id and the native-screen flags. The empty
+        // security superset this request used to add (secure device ids,
+        // trust tokens, vetted nonces, network info, account lists) is
+        // not part of that map and is no longer sent. A captcha token
+        // from a retry, and any explicit caller overrides, still travel
+        // in client_input_params; without them the key is omitted.
+        const clientInputParams: JsonRecord = {
+            ...(captchaToken ? { captcha_token: captchaToken } : {}),
+            ...clientOverrides
+        }
 
         this.lastStage = 'send'
         const response = await this.bloksRequest(
             'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/',
             {
-                client_input_params: {
-                    blocked_uids: [],
-                    aac,
-                    sim_phones: [],
-                    aymh_accounts: [],
-                    network_bssid: null,
-                    secure_family_device_id: '',
-                    has_granted_read_contacts_permissions: 0,
-                    auth_secure_device_id: '',
-                    has_whatsapp_installed: 0,
-                    si_device_param_network_info: caaDeviceNetworkInfo(),
-                    password: encrypted,
-                    sso_token_map_json_string: '',
-                    block_store_machine_id: '',
-                    ig_vetted_device_nonces: null,
-                    cloud_trust_token: null,
-                    event_flow: 'login_manual',
-                    password_contains_non_ascii: String(
-                        !Array.from(password).every((char) => char.charCodeAt(0) <= 127)
-                    ).toLowerCase(),
-                    client_known_key_hash: '',
-                    sso_accounts_auth_data: [],
-                    encrypted_msisdn: '',
-                    has_granted_read_phone_permissions: 0,
-                    app_manager_id: '',
-                    should_show_nested_nta_from_aymh: 0,
-                    device_id: session.uuids.androidDeviceId,
-                    zero_balance_state: '',
-                    login_attempt_count: 1,
-                    machine_id: context.mid ?? '',
-                    flash_call_permission_status: {
-                        READ_PHONE_STATE: 'DENIED',
-                        READ_CALL_LOG: 'DENIED',
-                        ANSWER_PHONE_CALLS: 'DENIED'
-                    },
-                    accounts_list: [],
-                    gms_incoming_call_retriever_eligibility: 'eligible',
-                    family_device_id: session.uuids.phoneId,
-                    fb_ig_device_id: [],
-                    device_emails: [],
-                    try_num: 1,
-                    lois_settings: { lois_token: '' },
-                    event_step: 'home_page',
-                    headers_infra_flow_id: '',
-                    openid_tokens: {},
-                    contact_point: email,
-                    ...(captchaToken ? { captcha_token: captchaToken } : {}),
-                    ...clientOverrides
-                },
+                ...(Object.keys(clientInputParams).length > 0
+                    ? { client_input_params: clientInputParams }
+                    : {}),
                 server_params: {
-                    should_trigger_override_login_2fa_action: 0,
-                    is_from_logged_out: 0,
-                    should_trigger_override_login_success_action: 0,
-                    login_credential_type: 'none',
-                    server_login_source: 'login',
-                    waterfall_id: waterfallId,
-                    two_step_login_type: 'one_step_login',
-                    login_source: 'Login',
-                    is_platform_login: 0,
-                    login_entry_point: 'logged_out',
-                    INTERNAL__latency_qpl_marker_id: 36707139,
-                    is_from_aymh: 0,
-                    offline_experiment_group: OFFLINE_EXPERIMENT_GROUP,
-                    is_from_landing_page: 0,
-                    left_nav_button_action: 'NONE',
-                    password_text_input_id: `${inputId}:82`,
-                    is_from_empty_password: 0,
-                    is_from_msplit_fallback: 0,
-                    ar_event_source: 'login_home_page',
-                    qe_device_id: session.uuids.uuid,
-                    username_text_input_id: `${inputId}:81`,
-                    layered_homepage_experiment_group: 'Deploy: Not in Experiment',
-                    device_id: session.uuids.androidDeviceId,
-                    login_surface: 'login_home',
-                    INTERNAL__latency_qpl_instance_id: Date.now(),
-                    reg_flow_source: 'login_home_native_integration_point',
-                    is_caa_perf_enabled: 1,
                     credential_type: 'password',
-                    is_from_password_entry_page: 0,
-                    caller: 'gslr',
+                    password: encrypted,
+                    contact_point: email,
+                    try_num: '1',
+                    device_id: session.uuids.androidDeviceId,
                     family_device_id: session.uuids.phoneId,
-                    is_from_assistive_id: 0,
-                    access_flow_version: 'pre_mt_behavior',
-                    is_from_logged_in_switcher: 0,
+                    waterfall_id: waterfallId,
+                    machine_id: context.mid ?? '',
+                    server_login_source: 'login',
+                    event_flow: 'login_manual',
+                    event_step: 'home_page',
+                    from_native_screen: true,
+                    is_from_logged_in_switcher: false,
                     ...serverOverrides
                 }
             },

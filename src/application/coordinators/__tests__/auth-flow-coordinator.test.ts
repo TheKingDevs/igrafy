@@ -450,13 +450,49 @@ describe('AuthFlowCoordinator CAA flows', () => {
             'bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/'
         )
         const params = parseParams(sendCall)
-        const client = asRecord(params.client_input_params)
-        assert.equal(client.contact_point, 'user@example.com')
-        assert.equal(asRecord(client.si_device_param_network_info).is_wifi, 1)
-        assert.match(String(client.password), /^#PWD_INSTAGRAM:4:/)
+        // The manual send carries only the lean server_params map: no
+        // client_input_params without a captcha token or overrides, and
+        // none of the empty security superset keys.
+        assert.ok(!('client_input_params' in params))
         const server = asRecord(params.server_params)
+        assert.deepEqual(Object.keys(server).sort(), [
+            'contact_point',
+            'credential_type',
+            'device_id',
+            'event_flow',
+            'event_step',
+            'family_device_id',
+            'from_native_screen',
+            'is_from_logged_in_switcher',
+            'machine_id',
+            'password',
+            'server_login_source',
+            'try_num',
+            'waterfall_id'
+        ])
+        assert.equal(server.credential_type, 'password')
+        assert.equal(server.contact_point, 'user@example.com')
+        assert.equal(server.try_num, '1')
+        assert.equal(typeof server.try_num, 'string')
         assert.equal(server.waterfall_id, 'waterfall-1')
-        assert.match(String(server.password_text_input_id), /ig:82$/)
+        assert.equal(server.server_login_source, 'login')
+        assert.equal(server.event_flow, 'login_manual')
+        assert.equal(server.event_step, 'home_page')
+        assert.equal(server.from_native_screen, true)
+        assert.equal(server.is_from_logged_in_switcher, false)
+        assert.match(String(server.password), /^#PWD_INSTAGRAM:4:/)
+        for (const removed of [
+            'aac',
+            'secure_family_device_id',
+            'auth_secure_device_id',
+            'cloud_trust_token',
+            'ig_vetted_device_nonces',
+            'si_device_param_network_info',
+            'password_text_input_id',
+            'username_text_input_id'
+        ]) {
+            assert.ok(!(removed in server), removed)
+        }
         const attestHeader = (sendCall.options.headers as Record<string, string>)[
             'X-IG-Attest-Params'
         ]
@@ -465,7 +501,7 @@ describe('AuthFlowCoordinator CAA flows', () => {
         }
         assert.equal(attest.attestation[0]?.challenge_nonce, 'nonce-1')
 
-        const [, , timestamp, payload] = String(client.password).split(':')
+        const [, , timestamp, payload] = String(server.password).split(':')
         const blob = Buffer.from(payload!, 'base64')
         assert.equal(blob[0], 0x01)
         assert.equal(blob[1], 1)
@@ -494,6 +530,10 @@ describe('AuthFlowCoordinator CAA flows', () => {
             clientData: { captcha_token: 'captcha-token-1' }
         })
         assert.equal(sendClientParams().captcha_token, 'captcha-token-1')
+        // On the retry the token is the only client_input_params key;
+        // the lean server_params map is unchanged.
+        assert.deepEqual(Object.keys(sendClientParams()), ['captcha_token'])
+        assert.equal(asRecord(parseParams(calls.at(-1)!).server_params).from_native_screen, true)
 
         // An explicit caller override wins over the top-level token.
         await coordinator.caaLoginSendRequest('user@example.com', {
@@ -2310,8 +2350,11 @@ describe('AuthFlowCoordinator ephemeral CAA state', () => {
         }
         const { coordinator, calls } = makeHarness({ responses })
         await coordinator.caaLoginSendRequest('user@example.com', { password: '' })
+        const oauth = calls.find((call) => call.endpoint.includes('oauth.token.fetch'))!
+        assert.equal(asRecord(parseParams(oauth).client_input_params).aac, 'aac-process')
+        // The lean manual send does not carry the access context.
         const send = calls.at(-1)!
-        assert.equal(asRecord(parseParams(send).client_input_params).aac, 'aac-process')
+        assert.ok(!('client_input_params' in parseParams(send)))
     })
 
     it('refreshes the identity header on prepare when already registered', async () => {

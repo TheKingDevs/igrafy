@@ -1043,7 +1043,10 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         // Regression: the token must reach the send body on the retry —
         // and must not be present before any captcha was solved.
         assert.equal(sendClientParams.length, 2)
-        assert.ok(!('captcha_token' in sendClientParams[0]!))
+        // Before any captcha the lean send has no client_input_params
+        // at all; on the retry the token is its only key.
+        assert.equal(sendClientParams[0], undefined)
+        assert.deepEqual(Object.keys(sendClientParams[1]!), ['captcha_token'])
         assert.equal(sendClientParams[1]?.captcha_token, 'captcha-token-1')
     })
 
