@@ -4,6 +4,8 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-23
+
 ### Adicionado
 
 - `IGClient.close()`/`dispose()` idempotentes: encerram realtime/FBNS (inclusive reconexão pendente), liberam pools, sessões HTTP/2 e túneis de proxy do transporte embutido e fecham a session store embutida, para scripts terminarem sem `process.exit` forçado. Não é logout e o cliente continua utilizável depois; `fetchImpl`/store injetados como instância continuam do chamador. O smoke ao vivo fecha o cliente em `finally`.
@@ -122,4 +124,6 @@ Primeira versão pública, publicada como pré-release (`beta`).
 - Documentação e exemplos alinhados à superfície pública real, sem referências a camadas ou helpers removidos.
 - Empacotamento validado offline (CommonJS, ESM, subpaths e instalação limpa) antes do corte da versão.
 
+[Unreleased]: https://github.com/TheKingDevs/igrafy/compare/v0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/TheKingDevs/igrafy/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta]: https://github.com/TheKingDevs/igrafy/releases/tag/v0.1.0-beta
