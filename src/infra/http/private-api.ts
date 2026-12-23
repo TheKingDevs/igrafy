@@ -25,7 +25,7 @@ import {
 } from '@shared/url-guard.js'
 import { instagramOrigin } from '@shared/instagram-links.js'
 import { fetchWithValidatedRedirects } from './pinned-fetch.js'
-import { parseSetCookie, scopedCookieHeader } from './cookie-scope.js'
+import { applySetCookies, scopedCookieHeader } from './cookie-scope.js'
 
 export type { SessionContext } from '@domain/types/session-context.js'
 
@@ -234,25 +234,9 @@ export class PrivateApi {
     }
 
     private parseCookies(response: Response, responseUrl?: string): void {
-        const headers = response.headers as Headers & { getSetCookie?: () => string[] }
-        let values = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : []
-        if (!values.length) {
-            const fallback = response.headers.get('set-cookie')
-            values = fallback ? [fallback] : []
-        }
         const url = responseUrl || response.url || `${instagramOrigin(this.context.domain)}/`
         this.context.cookieScopes ??= {}
-        for (const value of values) {
-            const parsed = parseSetCookie(value, url)
-            if (!parsed) continue
-            if (parsed.deleted) {
-                delete this.context.cookies[parsed.name]
-                delete this.context.cookieScopes[parsed.name]
-            } else {
-                this.context.cookies[parsed.name] = parsed.value
-                this.context.cookieScopes[parsed.name] = parsed.scope
-            }
-        }
+        applySetCookies(this.context.cookies, this.context.cookieScopes, response, url)
         this.context.token = this.context.cookies.csrftoken ?? this.context.token
     }
 

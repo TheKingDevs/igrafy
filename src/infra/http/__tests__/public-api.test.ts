@@ -303,4 +303,57 @@ describe('PublicApi', () => {
         assert.equal(headersOf(calls[1])['X-FB-Friendly-Name'], 'PolarisTestQuery')
         assert.deepEqual(result, { ok: true })
     })
+
+    it('captures www Set-Cookie values into the jar with scopes', async () => {
+        const headers = new Headers({ 'content-type': 'text/html' })
+        headers.append('set-cookie', 'csrftoken=csrf-web; Domain=.instagram.com; Path=/; Secure')
+        headers.append('set-cookie', 'mid=mid-web; Domain=.instagram.com; Path=/; Secure')
+        headers.append('set-cookie', 'ig_did=did-web; Path=/; Secure')
+        const home = new Response('<html></html>', { status: 200, headers })
+        const { context } = makeContext([home], {
+            cookies: { sessionid: 'saved-1', ds_user_id: '42' }
+        })
+        let changed = 0
+        context.onSessionChanged = () => {
+            changed += 1
+        }
+
+        const ready = await new PublicApi(context).ensureWebSession()
+
+        assert.equal(ready, true)
+        assert.equal(context.cookies.csrftoken, 'csrf-web')
+        assert.equal(context.cookies.mid, 'mid-web')
+        assert.equal(context.cookies.ig_did, 'did-web')
+        assert.equal(context.cookieScopes?.csrftoken?.domain, 'instagram.com')
+        assert.equal(context.cookieScopes?.ig_did?.hostOnly, true)
+        assert.equal(context.token, 'csrf-web')
+        assert.ok(changed >= 1)
+    })
+
+    it('skips the web bootstrap when csrftoken already exists', async () => {
+        const { context, calls } = makeContext([], {
+            cookies: { sessionid: 'saved-1', csrftoken: 'csrf-1' }
+        })
+
+        assert.equal(await new PublicApi(context).ensureWebSession(), true)
+        assert.equal(calls.length, 0)
+    })
+
+    it('sends web cookies, not mobile headers, on www requests', async () => {
+        const { context, calls } = makeContext([jsonResponse({ data: { user: { pk: 7 } } })], {
+            cookies: { sessionid: 'saved-1', csrftoken: 'csrf-1', ds_user_id: '42' }
+        })
+        context.authorization = 'Bearer mobile-token'
+
+        await new PublicApi(context).request(
+            'https://www.instagram.com/api/v1/users/web_profile_info/?username=ana',
+            { headers: { 'X-IG-App-ID': '936619743392459' } }
+        )
+
+        const headers = headersOf(calls[0])
+        assert.match(headers.Cookie ?? '', /sessionid=saved-1/)
+        assert.match(headers.Cookie ?? '', /csrftoken=csrf-1/)
+        assert.equal(headers.Authorization, undefined)
+        assert.ok(!/instagram|android/i.test(headers['User-Agent'] ?? ''))
+    })
 })

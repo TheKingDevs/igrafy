@@ -123,12 +123,51 @@ export class UsersCoordinator {
         return userRecord(response, normalized)
     }
 
-    /** Web profile payload from the private `users/web_profile_info/` route. */
+    /**
+     * Raw `users/web_profile_info/` response. The route only exists on
+     * the www surface and answers `not-logged-in` to the mobile
+     * presentation (Android agent, private authorization, no web
+     * cookies), so it goes through the web transport after the web
+     * session bootstrap mints the www cookies. Without an injected web
+     * port it falls back to the private transport with a www URL.
+     */
+    private async webProfileInfoResponse(normalized: string): Promise<JsonRecord> {
+        const url = `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(normalized)}`
+        const publicApi = this.deps.publicApi
+        if (publicApi?.request) {
+            await publicApi.ensureWebSession?.()
+            return publicApi.request(url, {
+                headers: {
+                    Accept: '*/*',
+                    Referer: INSTAGRAM_WWW_URL,
+                    'X-IG-App-ID': '936619743392459',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-Asbd-Id': '129477'
+                }
+            })
+        }
+        return get(
+            this.deps.api,
+            'users/web_profile_info/',
+            { username: normalized },
+            {
+                url,
+                signed: false,
+                headers: {
+                    Accept: '*/*',
+                    Referer: INSTAGRAM_WWW_URL,
+                    'X-IG-App-ID': '936619743392459',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-Asbd-Id': '129477'
+                }
+            }
+        )
+    }
+
+    /** Web profile payload (`data`) from the www `users/web_profile_info/` route. */
     public async webProfileInfoV1(username: string): Promise<JsonRecord> {
         const normalized = normalizeUsername(username)
-        const response = await get(this.deps.api, 'users/web_profile_info/', {
-            username: normalized
-        })
+        const response = await this.webProfileInfoResponse(normalized)
         const data = asRecord(response.data)
         if (Object.keys(data).length === 0) throw new Error(`User not found: ${normalized}`)
         return data
@@ -140,22 +179,7 @@ export class UsersCoordinator {
      */
     public async infoByUsernameGql(username: string): Promise<JsonRecord> {
         const normalized = normalizeUsername(username)
-        const response = await get(
-            this.deps.api,
-            'users/web_profile_info/',
-            { username: normalized },
-            {
-                url: `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(normalized)}`,
-                signed: false,
-                headers: {
-                    Accept: '*/*',
-                    Referer: INSTAGRAM_WWW_URL,
-                    'X-IG-App-ID': '936619743392459',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Asbd-Id': '129477'
-                }
-            }
-        )
+        const response = await this.webProfileInfoResponse(normalized)
         const user = nestedRecord(response, 'data', 'user')
         if (Object.keys(user).length === 0) throw new Error(`User not found: ${normalized}`)
         return user

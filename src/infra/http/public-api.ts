@@ -12,7 +12,7 @@ import {
 import { asArray, asRecord, compactJson } from '@utils/json.js'
 import { assertSafeHttpUrl, safeMerge, sanitizeRecord, UrlGuardError } from '@shared/url-guard.js'
 import { fetchWithValidatedRedirects } from './pinned-fetch.js'
-import { scopedCookieHeader, type CookieScope } from './cookie-scope.js'
+import { applySetCookies, scopedCookieHeader, type CookieScope } from './cookie-scope.js'
 
 const GRAPHQL_QUERY_URL = INSTAGRAM_PUBLIC_GRAPHQL_URL
 const DOC_ID_GRAPHQL_URL = INSTAGRAM_PUBLIC_DOC_ID_GRAPHQL_URL
@@ -204,6 +204,31 @@ export const fetchJsonRecord = async (
         await (context.loginPacing?.sleep ?? sleep)(delayMs)
     }
     let last: PublicFetchResult | undefined
+    // Web responses mint the cookies the www surface expects (csrftoken,
+    // mid, ig_did, ...). Capture them into the shared jar with their
+    // scopes, exactly like the private transport does, so a session that
+    // only holds mobile cookies gains a real web session instead of
+    // presenting a bare sessionid the www routes reject as logged out.
+    const captureCookies = (response: Response, responseUrl: string): void => {
+        context.cookieScopes ??= {}
+        const changed = applySetCookies(
+            context.cookies,
+            context.cookieScopes,
+            response,
+            responseUrl
+        )
+        // The www surface rotates its claim through response headers and
+        // expects it back as `X-IG-WWW-Claim`; retain the latest value.
+        const claim =
+            response.headers.get('x-ig-set-www-claim') ?? response.headers.get('ig-set-www-claim')
+        if (claim && claim !== context.igWwwClaim) {
+            context.igWwwClaim = claim
+            changed.push('www-claim')
+        }
+        if (!changed.length) return
+        context.token = context.cookies.csrftoken ?? context.token
+        context.onSessionChanged?.()
+    }
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
         let response: Response
@@ -219,7 +244,9 @@ export const fetchJsonRecord = async (
                               } else {
                                   assertSafeHttpUrl(next.toString(), { requireHttps: true })
                               }
-                          }
+                          },
+                          onRedirectResponse: (intermediate, intermediateUrl) =>
+                              captureCookies(intermediate, intermediateUrl.toString())
                       })
         } catch (error) {
             // A rejected redirect destination is a policy failure, not a
@@ -230,6 +257,7 @@ export const fetchJsonRecord = async (
             continue
         }
 
+        captureCookies(response, response.url || url)
         const text = await response.text()
         const json = parseJsonRecord(text)
         context.lastResponse = response
@@ -260,6 +288,33 @@ export const throwOnStatusFail = (
 /** Login-free HTTP helper for Instagram's public web endpoints. */
 export class PublicApi {
     private webTokenCache?: { readonly tokens: PublicWebTokens; readonly expiresAt: number }
+    private webSessionBootstrap?: Promise<boolean>
+
+    /**
+     * Establish the web half of the session when it is missing.
+     *
+     * A session restored from mobile material typically holds only
+     * `sessionid`/`ds_user_id`/`rur`; the www routes also expect the
+     * cookies the web surface itself mints (`csrftoken`, `mid`, `ig_did`)
+     * and answer `not-logged-in` without them. One read-only GET of the
+     * www home page lets the server set those cookies into the shared
+     * jar (captured with scopes); nothing is invented locally. Returns
+     * whether a `csrftoken` cookie is present afterwards. Concurrent
+     * calls share a single bootstrap request.
+     */
+    public ensureWebSession(): Promise<boolean> {
+        if (this.context.cookies.csrftoken) return Promise.resolve(true)
+        this.webSessionBootstrap ??= this.request(INSTAGRAM_WWW_URL, {
+            method: 'GET',
+            returnJson: false
+        })
+            .then(() => Boolean(this.context.cookies.csrftoken))
+            .catch(() => false)
+            .finally(() => {
+                this.webSessionBootstrap = undefined
+            })
+        return this.webSessionBootstrap
+    }
 
     public constructor(private readonly context: RequestContext) {}
 
@@ -312,6 +367,12 @@ export class PublicApi {
         }
         const cookie = cookieHeader(this.context.cookies, this.context.cookieScopes, url)
         if (cookie) headers.Cookie = cookie
+        // Browser parity for authenticated www calls: the CSRF cookie is
+        // echoed as a header and the rotated www claim travels back.
+        if (this.context.cookies.csrftoken) {
+            headers['X-CSRFToken'] = this.context.cookies.csrftoken
+        }
+        if (this.context.igWwwClaim) headers['X-IG-WWW-Claim'] = this.context.igWwwClaim
         return headers
     }
 
