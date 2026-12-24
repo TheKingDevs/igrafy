@@ -352,6 +352,20 @@ export class MessagePreparer {
             if (!threadId) throw new TypeError('Message is not bound to a thread')
         }
 
+        // A bare string/number recipient is a user id. Direct thread ids
+        // are far longer than any user pk, so a thread id passed bare (or
+        // as userId) would reach the server as a nonexistent recipient
+        // and fail with a generic status error. Fail locally instead,
+        // naming the explicit thread form.
+        for (const userId of userIds) {
+            if (/^\d{25,}$/.test(userId)) {
+                throw new TypeError(
+                    'Recipient looks like a Direct thread id, not a user id; ' +
+                        'pass { threadId } (or "thread:<id>") to send to a thread'
+                )
+            }
+        }
+
         if (threadId) data = { thread_ids: jsonIds([threadId]) }
         else if (userIds.length) data = { recipient_users: `[${jsonIds(userIds)}]` }
 

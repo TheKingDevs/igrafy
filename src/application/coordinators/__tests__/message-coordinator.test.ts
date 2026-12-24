@@ -132,6 +132,26 @@ describe('MessageCoordinator', () => {
         assert.equal(events[0].event, 'message_send')
     })
 
+    it('rejects a bare thread id passed as a user recipient', async () => {
+        const { calls, deps } = makeDependencies()
+        const coordinator = new MessageCoordinator(deps)
+        const threadId = '340282366841710301281181493150876212526'
+
+        await assert.rejects(
+            () => coordinator.sendText(threadId, 'oi'),
+            /looks like a Direct thread id/
+        )
+        await assert.rejects(
+            () => coordinator.sendText({ userId: threadId }, 'oi'),
+            /looks like a Direct thread id/
+        )
+        assert.equal(calls.length, 0)
+
+        // The explicit thread form still sends.
+        await coordinator.sendText({ threadId }, 'oi')
+        assert.equal(calls[0].options.data?.thread_ids, `[${threadId}]`)
+    })
+
     it('uses the link endpoint for text containing URLs', async () => {
         const { calls, deps } = makeDependencies()
         const coordinator = new MessageCoordinator(deps)
