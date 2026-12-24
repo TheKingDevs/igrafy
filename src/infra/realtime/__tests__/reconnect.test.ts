@@ -61,9 +61,52 @@ describe('realtime reconnection', () => {
         assert.equal(policy.attemptCount, 0)
     })
 
-    it('reconnects MQTToT and restores subscriptions through the callback', async () => {
+    it('keeps attempts across a short-lived connection, a stable one clears', () => {
+        const policy = new ReconnectPolicy(
+            resolveReconnectOptions({ reconnectDelayMs: 100, reconnectJitter: 0 })
+        )
+        policy.advance()
+        policy.noteConnected(0)
+        policy.noteFailure(30_000)
+        assert.equal(policy.attemptCount, 1)
+        policy.noteConnected(31_000)
+        policy.noteFailure(31_000 + 60_000)
+        assert.equal(policy.attemptCount, 0)
+    })
+
+    it('stops reconnecting a flapping socket at maxAttempts', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
+        const client = new IGRealtimeClient(createSession(fastReconnect), transport)
+        await client.connect()
+
+        // Each reconnect succeeds at CONNACK, then the socket drops inside
+        // the stability window. Neither drop may reset the counter.
+        for (let flap = 0; flap < 2; flap += 1) {
+            const reconnected = waitForEvent<IGConnectionEvent>(client, 'reconnected')
+            transport.fail(new Error('socket closed at keepalive'))
+            transport.push(CONNACK)
+            const event = await reconnected
+            assert.equal(event.attempt, flap + 1)
+            assert.equal(client.connected, true)
+        }
+
+        const terminal = new Promise<IGConnectionEvent>((resolve) => {
+            client.on('disconnected', (event: IGConnectionEvent) => {
+                if (event.reason === 'reconnect_failed') resolve(event)
+            })
+        })
+        transport.fail(new Error('socket closed at keepalive again'))
+        const event = await terminal
+        assert.equal(event.attempt, 2)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        assert.equal(client.isReconnecting, false)
+        assert.equal(client.connected, false)
+        client.dispose()
+    })
+
+    it('reconnects MQTToT and restores subscriptions through the callback', async () => {
+        const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
         let restored = 0
         const client = new IGRealtimeClient(createSession(fastReconnect), transport, {
@@ -79,6 +122,7 @@ describe('realtime reconnection', () => {
 
         const reconnected = waitForEvent<IGConnectionEvent>(client, 'reconnected')
         transport.fail(new Error('socket dropped'))
+        transport.push(CONNACK)
         const event = await reconnected
 
         assert.equal(event.status, 'reconnected')
@@ -93,12 +137,12 @@ describe('realtime reconnection', () => {
     it('reconnects FBNS without repeating registration when disabled', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
-        transport.push(CONNACK)
         const client = new FbnsClient(createSession(fastReconnect), transport)
         await client.connect(false)
 
         const reconnected = waitForEvent<IGConnectionEvent>(client, 'reconnected')
         transport.fail(new Error('push socket dropped'))
+        transport.push(CONNACK)
         const event = await reconnected
 
         assert.equal(event.status, 'reconnected')
@@ -186,7 +230,6 @@ describe('realtime reconnection', () => {
     it('restores GraphQL, Skywalker and Direct sync subscriptions', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
-        transport.push(CONNACK)
         const lastJson: Record<string, unknown> = {}
         const session: IGRealtimeSession = {
             ...createSession(fastReconnect),
@@ -214,6 +257,7 @@ describe('realtime reconnection', () => {
             'reconnected'
         )
         transport.fail(new Error('socket closed'))
+        transport.push(CONNACK)
         await reconnected
 
         assert.ok(transport.sent.length > before + 1)

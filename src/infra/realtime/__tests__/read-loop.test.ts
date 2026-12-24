@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 import type { IGRealtimeSession } from '@application/ports/realtime.js'
 import { createNoopLogger } from '@application/ports/logger.js'
 import type { IGRealtimeOptions } from '@domain/types/client.js'
+import { FbnsClient } from '@infra/realtime/fbns-client.js'
+import { resolvePingIntervalMs } from '@infra/realtime/reconnect.js'
 import { IGRealtimeClient } from '@infra/realtime/realtime-client.js'
 import { MemoryMqttTransport } from '@infra/realtime/transport.js'
 
@@ -29,17 +31,46 @@ const createSession = (options?: IGRealtimeOptions): IGRealtimeSession => ({
 })
 
 describe('realtime read loop', () => {
-    it('does not start on connect without opt-in', async () => {
+    it('starts on connect by default so events can fire', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
         const client = new IGRealtimeClient(createSession(), transport)
+        await client.connect()
+        assert.equal(client.readLoopActive, true)
+        await client.disconnect()
+        assert.equal(client.readLoopActive, false)
+        client.dispose()
+    })
+
+    it('stays off only with an explicit readLoop false opt-out', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        const client = new IGRealtimeClient(createSession({ readLoop: false }), transport)
         await client.connect()
         assert.equal(client.readLoopActive, false)
         await client.disconnect()
         client.dispose()
     })
 
-    it('starts with opt-in, consumes ping responses and stops on disconnect', async () => {
+    it('pings at half the keepalive by default, explicit zero disables', () => {
+        assert.equal(resolvePingIntervalMs(undefined, 20), 10_000)
+        assert.equal(resolvePingIntervalMs({}, 60), 30_000)
+        assert.equal(resolvePingIntervalMs({ pingIntervalMs: 0 }, 20), 0)
+        assert.equal(resolvePingIntervalMs({ pingIntervalMs: 5_000 }, 20), 5_000)
+    })
+
+    it('starts the FBNS loop after connect without registration', async () => {
+        const transport = new MemoryMqttTransport()
+        transport.push(CONNACK)
+        const client = new FbnsClient(createSession(), transport)
+        await client.connect(false)
+        assert.equal(client.readLoopActive, true)
+        await client.disconnect()
+        assert.equal(client.readLoopActive, false)
+        client.dispose()
+    })
+
+    it('consumes ping responses and stops on disconnect', async () => {
         const transport = new MemoryMqttTransport()
         transport.push(CONNACK)
         transport.push(PINGRESP)

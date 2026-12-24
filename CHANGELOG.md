@@ -6,6 +6,8 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ### Corrigido
 
+- Realtime/FBNS não ficam mais mudos nem reconectando em loop após `connect()`: o loop de leitura (com ack QoS 1) agora liga por padrão nos dois canais — `readLoop: false` continua disponível para quem dirige `readOnce()` manualmente — e o PINGREQ passa a sair por padrão a cada metade do keepalive anunciado (`pingIntervalMs` omitido; `0` desliga), em vez de o servidor fechar o socket silencioso no prazo do keepalive (~30s com keepalive 20). Uma conexão que cai dentro da janela de estabilidade (60s) conta como tentativa falha de reconexão: o backoff continua crescendo até o teto e `maxReconnectAttempts` finito encerra um socket que oscila, em vez de zerar o contador a cada CONNACK e reconectar para sempre no atraso inicial.
+
 - Envio Direct com destinatário em string/número solto continua sendo id de usuário; um id de thread do Direct passado nessa forma (ou como `userId`) agora falha localmente com `TypeError` nomeando a forma explícita `{ threadId }`, em vez de chegar ao servidor como destinatário inexistente e voltar erro genérico de status.
 
 ## [0.1.0-beta.2] - 2026-12-23

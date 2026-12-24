@@ -191,7 +191,7 @@ await client.close()
 
 `client.connect()` conecta ao MQTToT (host `edge-mqtt.facebook.com`, keepalive `20`) e, quando `realtime.fbns` é `true`, também registra o dispositivo no FBNS (`mqtt-mini.facebook.com`). O estado de autenticação FBNS (`ck`, `cs`, `di`, `ds`, `sr`, `rc`) é salvo na sessão.
 
-Quedas não intencionais disparam reconexão automática com backoff exponencial e jitter. Inscrições ativas (GraphQL, Skywalker, Iris e sincronização de Direct) são restauradas depois que o transporte volta. `disconnect()`, `logout()` e eventos de queda intencional não iniciam uma nova tentativa.
+O loop de leitura de pacotes (com ack QoS 1) e o PINGREQ dentro do keepalive anunciado ligam por padrão nos dois canais, então os eventos acima chegam sem configuração extra; `realtime: { readLoop: false }` desliga o loop para quem prefere dirigir `readOnce()` manualmente, e `pingIntervalMs` ajusta o ping (omitido = metade do keepalive, `0` desliga). Quedas não intencionais disparam reconexão automática com backoff exponencial e jitter; uma conexão que cai em menos de 60s conta como tentativa falha, então um socket que oscila não reconecta para sempre no atraso inicial. Inscrições ativas (GraphQL, Skywalker, Iris e sincronização de Direct) são restauradas depois que o transporte volta. `disconnect()`, `logout()` e eventos de queda intencional não iniciam uma nova tentativa.
 
 ```ts
 const client = new IGClient({

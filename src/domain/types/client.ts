@@ -42,13 +42,15 @@ export interface IGRealtimeOptions {
     readonly reconnectMaxDelayMs?: number
     /**
      * Run a background read loop dispatching incoming packets (with QoS 1
-     * acks) after connect. Opt-in: defaults to false, so connecting alone
-     * never starts consuming packets the caller did not ask for.
+     * acks) after connect. Defaults to true: without it no realtime event
+     * can fire. Set `false` only when driving `readOnce()` manually.
      */
     readonly readLoop?: boolean
     /**
      * Send MQTT PINGREQ on this interval while the read loop runs.
-     * Only applies with `readLoop`; `0`/omitted disables pinging.
+     * Omitted means half the advertised keepalive (the server closes a
+     * silent socket at roughly 1.5x the keepalive); explicit `0`
+     * disables pinging.
      */
     readonly pingIntervalMs?: number
 }

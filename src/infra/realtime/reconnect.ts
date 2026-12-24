@@ -7,7 +7,18 @@ export interface ReconnectPolicyOptions {
     readonly maxDelayMs: number
     readonly backoff: number
     readonly jitter: number
+    /**
+     * How long a connection must survive before it counts as stable and
+     * clears the attempt counter. A socket the server drops inside this
+     * window (for example at the MQTT keepalive deadline) is a failed
+     * attempt, not a success: resetting on every CONNACK would reconnect
+     * forever at the initial delay and never reach `maxAttempts`.
+     */
+    readonly stableAfterMs?: number
 }
+
+/** Default stability window before a connection clears reconnect attempts. */
+export const RECONNECT_STABLE_AFTER_MS = 60_000
 
 /** Resolves reconnect settings with defensive defaults. */
 export const resolveReconnectOptions = (
@@ -24,6 +35,7 @@ export const resolveReconnectOptions = (
 /** Tracks reconnect attempts and computes capped exponential delays. */
 export class ReconnectPolicy {
     private attempts = 0
+    private connectedAt: number | null = null
 
     public constructor(private readonly options: ReconnectPolicyOptions) {}
 
@@ -50,6 +62,28 @@ export class ReconnectPolicy {
 
     public reset(): void {
         this.attempts = 0
+        this.connectedAt = null
+    }
+
+    /** Records an established connection; attempts clear only once it proves stable. */
+    public noteConnected(now = Date.now()): void {
+        this.connectedAt = now
+    }
+
+    /**
+     * Records the loss of an established connection. Surviving the
+     * stability window clears the counter; dropping sooner keeps it, so
+     * the reconnect that produced this socket stays counted, the delay
+     * keeps growing (up to its cap) and a finite `maxAttempts`
+     * eventually stops a flapping socket instead of resetting on every
+     * CONNACK. Each reconnect try itself is counted by `advance()` when
+     * it starts.
+     */
+    public noteFailure(now = Date.now()): void {
+        if (this.connectedAt === null) return
+        const stableAfterMs = this.options.stableAfterMs ?? RECONNECT_STABLE_AFTER_MS
+        if (now - this.connectedAt >= stableAfterMs) this.attempts = 0
+        this.connectedAt = null
     }
 
     public delayForNext(): number {
@@ -58,6 +92,20 @@ export class ReconnectPolicy {
         const variance = capped * this.options.jitter * (Math.random() * 2 - 1)
         return Math.max(0, Math.round(capped + variance))
     }
+}
+
+/**
+ * Resolves the PINGREQ interval for a read loop. The CONNECT packet
+ * advertises a keepalive and the server closes a socket that sends
+ * nothing within roughly 1.5x that window, so pinging cannot default to
+ * off: omitted means half the keepalive, an explicit `0` disables it.
+ */
+export const resolvePingIntervalMs = (
+    options: IGRealtimeOptions | undefined,
+    keepAliveSeconds: number
+): number => {
+    if (options?.pingIntervalMs !== undefined) return Math.max(0, options.pingIntervalMs)
+    return Math.max(1_000, Math.round(keepAliveSeconds * 500))
 }
 
 /** Timer that does not keep a Node process alive solely for a reconnect. */
