@@ -34,7 +34,7 @@ const createSession = (reconnect?: IGRealtimeOptions): IGRealtimeSession => ({
 
 const fastReconnect: IGRealtimeOptions = {
     autoReconnect: true,
-    reconnectDelayMs: 10,
+    reconnectDelayMs: 0,
     reconnectJitter: 0,
     maxReconnectAttempts: 2
 }

@@ -15,6 +15,10 @@ export interface MqttTransport {
 export class SocketMqttTransport implements MqttTransport {
     private socket: TLSSocket | null = null
     private buffer = Buffer.alloc(0)
+    // Connection epoch: a recvPacket() waiter left over from a previous
+    // connection must never consume packets (above all the CONNACK) of
+    // the next one, so waiters capture the epoch and fail when it moves.
+    private epoch = 0
     private waiters: Array<() => void> = []
     private failure: Error | null = null
     private failureListeners = new Set<(error: Error) => void>()
@@ -37,6 +41,9 @@ export class SocketMqttTransport implements MqttTransport {
 
     public async connect(): Promise<void> {
         this.failure = null
+        this.epoch += 1
+        this.buffer = Buffer.alloc(0)
+        this.flushWaiters()
         const rawSocket = this.proxy ? await this.connectThroughProxy() : await this.connectDirect()
         const secure = tlsConnect({
             socket: rawSocket,
@@ -158,7 +165,9 @@ export class SocketMqttTransport implements MqttTransport {
     }
 
     public async recvPacket(): Promise<Buffer> {
+        const epoch = this.epoch
         for (;;) {
+            if (epoch !== this.epoch) throw new Error('MQTT socket closed')
             if (this.failure) throw this.failure
             const packet = this.readPacket()
             if (packet) return packet
@@ -167,6 +176,7 @@ export class SocketMqttTransport implements MqttTransport {
     }
 
     public async disconnect(): Promise<void> {
+        this.epoch += 1
         this.flushWaiters()
         this.socket?.destroy()
         this.socket = null
@@ -181,6 +191,7 @@ export class MemoryMqttTransport implements MqttTransport {
     private failureListeners = new Set<(error: Error) => void>()
     private failure: Error | null = null
     private isConnected = false
+    private epoch = 0
 
     public get connected(): boolean {
         return this.isConnected
@@ -201,6 +212,8 @@ export class MemoryMqttTransport implements MqttTransport {
 
     public async connect(): Promise<void> {
         this.failure = null
+        this.epoch += 1
+        this.flushWaiters()
         this.isConnected = true
     }
 
@@ -214,7 +227,9 @@ export class MemoryMqttTransport implements MqttTransport {
     }
 
     public async recvPacket(): Promise<Buffer> {
+        const epoch = this.epoch
         for (;;) {
+            if (epoch !== this.epoch) throw new Error('MQTT socket closed')
             if (this.failure) throw this.failure
             const packet = this.incoming.shift()
             if (packet) return packet
@@ -224,6 +239,7 @@ export class MemoryMqttTransport implements MqttTransport {
 
     public async disconnect(): Promise<void> {
         this.isConnected = false
+        this.epoch += 1
         this.flushWaiters()
     }
 
