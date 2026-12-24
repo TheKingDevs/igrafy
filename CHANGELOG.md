@@ -10,6 +10,8 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 - Envio Direct com destinatário em string/número solto continua sendo id de usuário; um id de thread do Direct passado nessa forma (ou como `userId`) agora falha localmente com `TypeError` nomeando a forma explícita `{ threadId }`, em vez de chegar ao servidor como destinatário inexistente e voltar erro genérico de status.
 
+- Evento `message` do realtime não duplica mais o mesmo item do Direct sync: patch `replace`/`remove` de item existente vira `thread_update` (não mensagem nova) e reentrega do mesmo item dentro da janela de deduplicação (10 min) é emitida uma única vez como `message`. Consumidores que também fazem polling de inbox devem deduplicar entre as duas fontes pelo id do item.
+
 ## [0.1.0-beta.2] - 2026-12-23
 
 ### Adicionado

@@ -50,6 +50,54 @@ const JSON_TOPICS: ReadonlySet<string> = new Set([
     MQTToTTopics.MESSAGE_SYNC
 ])
 
+/**
+ * Janela de deduplicacao de eventos `message` do Direct sync.
+ *
+ * O servidor pode reentregar o mesmo item (replay apos reconexao,
+ * patch `add` seguido de `replace`); sem isto o consumidor recebe
+ * a mesma mensagem como nova duas vezes e responde duplicado.
+ */
+export class MessageEventDedup {
+    private readonly seen = new Map<string, number>()
+
+    public constructor(
+        private readonly maxEntries = 5_000,
+        private readonly ttlMs = 10 * 60_000,
+        private readonly now: () => number = Date.now
+    ) {}
+
+    /** true se a chave e nova; false se ja emitida dentro da janela. */
+    public claim(key: string): boolean {
+        if (!key) return true
+        const at = this.now()
+        const previous = this.seen.get(key)
+        if (previous !== undefined && at - previous < this.ttlMs) return false
+        this.seen.delete(key)
+        this.seen.set(key, at)
+        while (this.seen.size > this.maxEntries) {
+            const oldest = this.seen.keys().next().value
+            if (oldest === undefined) break
+            this.seen.delete(oldest)
+        }
+        return true
+    }
+}
+
+/** Patch de item existente (`replace`/`remove`) nao e mensagem nova. */
+export const isNewMessagePatch = (path: unknown, op: unknown): boolean => {
+    if (!String(path ?? '').startsWith('/direct_v2/threads/')) return false
+    return op === undefined || op === null || op === 'add'
+}
+
+const messageEventKey = (threadId: unknown, value: unknown): string => {
+    if (!value || typeof value !== 'object') return ''
+    const record = value as Record<string, unknown>
+    const id = record.item_id ?? record.id ?? record.message_id
+    return id === undefined || id === null || id === ''
+        ? ''
+        : `${String(threadId ?? '')}:${String(id)}`
+}
+
 /** Stateful MQTToT session for Direct sync and lightweight Direct commands. */
 export class IGRealtimeClient extends EventEmitter {
     private readonly transport: MqttTransport
@@ -63,6 +111,7 @@ export class IGRealtimeClient extends EventEmitter {
     private packetId = 0
     private readLoopRunning = false
     private pingTimer: ReturnType<typeof setInterval> | undefined
+    private readonly messageDedup = new MessageEventDedup()
 
     public constructor(
         private readonly session: IGRealtimeSession,
@@ -597,10 +646,10 @@ export class IGRealtimeClient extends EventEmitter {
                     thread_id: threadIdFromPath(String(path)),
                     ...(isRecord(value) ? value : { value })
                 }
-                this.emitBoth(
-                    String(path).startsWith('/direct_v2/threads/') ? 'message' : 'thread_update',
-                    { ...meta, message }
-                )
+                const isMessage =
+                    isNewMessagePatch(path, rawPatch.op) &&
+                    this.messageDedup.claim(messageEventKey(message.thread_id, value))
+                this.emitBoth(isMessage ? 'message' : 'thread_update', { ...meta, message })
                 this.dispatchDirectRealtimeEvent({ path, op: rawPatch.op, value })
             }
         }
