@@ -21,6 +21,7 @@ import { SocketMqttTransport, type MqttTransport } from './transport.js'
 import {
     ReconnectPolicy,
     reconnectWait,
+    resolvePingIntervalMs,
     resolveReconnectOptions,
     type ReconnectWait
 } from './reconnect.js'
@@ -134,6 +135,8 @@ export class FbnsClient extends EventEmitter {
     private reconnectBackoff: ReconnectWait | null = null
     private register = true
     private packetId = 0
+    private readLoopRunning = false
+    private pingTimer: ReturnType<typeof setInterval> | undefined
 
     public constructor(
         private readonly session: IGRealtimeSession,
@@ -168,11 +171,74 @@ export class FbnsClient extends EventEmitter {
         this.register = register
         await this.establishConnection()
         if (register) await this.registerDevice()
+        // The loop starts only after registration: registerToken() reads
+        // its own response packet and must not race a background reader.
+        if (this.session.realtimeOptions?.readLoop !== false) this.startReadLoop()
+    }
+
+    /** Whether the background read loop is running. */
+    public get readLoopActive(): boolean {
+        return this.readLoopRunning
+    }
+
+    /**
+     * Start dispatching incoming packets in the background (QoS 1 packets
+     * are acked, ping responses consumed, PINGREQ sent inside the
+     * advertised keepalive). Connect starts it by default unless
+     * `realtime.readLoop` is explicitly `false`. Returns false when
+     * already running or not connected.
+     */
+    public startReadLoop(): boolean {
+        if (this.readLoopRunning || !this.isConnected) return false
+        this.readLoopRunning = true
+        const keepAliveSeconds =
+            this.session.realtimeOptions?.keepAliveSeconds ?? IG_FBNS_CONSTANTS.keepAliveSeconds
+        const pingIntervalMs = resolvePingIntervalMs(this.session.realtimeOptions, keepAliveSeconds)
+        if (pingIntervalMs > 0) {
+            this.pingTimer = setInterval(() => {
+                if (this.isConnected) {
+                    void this.transport.send(PINGREQ_PACKET).catch((error: unknown) => {
+                        void this.handleTransportFailure(error)
+                    })
+                }
+            }, pingIntervalMs)
+            this.pingTimer.unref?.()
+        }
+        void this.runReadLoop()
+        return true
+    }
+
+    /** Stop the background read loop and its ping timer. */
+    public stopReadLoop(): void {
+        this.readLoopRunning = false
+        if (this.pingTimer) clearInterval(this.pingTimer)
+        this.pingTimer = undefined
+    }
+
+    private async runReadLoop(): Promise<void> {
+        while (this.readLoopRunning && this.isConnected && !this.intentionalDisconnect) {
+            try {
+                const packet = decodePacket(await this.transport.recvPacket())
+                if (!this.readLoopRunning) break
+                if (packet.packetType === 'publish' && packet.topic) {
+                    this.dispatchPacket(packet.topic, packet.payload)
+                    await this.ack(packet)
+                }
+                // pingresp and other control packets need no dispatch.
+            } catch (error) {
+                if (!this.readLoopRunning || this.intentionalDisconnect) break
+                this.stopReadLoop()
+                await this.handleTransportFailure(error)
+                break
+            }
+        }
+        this.stopReadLoop()
     }
 
     public async disconnect(): Promise<void> {
         this.intentionalDisconnect = true
         this.reconnectBackoff?.wake()
+        this.stopReadLoop()
         if (this.reconnecting) await this.reconnecting.catch(() => undefined)
         try {
             if (this.isConnected) {
@@ -209,7 +275,7 @@ export class FbnsClient extends EventEmitter {
         this.saveAuth()
         this.emitBoth('auth', this.auth.toSettings())
         this.isConnected = true
-        this.reconnectPolicy.reset()
+        this.reconnectPolicy.noteConnected()
         this.emitBoth('connection', {
             status: 'open',
             reason: 'fbns_connected',
@@ -228,8 +294,10 @@ export class FbnsClient extends EventEmitter {
     private async handleTransportFailure(error: unknown): Promise<void> {
         const failure = toError(error)
         if (this.intentionalDisconnect || this.reconnecting) return
+        this.stopReadLoop()
         if (this.isConnected) {
             this.isConnected = false
+            this.reconnectPolicy.noteFailure()
             this.emitBoth('connection', {
                 status: 'close',
                 reason: 'connection_lost',
@@ -271,6 +339,7 @@ export class FbnsClient extends EventEmitter {
                 error: lastError.message
             })
             const wait = this.reconnectPolicy.delayForNext()
+            this.reconnectPolicy.advance()
             if (wait) {
                 this.reconnectBackoff = reconnectWait(wait)
                 await this.reconnectBackoff.promise
@@ -284,6 +353,7 @@ export class FbnsClient extends EventEmitter {
                         error: toError(error).message
                     })
                 })
+                if (this.session.realtimeOptions?.readLoop !== false) this.startReadLoop()
                 this.emitBoth('reconnected', {
                     status: 'reconnected',
                     reason: 'reconnect_succeeded',
@@ -294,7 +364,6 @@ export class FbnsClient extends EventEmitter {
                 return
             } catch (error) {
                 lastError = toError(error)
-                this.reconnectPolicy.advance()
             }
         }
         if (!this.intentionalDisconnect) {

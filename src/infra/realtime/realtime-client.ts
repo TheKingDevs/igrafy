@@ -22,6 +22,7 @@ import { SocketMqttTransport, type MqttTransport } from './transport.js'
 import {
     ReconnectPolicy,
     reconnectWait,
+    resolvePingIntervalMs,
     resolveReconnectOptions,
     type ReconnectWait
 } from './reconnect.js'
@@ -138,14 +139,14 @@ export class IGRealtimeClient extends EventEmitter {
             )
         }
         this.isConnected = true
-        this.reconnectPolicy.reset()
+        this.reconnectPolicy.noteConnected()
         this.emitBoth('connection', {
             status: 'open',
             reason,
             code: null,
             isLogout: false
         })
-        if (this.session.realtimeOptions?.readLoop) this.startReadLoop()
+        if (this.session.realtimeOptions?.readLoop !== false) this.startReadLoop()
     }
 
     /** Whether the opt-in background read loop is running. */
@@ -155,15 +156,19 @@ export class IGRealtimeClient extends EventEmitter {
 
     /**
      * Start dispatching incoming packets in the background (QoS 1 packets
-     * are acked, ping responses consumed). Explicit opt-in only: connect
-     * starts it solely when `realtime.readLoop` is set, and reconnect
-     * resumes it under the same opt-in. Returns false when already running
-     * or not connected.
+     * are acked, ping responses consumed). Connect starts it by default —
+     * without a reader no `message` event can ever fire and without
+     * PINGREQ the server closes the socket at the keepalive deadline —
+     * unless `realtime.readLoop` is explicitly `false` for callers that
+     * drive `readOnce()` themselves. Reconnect resumes it under the same
+     * rule. Returns false when already running or not connected.
      */
     public startReadLoop(): boolean {
         if (this.readLoopRunning || !this.isConnected) return false
         this.readLoopRunning = true
-        const pingIntervalMs = this.session.realtimeOptions?.pingIntervalMs ?? 0
+        const keepAliveSeconds =
+            this.session.realtimeOptions?.keepAliveSeconds ?? IG_REALTIME_CONSTANTS.keepAliveSeconds
+        const pingIntervalMs = resolvePingIntervalMs(this.session.realtimeOptions, keepAliveSeconds)
         if (pingIntervalMs > 0) {
             this.pingTimer = setInterval(() => {
                 if (this.isConnected) {
@@ -210,8 +215,10 @@ export class IGRealtimeClient extends EventEmitter {
     private async handleTransportFailure(error: unknown): Promise<void> {
         const failure = toError(error)
         if (this.intentionalDisconnect || this.reconnecting) return
+        this.stopReadLoop()
         if (this.isConnected) {
             this.isConnected = false
+            this.reconnectPolicy.noteFailure()
             this.emitBoth('connection', {
                 status: 'close',
                 reason: 'connection_lost',
@@ -253,6 +260,7 @@ export class IGRealtimeClient extends EventEmitter {
                 error: lastError.message
             })
             const wait = this.reconnectPolicy.delayForNext()
+            this.reconnectPolicy.advance()
             if (wait) {
                 this.reconnectBackoff = reconnectWait(wait)
                 await this.reconnectBackoff.promise
@@ -276,7 +284,6 @@ export class IGRealtimeClient extends EventEmitter {
                 return
             } catch (error) {
                 lastError = toError(error)
-                this.reconnectPolicy.advance()
             }
         }
         if (!this.intentionalDisconnect) {
