@@ -4,6 +4,10 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ## [Unreleased]
 
+### Corrigido
+
+- Envio Direct com destinatário em string/número solto continua sendo id de usuário; um id de thread do Direct passado nessa forma (ou como `userId`) agora falha localmente com `TypeError` nomeando a forma explícita `{ threadId }`, em vez de chegar ao servidor como destinatário inexistente e voltar erro genérico de status.
+
 ## [0.1.0-beta.2] - 2026-12-23
 
 ### Adicionado
