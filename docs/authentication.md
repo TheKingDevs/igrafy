@@ -45,6 +45,14 @@ O `sessionid` é aceito nas duas formas: como o cookie é emitido, com separador
 
 ## Login por senha
 
+> **Limite atual do servidor (veredito de 27/12/2026):** o caminho abaixo é o
+> fluxo CAA/Bloks vigente do app — não é uma rota legada. Mesmo assim, sem
+> atestação real de aparelho, o Instagram tende a responder HTTP 429 já no
+> envio das credenciais, antes de avaliar a senha. Para uso contínuo, o
+> caminho recomendado é importar uma sessão obtida na superfície oficial
+> (login por sessão, acima). Detalhes em
+> [Limites observados](#limites-observados).
+
 ```ts
 await client.login(process.env.IG_TEST_USER!, process.env.IG_TEST_PASS!)
 console.log(client.state) // 'logged_in'
@@ -298,4 +306,50 @@ o erro sobe — nenhum código é inventado.
 
 ## Limites observados
 
-Em 29/11/2026, `client_data`, attestation, `oauth-token` e `launcher-sync` responderam HTTP 200; `send_login_request` respondeu HTTP 429. Isso é um limite externo do Instagram, não uma divergência de fluxo. Veja [FAQ](./faq.md).
+### A rota de senha não é legada
+
+O login por senha desta biblioteca usa o fluxo CAA/Bloks atual do app
+(`send_login_request`), o mesmo adotado pelos clientes alternativos da API
+privada desde a migração de setembro de 2026. A rota legada é
+`accounts/login/`, que aqui só aparece como fallback quando o próprio
+servidor o pede (`CAA_LOGIN_FALLBACK:`). Trocar de rota não resolve o limite
+descrito abaixo: relatos públicos de outros clientes completos da API
+privada registram o mesmo HTTP 429 no envio de credenciais.
+
+### Por que o servidor responde 429
+
+Em 29/11/2026, `client_data`, attestation, `oauth-token` e `launcher-sync`
+responderam HTTP 200; `send_login_request` respondeu HTTP 429. Em
+27/12/2026 o mesmo 429 se repetiu em duas contas distintas. O padrão é um
+gate de risco **antes** de avaliar a credencial — a senha nem chega a ser
+conferida. Os fatores conhecidos, em conjunto:
+
+- **Atestação de aparelho ausente de verdade:** a etapa de keystore declara
+  a ausência (`errors: [-1013]`, `signed_nonce`/`key_hash` vazios) e não há
+  Play Integrity real por trás. Uma biblioteca rodando fora do aparelho não
+  tem como produzir essa prova.
+- **Reputação do IP** de onde a tentativa parte.
+- **Fingerprint sintético compartilhado:** o perfil de aparelho declarado é
+  o mesmo para todos os usuários da biblioteca, o que o servidor consegue
+  reconhecer como tráfego não oficial.
+- **Transporte:** a pilha HTTP não é a do app oficial.
+
+Variar o payload no chute não muda esse quadro — identidade fresca e
+formato enxuto do envio já foram testados e responderam igual. O que pode
+mudar o resultado é o estado externo (rede, reputação, tempo), não o formato
+da requisição.
+
+### O que funciona hoje
+
+- **Sessão obtida na superfície oficial e importada** (login por sessão ou
+  link assistido, acima): é o caminho recomendado e provado ao vivo.
+- **Login por senha quando o servidor aceita:** o fluxo está completo
+  (incluindo 2FA), mas a aceitação depende do gate acima e não é garantida.
+- Não existe alternativa sem senha que entregue uma sessão do app: código
+  por e-mail/SMS só destrava checkpoint **depois** de um login por senha
+  aceito, e fluxos web/OAuth não emitem sessão da API privada.
+
+Ao receber 429 (`ClientThrottledError`), não repita o login em seguida:
+cada nova tentativa alimenta o gate. Aguarde, conclua qualquer verificação
+no app oficial e prefira importar uma sessão nova. Veja também
+[FAQ](./faq.md) e [Tratamento de erros](./error-handling.md).
