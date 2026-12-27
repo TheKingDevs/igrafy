@@ -4,6 +4,12 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-27
+
+### Adicionado
+
+- `instants.feed()`: instants ativos de amigos pelo feed de quick snaps, com o app id próprio da operação e extração da raiz aliasada da resposta.
+
 ### Corrigido
 
 - `loginBySessionId` aceita o `sessionid` nas duas formas — como o cookie é emitido, com separadores `%3A`, ou decodificado, com `:` literal — e normaliza para a forma emitida antes de guardar cookie e autorização, com `ds_user_id` presente desde a validação. Antes, a forma decodificada persistia como uma sessão diferente da mesma conta. `login_required` com a forma emitida não é formato: é a sessão web rejeitada na API privada, documentado em `docs/authentication.md`.
