@@ -58,6 +58,8 @@ O evento não inclui cookies, tokens nem corpos de resposta. Para diagnóstico d
 
 `retryOperation()` aplica backoff com jitter a operações idempotentes. Requisições de login **não** são repetidas por padrão: uma resposta 429 no envio de credenciais é devolvida imediatamente como `ClientThrottledError`. O retry de login é estritamente opt-in e limitado ao envio de credenciais — nunca a logout, desafios ou criação de conta.
 
+`ClientThrottledError.retryAfter` traz a espera declarada pelo servidor em segundos quando a resposta envia um header `Retry-After` válido (delta-seconds ou HTTP-date), e `null` caso contrário. O 429 do envio de credenciais não traz esse header: nesse caso aplique um cooldown próprio (minutos, não segundos) antes de qualquer nova tentativa — repetir na hora só alimenta o gate de risco descrito em [Autenticação](./authentication.md#limites-observados).
+
 ```ts
 import { isRetryableSendError, parseRetryAfterMs, retryOnThrottle, retryOperation } from 'igrafy'
 
