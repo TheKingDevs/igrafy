@@ -123,6 +123,39 @@ describe('InstantsCoordinator history', () => {
     })
 })
 
+describe('InstantsCoordinator feed', () => {
+    it('fetches the active friends feed under the Moonshot app id', async () => {
+        const feed = {
+            items_ordered_by_time: [{ id: 'media-1', media_type: 1 }],
+            sample_items: []
+        }
+        const { coordinator, calls, dataOf, headersOf } = makeHarness(() => ({
+            data: { xdt_get_quick_snaps: feed }
+        }))
+
+        assert.deepEqual(await coordinator.feed(), feed)
+        assert.equal(calls.length, 1)
+        assert.equal(dataOf(calls[0]!).fb_api_req_friendly_name, 'IGQuickSnapGetQuickSnapsQuery')
+        assert.deepEqual(JSON.parse(String(dataOf(calls[0]!).variables)), {
+            request: {}
+        })
+        assert.equal(headersOf(calls[0]!)['X-IG-App-ID'], '124024574287414')
+    })
+
+    it('tries the next persisted doc id when the feed root is missing', async () => {
+        let attempt = 0
+        const feed = { items_ordered_by_time: [] }
+        const { coordinator, calls, dataOf } = makeHarness(() => {
+            attempt += 1
+            return attempt === 1 ? { data: {} } : { data: { xdt_get_quick_snaps: feed } }
+        })
+
+        assert.deepEqual(await coordinator.feed(), feed)
+        assert.equal(calls.length, 2)
+        assert.notEqual(dataOf(calls[0]!).client_doc_id, dataOf(calls[1]!).client_doc_id)
+    })
+})
+
 describe('InstantsCoordinator publish and delete', () => {
     it('uploads a photo, configures the Instant and extracts its id', async () => {
         const configure = {

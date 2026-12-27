@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
+import type { InstantFeed, InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
 import type { SessionData } from '@domain/types/session.js'
 import type { PrivateApiPort } from '@application/ports/private-api.js'
 import type { RequestContext } from '@infra/http/private-api.js'
@@ -26,6 +26,16 @@ export interface InstantSendOptions {
 }
 
 const QUICKSNAP_HISTORY_CLIENT_DOC_ID = '202528380816979569862257718136'
+const QUICKSNAP_FEED_FRIENDLY_NAME = 'IGQuickSnapGetQuickSnapsQuery'
+// Persisted doc ids are version-dependent: web-verified first, then the
+// Moonshot iOS bundle id. A missing feed root tries the next candidate.
+const QUICKSNAP_FEED_CLIENT_DOC_IDS = [
+    '13779138904809319315782061537',
+    '13779138909820036502671334714'
+]
+// The active feed only returns items under the Instants/Moonshot app id;
+// the regular app id answers 200 with an empty feed.
+const QUICKSNAP_APP_ID = '124024574287414'
 const QUICKSNAP_HISTORY_FRIENDLY_NAME = 'IGQuickSnapGetHistoryPaginatedQuery'
 const QUICKSNAP_CLIENT_ENDPOINT = 'InsightsHostImpl:quick_snap_audience_picker'
 const QUICKSNAP_GRAPHQL_DOMAIN = INSTAGRAM_WEB_HOST
@@ -39,6 +49,11 @@ const quickSnapNavChain = (): string => {
         `ConstAnalyticsModule:quick_snap_camera:4:button:${(timestamp - 19).toFixed(3)}:::${(timestamp - 19).toFixed(3)}`,
         `${QUICKSNAP_CLIENT_ENDPOINT}:6:button:${(timestamp - 5).toFixed(3)}:::${(timestamp - 5).toFixed(3)}`
     ].join(',')
+}
+
+const extractFeed = (result: JsonRecord): JsonRecord | null => {
+    const feed = asRecord(asRecord(result.data).xdt_get_quick_snaps)
+    return Array.isArray(feed.items_ordered_by_time) ? feed : null
 }
 
 const extractHistory = (result: JsonRecord): JsonRecord => {
@@ -109,6 +124,57 @@ export class InstantsCoordinator {
             }
         )
         return extractHistory(result)
+    }
+
+    /**
+     * Active Instants from friends (`xdt_get_quick_snaps`), newest first.
+     * This is the received surface: `history()` is only the viewer's own
+     * archive and Direct threads only carry mentions/raven items. Fetching
+     * the feed does not mark anything seen.
+     */
+    public async feed(): Promise<InstantFeed> {
+        let lastError: unknown = null
+        for (const clientDocId of QUICKSNAP_FEED_CLIENT_DOC_IDS) {
+            try {
+                const result = await post(
+                    this.deps.api,
+                    'graphql/query',
+                    {
+                        method: 'post',
+                        pretty: 'false',
+                        format: 'json',
+                        server_timestamps: 'true',
+                        locale: 'user',
+                        fb_api_req_friendly_name: QUICKSNAP_FEED_FRIENDLY_NAME,
+                        enable_canonical_naming: 'true',
+                        enable_canonical_variable_overrides: 'true',
+                        enable_canonical_naming_ambiguous_type_prefixing: 'true',
+                        purpose: 'fetch',
+                        variables: compactJson({ request: {} }),
+                        client_doc_id: clientDocId
+                    },
+                    {
+                        url: instagramWebGraphqlUrl(QUICKSNAP_GRAPHQL_DOMAIN),
+                        signed: false,
+                        headers: {
+                            'Content-Type': FORM_CONTENT_TYPE,
+                            Host: QUICKSNAP_GRAPHQL_DOMAIN,
+                            'X-FB-Friendly-Name': QUICKSNAP_FEED_FRIENDLY_NAME,
+                            'X-Client-Doc-Id': clientDocId,
+                            'X-IG-App-ID': QUICKSNAP_APP_ID
+                        }
+                    }
+                )
+                const feed = extractFeed(result)
+                if (feed) return feed
+                lastError = new Error('Failed to retrieve Instants/QuickSnap feed')
+            } catch (error) {
+                lastError = error
+            }
+        }
+        throw lastError instanceof Error
+            ? lastError
+            : new Error('Failed to retrieve Instants/QuickSnap feed')
     }
 
     public async send(
