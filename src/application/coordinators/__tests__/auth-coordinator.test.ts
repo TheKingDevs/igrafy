@@ -1091,6 +1091,22 @@ describe('AuthCoordinator legacy login, retries and cleanup', () => {
         assert.equal(result.username, null)
         assert.equal(session.username, undefined)
     })
+
+    it('normalizes encoded and decoded sessionid to the same cookie', async () => {
+        const encoded = '54750828878%3AYpTgN37HKnbxx9%3A10%3AAYtestsessionidvalue1234567890'
+        const decoded = '54750828878:YpTgN37HKnbxx9:10:AYtestsessionidvalue1234567890'
+        for (const input of [encoded, decoded, `  ${decoded}  `]) {
+            const session = makeSession()
+            const context = makeContext(session, encryptionHeaders())
+            const result = await coordinatorFor(makeApi({}, []), context, session).loginBySessionId(
+                input
+            )
+            assert.equal(session.cookies.sessionid, encoded)
+            assert.equal(session.cookies.ds_user_id, '54750828878')
+            assert.equal(session.authorizationData?.sessionid, encoded)
+            assert.equal(result.sessionId, encoded)
+        }
+    })
 })
 
 describe('AuthCoordinator identity cleanup and post-login flow', () => {

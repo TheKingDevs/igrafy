@@ -6,6 +6,8 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ### Corrigido
 
+- `loginBySessionId` aceita o `sessionid` nas duas formas — como o cookie é emitido, com separadores `%3A`, ou decodificado, com `:` literal — e normaliza para a forma emitida antes de guardar cookie e autorização, com `ds_user_id` presente desde a validação. Antes, a forma decodificada persistia como uma sessão diferente da mesma conta. `login_required` com a forma emitida não é formato: é a sessão web rejeitada na API privada, documentado em `docs/authentication.md`.
+
 - Realtime/FBNS não ficam mais mudos nem reconectando em loop após `connect()`: o loop de leitura (com ack QoS 1) agora liga por padrão nos dois canais — `readLoop: false` continua disponível para quem dirige `readOnce()` manualmente — e o PINGREQ passa a sair por padrão a cada metade do keepalive anunciado (`pingIntervalMs` omitido; `0` desliga), em vez de o servidor fechar o socket silencioso no prazo do keepalive (~30s com keepalive 20). Uma conexão que cai dentro da janela de estabilidade (60s) conta como tentativa falha de reconexão: o backoff continua crescendo até o teto e `maxReconnectAttempts` finito encerra um socket que oscila, em vez de zerar o contador a cada CONNACK e reconectar para sempre no atraso inicial.
 
 - Envio Direct com destinatário em string/número solto continua sendo id de usuário; um id de thread do Direct passado nessa forma (ou como `userId`) agora falha localmente com `TypeError` nomeando a forma explícita `{ threadId }`, em vez de chegar ao servidor como destinatário inexistente e voltar erro genérico de status.
