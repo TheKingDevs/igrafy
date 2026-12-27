@@ -41,6 +41,8 @@ Estratégias suportadas:
 
 Métodos relacionados: `createLoginLink`, `getLoginLink`, `cancelLoginLink`, `completeLoginLink`. Os métodos existentes (`login`, `loginBySessionId`, `importSettings`) continuam funcionando.
 
+O `sessionid` é aceito nas duas formas: como o cookie é emitido, com separadores `%3A` (o que Cookie-Editor/DevTools mostram), ou decodificado, com `:` literal. A biblioteca normaliza para a forma emitida antes de guardar. Se mesmo assim a validação responder `login_required`, não é formato: o Instagram rejeitou aquela sessão web na API privada do app — acontece com sessão recém-criada no navegador. Nesse caso, conclua qualquer verificação no app oficial e capture uma sessão nova; não adianta recodificar o mesmo valor.
+
 ## Login por senha
 
 ```ts

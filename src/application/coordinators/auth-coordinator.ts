@@ -126,6 +126,21 @@ export interface CaptchaResolveDetails extends IGCaptchaChallenge {
 
 export type { UsdidRegistrationOutcome }
 
+/**
+ * Canonical `sessionid` cookie form.
+ *
+ * The cookie as issued separates its segments with `%3A` (the form
+ * Cookie-Editor and DevTools show). Tools that URL-decode the value hand
+ * over the same session with literal `:` separators instead. Both name
+ * the same session; the cookie jar and the authorization data must carry
+ * one form only, the issued one, or the same account persists as two
+ * different sessions depending on where the value was copied from.
+ * Only the segment separators are touched: any other `%` sequence in the
+ * value is preserved verbatim. Idempotent.
+ */
+export const normalizeSessionId = (sessionId: string): string =>
+    sessionId.trim().replace(/%3a|:/gi, '%3A')
+
 /** Application service for Instagram authentication and session lifecycle. */
 export class AuthCoordinator {
     private readonly loginLinkService: LoginLinkService
@@ -1336,16 +1351,17 @@ export class AuthCoordinator {
         return token
     }
 
-    public async loginBySessionId(sessionId: string): Promise<IGAuthResult> {
-        if (typeof sessionId !== 'string' || sessionId.length <= 30) {
+    public async loginBySessionId(rawSessionId: string): Promise<IGAuthResult> {
+        if (typeof rawSessionId !== 'string' || rawSessionId.trim().length <= 30) {
             throw new InstagramError('Invalid sessionid')
         }
+        const sessionId = normalizeSessionId(rawSessionId)
         const match = /^\d+/.exec(sessionId)
         if (!match) throw new InstagramError('Invalid sessionid')
 
         const { api, context, session } = this.deps
         this.clearIdentity()
-        session.cookies = { sessionid: sessionId }
+        session.cookies = { sessionid: sessionId, ds_user_id: match[0] }
         session.cookieScopes = {}
         context.cookieScopes = session.cookieScopes
         session.authorizationData = {
@@ -1551,8 +1567,11 @@ export class AuthCoordinator {
         if (input.settings !== undefined) {
             await this.deps.importSettings(input.settings)
             const { session, context } = this.deps
-            const sessionId = session.cookies.sessionid
-            if (!sessionId) throw new InstagramError('Imported settings do not contain sessionid')
+            const rawSessionId = session.cookies.sessionid
+            if (!rawSessionId)
+                throw new InstagramError('Imported settings do not contain sessionid')
+            const sessionId = normalizeSessionId(rawSessionId)
+            session.cookies.sessionid = sessionId
             if (!session.userId) {
                 const match = /^\d+/.exec(sessionId)
                 if (match) {
