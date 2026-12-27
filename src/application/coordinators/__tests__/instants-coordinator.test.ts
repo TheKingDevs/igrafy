@@ -130,7 +130,7 @@ describe('InstantsCoordinator feed', () => {
             sample_items: []
         }
         const { coordinator, calls, dataOf, headersOf } = makeHarness(() => ({
-            data: { xdt_get_quick_snaps: feed }
+            data: { '1$xdt_get_quick_snaps(request:$request)': feed }
         }))
 
         assert.deepEqual(await coordinator.feed(), feed)

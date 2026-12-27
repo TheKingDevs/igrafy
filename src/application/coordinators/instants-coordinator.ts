@@ -52,8 +52,14 @@ const quickSnapNavChain = (): string => {
 }
 
 const extractFeed = (result: JsonRecord): JsonRecord | null => {
-    const feed = asRecord(asRecord(result.data).xdt_get_quick_snaps)
-    return Array.isArray(feed.items_ordered_by_time) ? feed : null
+    // Canonical naming aliases the root field, e.g.
+    // `1$xdt_get_quick_snaps(request:$request)`.
+    for (const [key, value] of Object.entries(asRecord(result.data))) {
+        if (!key.includes('xdt_get_quick_snaps')) continue
+        const feed = asRecord(value)
+        if (Array.isArray(feed.items_ordered_by_time)) return feed
+    }
+    return null
 }
 
 const extractHistory = (result: JsonRecord): JsonRecord => {
