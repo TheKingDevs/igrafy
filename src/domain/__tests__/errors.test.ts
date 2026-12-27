@@ -36,6 +36,7 @@ import {
     TwoFactorRequired,
     UnknownError,
     errorFromResponse,
+    parseRetryAfterSeconds,
     type ErrorData
 } from '@domain/errors.js'
 
@@ -318,4 +319,38 @@ describe('errorFromResponse table rows', () => {
             }
         })
     }
+})
+
+describe('ClientThrottledError retryAfter', () => {
+    it('exposes delta-seconds from the Retry-After header', () => {
+        const response = new Response(null, {
+            status: 429,
+            headers: { 'retry-after': '120' }
+        })
+        const error = errorFromResponse(429, { message: 'too many' }, response)
+        assert.ok(error instanceof ClientThrottledError)
+        assert.equal(error.retryAfter, 120)
+    })
+
+    it('is null without a header, as on the credential-send 429', () => {
+        const error = errorFromResponse(
+            429,
+            { message: 'too many' },
+            new Response(null, { status: 429 })
+        )
+        assert.ok(error instanceof ClientThrottledError)
+        assert.equal(error.retryAfter, null)
+        assert.equal(new ClientThrottledError('slow down').retryAfter, null)
+    })
+
+    it('parses the HTTP-date form and rejects garbage', () => {
+        const now = Date.parse('Sun, 27 Dec 2026 20:00:00 GMT')
+        assert.equal(parseRetryAfterSeconds('Sun, 27 Dec 2026 20:30:00 GMT', now), 1800)
+        assert.equal(parseRetryAfterSeconds('Sun, 27 Dec 2026 19:00:00 GMT', now), 0)
+        assert.equal(parseRetryAfterSeconds('0', now), 0)
+        assert.equal(parseRetryAfterSeconds('-5', now), null)
+        assert.equal(parseRetryAfterSeconds('soon', now), null)
+        assert.equal(parseRetryAfterSeconds(null, now), null)
+        assert.equal(parseRetryAfterSeconds(undefined, now), null)
+    })
 })

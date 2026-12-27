@@ -4,6 +4,10 @@ Todas as mudanças relevantes deste pacote são documentadas aqui. O formato seg
 
 ## [Unreleased]
 
+### Adicionado
+
+- `ClientThrottledError.retryAfter`: espera declarada pelo servidor em segundos, lida do header `Retry-After` (formas delta-seconds e HTTP-date) quando presente; `null` sem header válido — inclusive no 429 do envio de credenciais, que não traz header, então quem chama deve aplicar o próprio cooldown em vez de repetir na hora. `parseRetryAfterSeconds()` expõe a mesma leitura.
+
 ## [0.1.0-beta.3] - 2026-12-27
 
 ### Adicionado

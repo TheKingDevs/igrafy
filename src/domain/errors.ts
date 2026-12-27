@@ -75,7 +75,46 @@ export class ClientBadRequestError extends ClientError {}
 export class ClientUnauthorizedError extends ClientError {}
 export class ClientForbiddenError extends ClientError {}
 export class ClientNotFoundError extends ClientError {}
-export class ClientThrottledError extends ClientError {}
+/**
+ * Parse a `Retry-After` header value into whole seconds to wait.
+ * Accepts the delta-seconds and HTTP-date forms; anything else (absent,
+ * negative, unparseable) yields `null` instead of a guessed delay.
+ */
+export const parseRetryAfterSeconds = (
+    value: string | null | undefined,
+    nowMs: number = Date.now()
+): number | null => {
+    if (!value) return null
+    const trimmed = value.trim()
+    if (/^\d+$/.test(trimmed)) return Number(trimmed)
+    // HTTP-date always carries a day/month name; without one Date.parse
+    // happily reads junk like "-5" as a date.
+    if (!/[A-Za-z]{3}/.test(trimmed)) return null
+    const date = Date.parse(trimmed)
+    if (!Number.isFinite(date)) return null
+    return Math.max(0, Math.ceil((date - nowMs) / 1000))
+}
+
+/**
+ * HTTP 429. `retryAfter` carries the server-declared wait in seconds
+ * when the response sent a valid `Retry-After` header, and is `null`
+ * otherwise — notably the credential-send 429 sends no header, so
+ * callers must apply their own cooldown instead of retrying blindly.
+ */
+export class ClientThrottledError extends ClientError {
+    public readonly retryAfter: number | null
+
+    public constructor(
+        message: string,
+        data: ErrorData = {},
+        status?: number,
+        response?: Response,
+        extras: InstagramErrorExtras = {}
+    ) {
+        super(message, data, status, response, extras)
+        this.retryAfter = parseRetryAfterSeconds(response?.headers.get('retry-after'))
+    }
+}
 export class ClientRequestTimeout extends ClientError {}
 export class ClientIncompleteReadError extends ClientError {}
 export class ClientLoginRequired extends ClientError {}
