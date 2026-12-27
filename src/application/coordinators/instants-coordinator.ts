@@ -167,7 +167,13 @@ export class InstantsCoordinator {
                 )
                 const feed = extractFeed(result)
                 if (feed) return feed
-                lastError = new Error('Failed to retrieve Instants/QuickSnap feed')
+                // Shape only, never values: which keys came back tells a
+                // stale doc id (errors) from an empty/gated feed (data).
+                const dataKeys = Object.keys(asRecord(result.data)).join(',')
+                const errorCount = asArray(result.errors).length
+                lastError = new Error(
+                    `Failed to retrieve Instants/QuickSnap feed (data:${dataKeys || '-'} errors:${errorCount})`
+                )
             } catch (error) {
                 lastError = error
             }
