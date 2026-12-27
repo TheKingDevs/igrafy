@@ -23,6 +23,24 @@ if (history.page_info?.has_next_page) {
 
 O retorno é o payload cru do GraphQL (`edges` e `page_info`). `endCursor` aceita o `end_cursor` da página anterior.
 
+## Feed de amigos (recebidos)
+
+```ts
+const feed = await client.instants.feed()
+const items = Array.isArray(feed.items_ordered_by_time)
+    ? feed.items_ordered_by_time
+    : []
+```
+
+Instants ativos de quem a conta segue vêm de `IGQuickSnapGetQuickSnapsQuery`
+(campo raiz `xdt_get_quick_snaps`), não do Direct nem do histórico: o
+histórico é só o arquivo da própria conta e o Direct só carrega menções e
+itens `raven_media`. A consulta exige o app id do Instants/Moonshot por
+operação — com o app id comum o servidor responde 200 com feed vazio. Buscar
+o feed não marca nada como visto; nunca chame a mutação de visto só para
+descobrir ou baixar. Cada item é um `XDTMediaDict` (`media_type` 1 foto,
+2 vídeo, `taken_at`, `user`, `image_versions2`/`video_versions`).
+
 ## Publicar
 
 ```ts
@@ -59,7 +77,7 @@ confirmação retorna `false`.
 
 ## Aliases standalone
 
-`igrafy/helpers` expõe `instantHistory(client, amount?, endCursor?)`, `sendInstant(client, source, options?)` e `deleteInstant(client, mediaId)`.
+`igrafy/helpers` expõe `instantFeed(client)`, `instantHistory(client, amount?, endCursor?)`, `sendInstant(client, source, options?)` e `deleteInstant(client, mediaId)`.
 
 Exemplo executável: `examples/instants/exemplos/historico-e-envio.ts`.
 

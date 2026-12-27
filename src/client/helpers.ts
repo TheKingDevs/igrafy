@@ -10,7 +10,7 @@ import type {
     IGRecipient,
     IGStickerUploadResult
 } from '@domain/types/message.js'
-import type { InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
+import type { InstantFeed, InstantHistory, InstantPublishResult } from '@domain/types/instants.js'
 import type {
     IGSelectableThreadTheme,
     IGThreadTheme,
@@ -659,6 +659,14 @@ export const instantHistory = (
     amount = 20,
     endCursor?: string
 ): Promise<InstantHistory> => client.instants.history(amount, endCursor)
+
+/**
+ * Standalone alias for `client.instants.feed()`.
+ *
+ * @param client - Client instance.
+ * @returns Active Instants feed from friends.
+ */
+export const instantFeed = (client: IGClient): Promise<InstantFeed> => client.instants.feed()
 
 /**
  * Standalone alias for `client.instants.send(...)`.
